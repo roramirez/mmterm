@@ -413,7 +413,6 @@ impl Renderer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     fn draw_config_panel_row(
         &mut self,
         buf: &mut [u32],
