@@ -48,6 +48,7 @@ fn make_tab() -> TabState {
         bell_flash_until: None,
         bell_cooldown_until: None,
         passthrough: false,
+        mode: crate::input::InputMode::Insert,
     }
 }
 
@@ -276,6 +277,7 @@ fn make_app() -> Option<crate::App> {
     Some(crate::App::new(
         crate::config::Config::default(),
         proxy,
+        None,
         None,
     ))
 }

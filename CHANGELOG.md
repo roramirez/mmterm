@@ -6,22 +6,44 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- add `window.opacity` for a transparent background (compositor-dependent)
+- hold Shift while clicking or dragging to bypass an application's mouse reporting — selection and link opening now work inside full-screen apps (vim, tmux, Claude Code)
 - Ctrl+Arrow sends word-navigation sequences (CSI 1;5C/D/A/B) for word-jump in shells and editors
+
+### Fixed
+- remove a duplicated `#[allow]` attribute that Rust 1.100's clippy rejects, which was failing CI
+- accept OSC 52 clipboard payloads larger than 1 KiB; copying long text over SSH no longer fails silently
+- honour SGR colon subparameters: `4:0` now turns underline off (was leaving the whole screen underlined) and `38:2:r:g:b` / `48:5:n` colours are applied
+
+## [0.10.0] - 2026-07-25
+
+### Added
+- show the hovered link's URL in the status bar
+- add triple-click to select the whole line
+- add `--maximized` and `--fullscreen` flags to start the window in that mode
+- persist and restore window size, maximized, and fullscreen state per session
+- REP (`CSI Ps b`): repeat the last printed character `Ps` times
+
+### Changed
+- input mode (normal/insert/visual/search) is now tracked per tab; switching tabs restores each tab's own mode
+- Ctrl+C now copies only when there is an active selection, otherwise it sends SIGINT
+
+
+## [0.9.0] - 2026-07-05
+
+### Added
+- double-click selects and highlights the word under the cursor and copies it to the clipboard
 - activity indicator: tabs with output while not focused now show the activity dot in the tab bar; the marker clears as soon as the tab is focused
 - OSC 133 shell integration with prompt and exit-code status-bar indicators, gated by `general.shell_integration`
 - OSC 777 desktop notifications gated by `general.desktop_notifications`
 
 ### Changed
 - derive `PartialEq` on the config structs to support a full config round-trip test
-
-### Changed
 - the config panel and command palette overlays now follow the active theme instead of fixed colors; new `overlay_bg` / `overlay_bg_sel` theme fields control the panel backgrounds (derived from the palette when a theme omits them)
+- log the cause when the PTY reader thread stops (EOF, I/O error, or closed output channel) under `RUST_LOG=debug`, instead of silently collapsing EOF and errors into a bare break
 
 ### Documentation
 - document the per-pane lock hierarchy (`log_file` > `grid` > `pending_resize`) and the never-hold-two-at-once invariant in `drain.rs`
-
-### Changed
-- log the cause when the PTY reader thread stops (EOF, I/O error, or closed output channel) under `RUST_LOG=debug`, instead of silently collapsing EOF and errors into a bare break
 
 ### Fixed
 - degrade instead of crashing when a pane's grid lock is poisoned by a panicked parser thread: main-thread reads (render, input, search, scroll, resize) now skip the frame/action and log a warning rather than panicking in cascade
@@ -350,7 +372,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - App icon with MM branding
 - event loop yields on idle to eliminate CPU busy-loop during quiescent periods
 
-[Unreleased]: https://github.com/roramirez/mmterm/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/roramirez/mmterm/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/roramirez/mmterm/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/roramirez/mmterm/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/roramirez/mmterm/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/roramirez/mmterm/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/roramirez/mmterm/compare/v0.6.0...v0.6.1

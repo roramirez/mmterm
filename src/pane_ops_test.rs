@@ -48,7 +48,7 @@ fn make_app() -> Option<App> {
     let el = make_event_loop()?;
     let proxy = el.create_proxy();
     std::mem::forget(el);
-    Some(App::new(Config::default(), proxy, None))
+    Some(App::new(Config::default(), proxy, None, None))
 }
 
 /// Pushes a one-pane tab (id 1) onto `app` and focuses it, so split/close paths
@@ -85,6 +85,7 @@ fn empty_tab() -> TabState {
         bell_flash_until: None,
         bell_cooldown_until: None,
         passthrough: false,
+        mode: crate::input::InputMode::Insert,
     }
 }
 

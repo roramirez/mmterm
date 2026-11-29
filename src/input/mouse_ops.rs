@@ -87,7 +87,7 @@ impl App {
         if let Some(pane_id) = self.pane_at_pixel(px, py) {
             self.tab_mut().active = pane_id;
             if let Some((col, row)) = self.pixel_to_cell(pane_id, px, py) {
-                self.state.mode = InputMode::Visual {
+                self.state.tab_mut().mode = InputMode::Visual {
                     start_col: col,
                     start_row: row,
                     cur_col: col,
@@ -102,16 +102,95 @@ impl App {
         }
     }
 
+    /// Select the word under the pixel (double-click): leave it highlighted in
+    /// anchored Visual mode so the user sees what was picked, and copy it to the
+    /// clipboard. A blank cell selects nothing. `Esc`/click returns to Insert.
+    pub(crate) fn select_word_at(&mut self, px: f64, py: f64) {
+        let Some(pane_id) = self.pane_at_pixel(px, py) else {
+            return;
+        };
+        self.tab_mut().active = pane_id;
+        let Some((col, row)) = self.pixel_to_cell(pane_id, px, py) else {
+            return;
+        };
+        // Resolve the word span and its text in one grid read; a blank cell
+        // yields empty text and is treated as "nothing to select".
+        let selection = {
+            let tab = self.tab();
+            tab.panes.get(&pane_id).and_then(|entry| {
+                entry.pane.grid_read().and_then(|grid| {
+                    let (start, end) = crate::input::motion::word_bounds(
+                        &grid,
+                        entry.pane.scroll_offset,
+                        col,
+                        row,
+                    );
+                    let text = grid.selected_text(start, row, end, row, entry.pane.scroll_offset);
+                    (!text.is_empty()).then_some((start, end))
+                })
+            })
+        };
+        if let Some((start, end)) = selection {
+            self.state.tab_mut().mode = InputMode::Visual {
+                start_col: start,
+                start_row: row,
+                cur_col: end,
+                cur_row: row,
+                anchored: true,
+            };
+            self.copy_selection_to_clipboard(start, row, end, row);
+        }
+        self.state.mouse_selecting = false;
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+    }
+
+    /// Select the whole line under the pixel (triple-click): leave it
+    /// highlighted in anchored Visual mode and copy it to the clipboard, matching
+    /// the double-click word behavior. A blank line copies nothing.
+    pub(crate) fn select_line_at(&mut self, px: f64, py: f64) {
+        let Some(pane_id) = self.pane_at_pixel(px, py) else {
+            return;
+        };
+        self.tab_mut().active = pane_id;
+        let Some((_col, row)) = self.pixel_to_cell(pane_id, px, py) else {
+            return;
+        };
+        let cols = {
+            let tab = self.tab();
+            tab.panes
+                .get(&pane_id)
+                .and_then(|entry| entry.pane.grid_read().map(|grid| grid.cols))
+        };
+        let Some(cols) = cols else {
+            return;
+        };
+        let end = cols.saturating_sub(1);
+        self.state.tab_mut().mode = InputMode::Visual {
+            start_col: 0,
+            start_row: row,
+            cur_col: end,
+            cur_row: row,
+            anchored: true,
+        };
+        self.copy_selection_to_clipboard(0, row, end, row);
+        self.state.mouse_selecting = false;
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+    }
+
     pub(crate) fn update_mouse_selection(&mut self, px: f64, py: f64) {
         if let InputMode::Visual {
             start_col,
             start_row,
             ..
-        } = self.state.mode.clone()
+        } = self.state.mode().clone()
         {
             let active = self.tab().active;
             if let Some((col, row)) = self.pixel_to_cell(active, px, py) {
-                self.state.mode = InputMode::Visual {
+                self.state.tab_mut().mode = InputMode::Visual {
                     start_col,
                     start_row,
                     cur_col: col,
@@ -129,9 +208,9 @@ impl App {
             cur_col,
             cur_row,
             ..
-        } = self.state.mode.clone()
+        } = self.state.mode().clone()
         {
-            self.state.mode = InputMode::Insert;
+            self.state.tab_mut().mode = InputMode::Insert;
             if start_col == cur_col && start_row == cur_row {
                 if let Some(url) = self.state.hovered_url.clone() {
                     open_url(&url);
@@ -180,3 +259,7 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "mouse_ops_test.rs"]
+mod tests;

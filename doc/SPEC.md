@@ -221,12 +221,18 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 | window | cursor_blink_ms | uint | `500` |
 | window | inactive_dim | float | `0.55` |
 | window | detect_urls | bool | `true` |
+| window | opacity | float | `1.0` |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
 | shell | program | string? | `$SHELL` |
 | logging | auto_log | bool | `false` |
 | logging | log_dir | string | `""` (→ `~/.mmterm`) |
 | status_bar | right | string | `""` |
 | theme | name | string | `"default"` |
+
+`window.opacity` sets the alpha of the terminal background. Values below `1.0`
+make the window transparent while keeping text and UI chrome fully opaque; this
+requires a compositor that supports transparency and the exact result is
+platform-dependent (X11, Wayland, and macOS handle window alpha differently).
 
 ### Themes
 
@@ -563,7 +569,7 @@ actions shift the anchor coordinates so the selected content stays stable.
 | `g` / `G` | Top / bottom of viewport |
 | `v` | Set selection anchor at cursor (activates highlight) |
 | `o` | Swap anchor and cursor (extend from either end) |
-| `y` / `Ctrl+C` | Copy selection to clipboard, return to Insert mode |
+| `y` / `Ctrl+C` | Copy selection to clipboard, return to Insert mode (`Ctrl+C` copies only with an active selection; otherwise it sends SIGINT) |
 | `Y` | Yank (copy) the entire line at the cursor, return to Insert mode |
 | `q` / `Escape` | Exit to Insert mode |
 

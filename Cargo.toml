@@ -1,6 +1,6 @@
 [package]
 name = "mmterm"
-version = "0.8.0"
+version = "0.10.0"
 edition = "2024"
 description = "A cross-platform terminal emulator with modal input (vim-style), PTY backend, and split-pane support"
 
@@ -31,7 +31,9 @@ softbuffer = "0.4"
 fontdue = "0.9"
 
 # ANSI/VT escape code parser
-vte = "0.13"
+# default-features = false swaps vte's fixed 1 KiB ArrayVec OSC buffer for a
+# growable Vec, so large OSC 52 clipboard payloads are not truncated.
+vte = { version = "0.13", default-features = false }
 
 # PTY backend (Linux/macOS: forkpty/posix_openpt)
 portable-pty = "0.9"
@@ -70,7 +72,7 @@ log = "0.4"
 env_logger = "0.11"
 fern = "0.7"
 chrono = "0.4"
-base64 = "0.22.1"
+base64 = "0.23.0"
 
 [dev-dependencies]
 tempfile = "3"

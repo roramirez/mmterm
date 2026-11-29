@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use arboard::Clipboard;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 use winit::event_loop::ActiveEventLoop;
@@ -24,6 +26,14 @@ fn palette_move_selection(selected: usize, filtered_len: usize, up: bool) -> usi
     }
 }
 
+/// Whether a mouse click is reported to the application instead of being
+/// handled locally. `bypass` is set when the press started with Shift held —
+/// the xterm convention for reaching the terminal's own selection and links
+/// while a full-screen application has mouse reporting enabled.
+fn forward_click_to_pty(mouse_mode: u16, btn_code: u8, bypass: bool) -> bool {
+    mouse_mode >= 1000 && btn_code < 3 && !bypass
+}
+
 fn cursor_icon_for_hover(hover_sep: Option<&SeparatorHandle>, has_url: bool) -> CursorIcon {
     if let Some(h) = hover_sep {
         match h.dir {
@@ -39,7 +49,7 @@ fn cursor_icon_for_hover(hover_sep: Option<&SeparatorHandle>, has_url: bool) -> 
 
 impl App {
     pub(super) fn handle_search_key(&mut self, event: &winit::event::KeyEvent) {
-        let query = if let InputMode::Search { query, .. } = &self.state.mode {
+        let query = if let InputMode::Search { query, .. } = self.state.mode() {
             query.clone()
         } else {
             return;
@@ -48,7 +58,7 @@ impl App {
             Key::Named(NamedKey::Escape) => {
                 self.state.push_search_history(query);
                 crate::history::save_search_history(&self.state.search_history);
-                self.state.mode = InputMode::Normal;
+                self.state.tab_mut().mode = InputMode::Normal;
                 self.state.search_matches.clear();
             }
             Key::Named(NamedKey::Enter) if !self.state.search_matches.is_empty() => {
@@ -62,7 +72,7 @@ impl App {
                 if len == 0 {
                     return;
                 }
-                let history_pos = if let InputMode::Search { history_pos, .. } = &self.state.mode {
+                let history_pos = if let InputMode::Search { history_pos, .. } = self.state.mode() {
                     *history_pos
                 } else {
                     return;
@@ -76,14 +86,14 @@ impl App {
                     Some((i, _)) => i - 1,
                 };
                 let new_query = self.state.search_history[new_idx].clone();
-                self.state.mode = InputMode::Search {
+                self.state.tab_mut().mode = InputMode::Search {
                     query: new_query,
                     history_pos: Some((new_idx, len)),
                 };
                 self.update_search_matches();
             }
             Key::Named(NamedKey::ArrowDown) => {
-                let history_pos = if let InputMode::Search { history_pos, .. } = &self.state.mode {
+                let history_pos = if let InputMode::Search { history_pos, .. } = self.state.mode() {
                     *history_pos
                 } else {
                     return;
@@ -93,7 +103,7 @@ impl App {
                     None => {}
                     Some((i, _)) if i + 1 >= len => {
                         let restored = self.state.search_before_history.clone();
-                        self.state.mode = InputMode::Search {
+                        self.state.tab_mut().mode = InputMode::Search {
                             query: restored,
                             history_pos: None,
                         };
@@ -102,7 +112,7 @@ impl App {
                     Some((i, _)) => {
                         let new_idx = i + 1;
                         let new_query = self.state.search_history[new_idx].clone();
-                        self.state.mode = InputMode::Search {
+                        self.state.tab_mut().mode = InputMode::Search {
                             query: new_query,
                             history_pos: Some((new_idx, len)),
                         };
@@ -113,7 +123,7 @@ impl App {
             Key::Named(NamedKey::Backspace) => {
                 let mut q = query;
                 q.pop();
-                self.state.mode = InputMode::Search {
+                self.state.tab_mut().mode = InputMode::Search {
                     query: q,
                     history_pos: None,
                 };
@@ -125,7 +135,7 @@ impl App {
             Key::Character(s) => {
                 let mut q = query;
                 q.push_str(s);
-                self.state.mode = InputMode::Search {
+                self.state.tab_mut().mode = InputMode::Search {
                     query: q,
                     history_pos: None,
                 };
@@ -141,7 +151,7 @@ impl App {
         event_loop: &ActiveEventLoop,
     ) {
         let (query, selected) =
-            if let InputMode::CommandPalette { query, selected } = &self.state.mode {
+            if let InputMode::CommandPalette { query, selected } = self.state.mode() {
                 (query.clone(), *selected)
             } else {
                 return;
@@ -150,22 +160,22 @@ impl App {
         let filtered = command_palette::filter(&query);
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => {
-                self.state.mode = InputMode::Insert;
+                self.state.tab_mut().mode = InputMode::Insert;
             }
             Key::Named(NamedKey::ArrowUp) => {
-                self.state.mode = InputMode::CommandPalette {
+                self.state.tab_mut().mode = InputMode::CommandPalette {
                     query,
                     selected: palette_move_selection(selected, filtered.len(), true),
                 };
             }
             Key::Named(NamedKey::ArrowDown) => {
-                self.state.mode = InputMode::CommandPalette {
+                self.state.tab_mut().mode = InputMode::CommandPalette {
                     query,
                     selected: palette_move_selection(selected, filtered.len(), false),
                 };
             }
             Key::Named(NamedKey::Enter) => {
-                self.state.mode = InputMode::Insert;
+                self.state.tab_mut().mode = InputMode::Insert;
                 if let Some(&entry_idx) = filtered.get(selected) {
                     let action = command_palette::entry_action(entry_idx);
                     self.execute_action(action, event_loop);
@@ -174,7 +184,7 @@ impl App {
             Key::Named(NamedKey::Backspace) => {
                 let mut q = query;
                 q.pop();
-                self.state.mode = InputMode::CommandPalette {
+                self.state.tab_mut().mode = InputMode::CommandPalette {
                     selected: 0,
                     query: q,
                 };
@@ -182,7 +192,7 @@ impl App {
             Key::Character(s) => {
                 let mut q = query;
                 q.push_str(s);
-                self.state.mode = InputMode::CommandPalette {
+                self.state.tab_mut().mode = InputMode::CommandPalette {
                     selected: 0,
                     query: q,
                 };
@@ -218,7 +228,7 @@ impl App {
     }
 
     pub(super) fn update_search_matches(&mut self) {
-        let query = match &self.state.mode {
+        let query = match self.state.mode() {
             InputMode::Search { query, .. } => query.clone(),
             _ => return,
         };
@@ -318,7 +328,7 @@ impl App {
             half_w,
             half_h,
             name,
-        } = &self.state.mode
+        } = self.state.mode()
         {
             (*cx, *cy, *half_w, *half_h, name.clone())
         } else {
@@ -326,7 +336,7 @@ impl App {
         };
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => {
-                self.state.mode = InputMode::Insert;
+                self.state.tab_mut().mode = InputMode::Insert;
             }
             Key::Named(NamedKey::Enter) => {
                 let (w, h) = self.surface_size;
@@ -335,12 +345,12 @@ impl App {
                 let sw = (half_w * 2).min(w.saturating_sub(x));
                 let sh = (half_h * 2).min(h.saturating_sub(y));
                 self.pending_screenshot = Some(([x, y, sw, sh], name.trim().to_string()));
-                self.state.mode = InputMode::Insert;
+                self.state.tab_mut().mode = InputMode::Insert;
             }
             Key::Named(NamedKey::Backspace) => {
                 let mut n = name;
                 n.pop();
-                self.state.mode = InputMode::ScreenshotName {
+                self.state.tab_mut().mode = InputMode::ScreenshotName {
                     cx,
                     cy,
                     half_w,
@@ -351,7 +361,7 @@ impl App {
             Key::Character(s) => {
                 let mut n = name;
                 n.push_str(s);
-                self.state.mode = InputMode::ScreenshotName {
+                self.state.tab_mut().mode = InputMode::ScreenshotName {
                     cx,
                     cy,
                     half_w,
@@ -471,7 +481,6 @@ impl App {
         event: winit::event::KeyEvent,
         event_loop: &ActiveEventLoop,
     ) {
-        use std::time::Instant;
         self.state.cursor_blink = true;
         self.state.blink_last = Instant::now();
 
@@ -490,7 +499,7 @@ impl App {
         let action = handle_key(
             &event,
             &self.modifiers,
-            &self.state.mode,
+            self.state.mode(),
             grid_cols,
             grid_rows,
             app_cursor,
@@ -503,7 +512,7 @@ impl App {
         event: &winit::event::KeyEvent,
         event_loop: &ActiveEventLoop,
     ) -> bool {
-        match &self.state.mode {
+        match self.state.mode() {
             InputMode::RenameTab { .. } => {
                 self.handle_rename_key(event);
             }
@@ -578,7 +587,7 @@ impl App {
             self.request_redraw();
         }
         let (mouse_mode, mouse_sgr) = self.active_mouse_mode();
-        if mouse_mode >= 1002 {
+        if mouse_mode >= 1002 && !self.state.mouse_bypass_reporting {
             self.report_pty_mouse_move(px, py, mouse_mode, mouse_sgr);
         } else if self.state.mouse_selecting {
             self.update_mouse_selection(px, py);
@@ -662,8 +671,18 @@ impl App {
             MouseButton::Right => 2u8,
             _ => 3u8,
         };
+        // Shift on press bypasses mouse reporting for the whole press-release
+        // pair, so selection and link clicks stay usable inside full-screen
+        // applications that grab the mouse.
+        if state == ElementState::Pressed && self.modifiers.state().shift_key() {
+            self.state.mouse_bypass_reporting = true;
+        }
+        let bypass = self.state.mouse_bypass_reporting;
+        if state == ElementState::Released {
+            self.state.mouse_bypass_reporting = false;
+        }
         let (mouse_mode, mouse_sgr) = self.active_mouse_mode();
-        if mouse_mode >= 1000 && btn_code < 3 {
+        if forward_click_to_pty(mouse_mode, btn_code, bypass) {
             self.send_pty_mouse_click(btn_code, state, button, mouse_sgr);
             return;
         }
@@ -707,7 +726,11 @@ impl App {
         match state {
             ElementState::Pressed => {
                 if let Some((mx, my)) = self.state.mouse_pos {
-                    self.start_mouse_selection(mx, my);
+                    match self.state.click_count(mx, my) {
+                        3 => self.select_line_at(mx, my),
+                        2 => self.select_word_at(mx, my),
+                        _ => self.start_mouse_selection(mx, my),
+                    }
                 }
             }
             ElementState::Released => {

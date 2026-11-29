@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::ui::Layout;
-use crate::{TabState, session};
+use crate::{InputMode, TabState, session};
 
 use super::App;
 
@@ -51,6 +51,15 @@ impl App {
             active_tab: self.state.active_tab,
             tabs,
             theme: Some(self.state.config.theme.name.clone()),
+            window_state: self.window.as_ref().map(|w| {
+                let sz = w.inner_size();
+                session::SavedWindowState {
+                    maximized: w.is_maximized(),
+                    fullscreen: w.fullscreen().is_some(),
+                    width: sz.width,
+                    height: sz.height,
+                }
+            }),
         }
     }
 
@@ -79,6 +88,7 @@ impl App {
                 bell_flash_until: None,
                 bell_cooldown_until: None,
                 passthrough: false,
+                mode: InputMode::Insert,
             });
             let rect = [0, tab_h, win_w, win_h.saturating_sub(tab_h + status_h)];
             let slot_to_id: Vec<usize> = tab_sess
