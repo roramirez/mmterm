@@ -10,6 +10,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - hold Shift while clicking or dragging to bypass an application's mouse reporting — selection and link opening now work inside full-screen apps (vim, tmux, Claude Code)
 
 ### Fixed
+- re-wrap restored session text to the window width; lines saved in a narrower window no longer stay cut after resizing or maximizing, and lines wider than the window are wrapped instead of truncated
 - accept OSC 52 clipboard payloads larger than 1 KiB; copying long text over SSH no longer fails silently
 - honour SGR colon subparameters: `4:0` now turns underline off (was leaving the whole screen underlined) and `38:2:r:g:b` / `48:5:n` colours are applied
 
