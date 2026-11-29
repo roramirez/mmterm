@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Instant;
 
 use crossbeam_channel::unbounded;
 
@@ -269,9 +268,9 @@ fn bytes_after_ctrl_c_are_not_discarded() {
 /// Headless App builder (skips when no display is available), mirroring the
 /// helper in main_test.rs. Used to drive the real `drain_effects` path.
 fn make_app() -> Option<crate::App> {
-    use winit::event_loop::EventLoopBuilder;
+    use winit::event_loop::EventLoop;
     use winit::platform::x11::EventLoopBuilderExtX11;
-    let el = EventLoopBuilder::new().with_any_thread(true).build().ok()?;
+    let el = EventLoop::builder().with_any_thread(true).build().ok()?;
     let proxy = el.create_proxy();
     std::mem::forget(el);
     Some(crate::App::new(
@@ -332,7 +331,6 @@ fn bell_flash_set_after_bell_effect() {
     std::thread::sleep(std::time::Duration::from_millis(50));
 
     // Consume the Bell effect to simulate what drain_effects does
-    let before = Instant::now();
     let mut got_bell = false;
     while let Ok(e) = tab.panes.get(&1).unwrap().effects_rx.try_recv() {
         if matches!(e, ParseEffect::Bell) {
@@ -340,5 +338,4 @@ fn bell_flash_set_after_bell_effect() {
         }
     }
     assert!(got_bell, "expected Bell effect");
-    drop(before);
 }

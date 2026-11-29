@@ -9,27 +9,6 @@ fn make_state() -> AppState {
     AppState::new(Config::default(), default_theme())
 }
 
-/// Convenience: acquire guards and collect views in one call.
-fn views(state: &AppState, w: u32, h: u32) -> Vec<PaneView<'_>> {
-    // We can't return guards and views together because of lifetime constraints,
-    // so leak the guards via a static thread-local for test purposes.
-    // Instead, we just test properties that don't depend on grid content.
-    let guards = acquire_grid_guards(state);
-    // The guards are dropped after this block; views would become invalid.
-    // To keep tests simple, we return a vec of collected non-borrow fields.
-    // We work around this by calling collect_pane_views inside a scope and
-    // extracting the non-borrow data before returning.
-    drop(guards);
-    // Re-acquire for the actual call
-    let guards = acquire_grid_guards(state);
-    // We need to keep guards alive for the duration of use. Since we can't
-    // return views that borrow guards in a test helper, call the fn inline.
-    let _views = collect_pane_views(state, &guards, w, h, TAB_BAR_H, STATUS_BAR_H);
-    drop(guards);
-    // Return a simplified view of the data we need to test
-    vec![]
-}
-
 // Helper that collects a snapshot of rect/is_active/etc. for testing.
 struct ViewSnapshot {
     rect: [u32; 4],

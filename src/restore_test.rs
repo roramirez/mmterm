@@ -9,9 +9,9 @@ use super::App;
 fn make_event_loop() -> Option<winit::event_loop::EventLoop<()>> {
     #[cfg(target_os = "linux")]
     {
-        use winit::event_loop::EventLoopBuilder;
+        use winit::event_loop::EventLoop;
         use winit::platform::x11::EventLoopBuilderExtX11;
-        EventLoopBuilder::new().with_any_thread(true).build().ok()
+        EventLoop::builder().with_any_thread(true).build().ok()
     }
     #[cfg(not(target_os = "linux"))]
     {

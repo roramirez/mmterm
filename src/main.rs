@@ -33,7 +33,7 @@ pub use input::InputMode;
 #[cfg(test)]
 pub(crate) use renderer::render_ops::bell_flash_intensity;
 #[cfg(test)]
-pub(crate) use renderer::screenshot::{sanitize_screenshot_name, save_screenshot};
+pub(crate) use renderer::screenshot::save_screenshot;
 #[cfg(test)]
 pub(crate) use winit_handler::next_bell_wakeup;
 
