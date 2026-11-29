@@ -6,13 +6,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- add `window.opacity` for a transparent background (compositor-dependent)
+- hold Shift while clicking or dragging to bypass an application's mouse reporting — selection and link opening now work inside full-screen apps (vim, tmux, Claude Code)
 - add `shell.env` to inject environment variables into spawned shells
+
+### Fixed
+- remove a duplicated `#[allow]` attribute that Rust 1.100's clippy rejects, which was failing CI
+- accept OSC 52 clipboard payloads larger than 1 KiB; copying long text over SSH no longer fails silently
+- honour SGR colon subparameters: `4:0` now turns underline off (was leaving the whole screen underlined) and `38:2:r:g:b` / `48:5:n` colours are applied
+
+## [0.10.0] - 2026-07-25
+
+### Added
+- show the hovered link's URL in the status bar
+- add triple-click to select the whole line
 - add `--maximized` and `--fullscreen` flags to start the window in that mode
 - persist and restore window size, maximized, and fullscreen state per session
 - REP (`CSI Ps b`): repeat the last printed character `Ps` times
 
 ### Changed
 - input mode (normal/insert/visual/search) is now tracked per tab; switching tabs restores each tab's own mode
+- Ctrl+C now copies only when there is an active selection, otherwise it sends SIGINT
 
 
 ## [0.9.0] - 2026-07-05
@@ -358,7 +372,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - App icon with MM branding
 - event loop yields on idle to eliminate CPU busy-loop during quiescent periods
 
-[Unreleased]: https://github.com/roramirez/mmterm/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/roramirez/mmterm/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/roramirez/mmterm/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/roramirez/mmterm/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/roramirez/mmterm/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/roramirez/mmterm/compare/v0.6.1...v0.7.0

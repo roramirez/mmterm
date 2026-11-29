@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use arboard::Clipboard;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
@@ -24,6 +24,14 @@ fn palette_move_selection(selected: usize, filtered_len: usize, up: bool) -> usi
     } else {
         (selected + 1).min(filtered_len - 1)
     }
+}
+
+/// Whether a mouse click is reported to the application instead of being
+/// handled locally. `bypass` is set when the press started with Shift held —
+/// the xterm convention for reaching the terminal's own selection and links
+/// while a full-screen application has mouse reporting enabled.
+fn forward_click_to_pty(mouse_mode: u16, btn_code: u8, bypass: bool) -> bool {
+    mouse_mode >= 1000 && btn_code < 3 && !bypass
 }
 
 fn cursor_icon_for_hover(hover_sep: Option<&SeparatorHandle>, has_url: bool) -> CursorIcon {
@@ -579,7 +587,7 @@ impl App {
             self.request_redraw();
         }
         let (mouse_mode, mouse_sgr) = self.active_mouse_mode();
-        if mouse_mode >= 1002 {
+        if mouse_mode >= 1002 && !self.state.mouse_bypass_reporting {
             self.report_pty_mouse_move(px, py, mouse_mode, mouse_sgr);
         } else if self.state.mouse_selecting {
             self.update_mouse_selection(px, py);
@@ -663,8 +671,18 @@ impl App {
             MouseButton::Right => 2u8,
             _ => 3u8,
         };
+        // Shift on press bypasses mouse reporting for the whole press-release
+        // pair, so selection and link clicks stay usable inside full-screen
+        // applications that grab the mouse.
+        if state == ElementState::Pressed && self.modifiers.state().shift_key() {
+            self.state.mouse_bypass_reporting = true;
+        }
+        let bypass = self.state.mouse_bypass_reporting;
+        if state == ElementState::Released {
+            self.state.mouse_bypass_reporting = false;
+        }
         let (mouse_mode, mouse_sgr) = self.active_mouse_mode();
-        if mouse_mode >= 1000 && btn_code < 3 {
+        if forward_click_to_pty(mouse_mode, btn_code, bypass) {
             self.send_pty_mouse_click(btn_code, state, button, mouse_sgr);
             return;
         }
@@ -704,33 +722,14 @@ impl App {
         }
     }
 
-    /// True when this left-press lands within ~400 ms and ~4 px of the previous
-    /// one (a double-click). Records the press position for the next comparison,
-    /// clearing it after a positive match so a third click is not treated as
-    /// another double-click.
-    fn is_double_click(&mut self, mx: f64, my: f64) -> bool {
-        let now = Instant::now();
-        let is_double = self
-            .state
-            .last_click
-            .map(|(t, x, y)| {
-                now.duration_since(t) < Duration::from_millis(400)
-                    && (x - mx).abs() < 4.0
-                    && (y - my).abs() < 4.0
-            })
-            .unwrap_or(false);
-        self.state.last_click = if is_double { None } else { Some((now, mx, my)) };
-        is_double
-    }
-
     fn handle_selection_click(&mut self, state: ElementState) {
         match state {
             ElementState::Pressed => {
                 if let Some((mx, my)) = self.state.mouse_pos {
-                    if self.is_double_click(mx, my) {
-                        self.select_word_at(mx, my);
-                    } else {
-                        self.start_mouse_selection(mx, my);
+                    match self.state.click_count(mx, my) {
+                        3 => self.select_line_at(mx, my),
+                        2 => self.select_word_at(mx, my),
+                        _ => self.start_mouse_selection(mx, my),
                     }
                 }
             }
