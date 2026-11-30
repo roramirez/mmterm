@@ -15,6 +15,7 @@ opacity         = 1.0
 
 [shell]
 # program = "/bin/zsh"
+# env = [["EDITOR", "nvim"], ["LANG", "en_US.UTF-8"]]
 
 [terminal]
 scrollback_lines = 10000
