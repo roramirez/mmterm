@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - add `window.opacity` for a transparent background (compositor-dependent)
 - hold Shift while clicking or dragging to bypass an application's mouse reporting — selection and link opening now work inside full-screen apps (vim, tmux, Claude Code)
+- Ctrl+Arrow sends word-navigation sequences (CSI 1;5C/D/A/B) for word-jump in shells and editors
 
 ### Removed
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
