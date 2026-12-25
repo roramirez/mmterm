@@ -1,5 +1,6 @@
 use super::{
     PaneView, Renderer, blend, cell_url_hovered, color_u32, dim_color, get_cell, mode_style,
+    natural_cell,
 };
 use crate::InputMode;
 use crate::config::Config;
@@ -1665,4 +1666,29 @@ fn draw_pane_sixel_transparent_pixels_preserved() {
     });
     let pane = make_pane(&grid, &m);
     do_draw(&mut r, &[pane], &InputMode::Insert);
+}
+
+#[test]
+fn natural_cell_rounds_row_up_and_centres_baseline() {
+    // SF Mono at 24 px: ascent 22.85, descent 5.79 → 29 px row, baseline 23.
+    assert_eq!(natural_cell(22.85, 5.79), (29, 23));
+    assert_eq!(natural_cell(20.0, 4.0), (24, 20));
+    assert_eq!(natural_cell(0.0, 0.0), (1, 1));
+}
+
+#[test]
+fn font_metrics_baseline_fits_inside_cell() {
+    let mut r = make_renderer();
+    for px in [6.0, 12.0, 24.0, 72.0] {
+        let m = r.make_metrics(Physical(px));
+        assert!(m.baseline < m.cell_height, "px {px}: {m:?}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_cell_uses_natural_line_height() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(24.0));
+    assert!(m.cell_height >= 24, "row must be at least one em: {m:?}");
 }

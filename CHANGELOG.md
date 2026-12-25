@@ -10,6 +10,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - add `window.opacity` for a transparent background (compositor-dependent)
 - hold Shift while clicking or dragging to bypass an application's mouse reporting — selection and link opening now work inside full-screen apps (vim, tmux, Claude Code)
 
+### Changed
+- on macOS, rows use the font's natural line height and glyph stems are slightly thickened, so text matches native terminals instead of looking cramped and thin
+
 ### Removed
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
