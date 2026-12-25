@@ -193,3 +193,34 @@ fn system_font_without_italic_in_path_falls_back_to_bundled() {
     let mut cache = GlyphCache::new("Noto Sans Mono");
     let _info = cache.get('A', 16.0, false, true);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_emoji_resolves_to_color_glyph() {
+    let mut cache = make_cache();
+    let info = cache.get('😀', 24.0, false, false);
+    assert!(
+        info.color,
+        "emoji must use Apple Color Emoji, not a tofu box"
+    );
+    assert_eq!(info.height, 24);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_symbol_missing_from_primary_uses_system_fallback() {
+    let mut cache = make_cache();
+    // U+23FA (black circle for record) is absent from the primary font.
+    let tofu = cache.get('\u{25A1}', 24.0, false, false).bitmap.clone();
+    let info = cache.get('\u{23FA}', 24.0, false, false);
+    assert!(!info.bitmap.is_empty());
+    assert_ne!(info.bitmap, tofu, "symbol must not render as the tofu box");
+}
+
+#[test]
+fn cell_center_lies_between_descender_and_cap_height() {
+    let cache = make_cache();
+    let c = cache.cell_center(24.0);
+    let cap = cache.metrics('M', 24.0, false).height as f32;
+    assert!(c > 0.0 && c < cap, "center {c} cap {cap}");
+}

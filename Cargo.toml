@@ -53,6 +53,10 @@ unicode-width = "0.2"
 # FreeType bindings for color emoji rendering (CBDT/CBLC)
 freetype = "0.7"
 
+# Apple Color Emoji (sbix PNG strikes): locate the strike and map the ~190 MB font file
+ttf-parser = "0.25"
+memmap2 = "0.9"
+
 # Config file parsing
 toml = "1.1"
 serde = { version = "1", features = ["derive"] }

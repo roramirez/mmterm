@@ -14,6 +14,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
 ### Fixed
+- render color emoji on macOS using Apple Color Emoji; they previously showed as empty boxes because only Noto Color Emoji was looked up
+- fall back to macOS system fonts (Menlo, Apple Symbols, STIX Two Math) for symbols missing from the configured font
 - remove a duplicated `#[allow]` attribute that Rust 1.100's clippy rejects, which was failing CI
 - accept OSC 52 clipboard payloads larger than 1 KiB; copying long text over SSH no longer fails silently
 - honour SGR colon subparameters: `4:0` now turns underline off (was leaving the whole screen underlined) and `38:2:r:g:b` / `48:5:n` colours are applied
