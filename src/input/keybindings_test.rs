@@ -2613,6 +2613,61 @@ fn without_cmd_behaves_like_handle_key_inner() {
     assert!(!matches!(a, Action::Paste));
 }
 
+// ── Cmd+1..9 → GoToTab (macOS) ──────────────────────────────────────────────
+
+#[test]
+fn cmd_digit_goes_to_tab_in_every_mode() {
+    for mode in [insert(), normal(), visual(), anchored_visual()] {
+        for d in 1..=9usize {
+            let a = cmd_key(&char_key(&d.to_string()), false, false, false, &mode);
+            assert!(
+                matches!(a, Action::GoToTab(i) if i == d - 1),
+                "digit {d} mode {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cmd_0_still_resets_font_size() {
+    let a = cmd_key(&char_key("0"), false, false, false, &insert());
+    assert!(matches!(a, Action::ResetFontSize));
+}
+
+#[test]
+fn cmd_digit_with_extra_modifier_does_not_go_to_tab() {
+    // (ctrl, shift, alt) combinations on top of Cmd.
+    for (ctrl, shift, alt) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+        (true, true, false),
+        (false, true, true),
+    ] {
+        let a = cmd_key(&char_key("1"), ctrl, shift, alt, &insert());
+        assert!(
+            !matches!(a, Action::GoToTab(_)),
+            "ctrl={ctrl} shift={shift} alt={alt}"
+        );
+    }
+}
+
+#[test]
+fn digit_without_cmd_is_typed() {
+    let a = handle_key_with_cmd(
+        &char_key("1"),
+        false,
+        false,
+        false,
+        false,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::SendToPty(ref b) if b == b"1"));
+}
+
 // ── option_composed_text — macOS Option typing characters ───────────────────
 
 fn ch(s: &str) -> Key {

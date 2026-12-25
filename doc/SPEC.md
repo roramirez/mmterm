@@ -497,7 +497,7 @@ writing a file.
 | `Ctrl+Shift+PageDown` | Move tab right |
 | `Ctrl+Shift+W` | Close tab |
 | `Ctrl+Shift+R` | Rename tab |
-| `Alt+1`..`Alt+9` | Jump to tab by position (1-indexed) |
+| `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position (1-indexed) |
 | `Ctrl++` / `Ctrl+=` | Increase font size (active tab) |
 | `Ctrl+-` | Decrease font size (active tab) |
 | `Ctrl+0` | Reset font size (active tab) |
