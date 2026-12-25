@@ -2667,3 +2667,58 @@ fn digit_without_cmd_is_typed() {
     );
     assert!(matches!(a, Action::SendToPty(ref b) if b == b"1"));
 }
+
+// ── option_composed_text — macOS Option typing characters ───────────────────
+
+fn ch(s: &str) -> Key {
+    Key::Character(s.into())
+}
+
+#[test]
+fn option_2_on_spanish_layout_types_at_sign() {
+    assert!(option_composed_text(&ch("@"), &ch("2")));
+}
+
+#[test]
+fn option_letter_composing_a_symbol_is_text() {
+    assert!(option_composed_text(&ch("∫"), &ch("b")));
+}
+
+#[test]
+fn alt_with_unchanged_character_stays_a_modifier() {
+    assert!(!option_composed_text(&ch("b"), &ch("b")));
+}
+
+#[test]
+fn alt_shift_with_only_case_changed_stays_a_modifier() {
+    assert!(!option_composed_text(&ch("B"), &ch("b")));
+}
+
+#[test]
+fn alt_named_keys_stay_modified() {
+    assert!(!option_composed_text(
+        &named(NamedKey::Enter),
+        &named(NamedKey::Enter)
+    ));
+    assert!(!option_composed_text(
+        &named(NamedKey::Backspace),
+        &named(NamedKey::Backspace)
+    ));
+}
+
+#[test]
+fn composed_at_sign_without_alt_is_sent_plain() {
+    // With Alt suppressed for composed text, "@" reaches the PTY unprefixed.
+    let action = handle_key_with_cmd(
+        &ch("@"),
+        false,
+        false,
+        false,
+        false,
+        &InputMode::Insert,
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(action, Action::SendToPty(ref b) if b == b"@"));
+}

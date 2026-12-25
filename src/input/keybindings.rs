@@ -83,7 +83,7 @@ pub fn handle_key(
     }
     let ctrl = modifiers.state().control_key();
     let shift = modifiers.state().shift_key();
-    let alt = modifiers.state().alt_key();
+    let alt = effective_alt(event, modifiers);
     handle_key_with_cmd(
         &event.logical_key,
         ctrl,
@@ -95,6 +95,38 @@ pub fn handle_key(
         grid_rows,
         application_cursor_keys,
     )
+}
+
+/// Whether Alt should act as a modifier for this key event. On macOS, Option
+/// is how many layouts type ordinary characters (`@` is Option+2 on a Spanish
+/// keyboard), so when Option changed the character the key produces, the
+/// character is typed as-is instead of being treated as an Alt shortcut.
+fn effective_alt(event: &KeyEvent, modifiers: &Modifiers) -> bool {
+    modifiers.state().alt_key() && !option_typed_text(event)
+}
+
+#[cfg(target_os = "macos")]
+fn option_typed_text(event: &KeyEvent) -> bool {
+    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+    option_composed_text(&event.logical_key, &event.key_without_modifiers())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn option_typed_text(_event: &KeyEvent) -> bool {
+    false
+}
+
+/// True when the key produced a character different from the one it produces
+/// with no modifiers held (ignoring case, which Shift alone accounts for).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn option_composed_text(logical: &Key, unmodified: &Key) -> bool {
+    match (logical, unmodified) {
+        (Key::Character(typed), Key::Character(base)) => {
+            typed.to_lowercase() != base.to_lowercase()
+        }
+        (Key::Character(_), _) => true,
+        _ => false,
+    }
 }
 
 /// On macOS, Cmd (super) is the app-shortcut modifier, equivalent to Ctrl
@@ -398,7 +430,7 @@ pub fn handle_key_passthrough(
     }
     let ctrl = modifiers.state().control_key();
     let shift = modifiers.state().shift_key();
-    let alt = modifiers.state().alt_key();
+    let alt = effective_alt(event, modifiers);
     handle_insert(
         &event.logical_key,
         ctrl,

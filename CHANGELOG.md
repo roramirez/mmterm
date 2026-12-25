@@ -18,6 +18,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
 ### Fixed
+- type characters that need the Option key on macOS (`@`, `#`, `[`, `{`, `|`, `\\` on Spanish and other non-US layouts); they were sent to the shell as Alt shortcuts and never appeared
 - render color emoji on macOS using Apple Color Emoji; they previously showed as empty boxes because only Noto Color Emoji was looked up
 - fall back to macOS system fonts (Menlo, Apple Symbols, STIX Two Math) for symbols missing from the configured font
 - remove a duplicated `#[allow]` attribute that Rust 1.100's clippy rejects, which was failing CI
