@@ -224,3 +224,50 @@ fn cell_center_lies_between_descender_and_cap_height() {
     let cap = cache.metrics('M', 24.0, false).height as f32;
     assert!(c > 0.0 && c < cap, "center {c} cap {cap}");
 }
+
+#[test]
+fn stem_darkening_keeps_endpoints_and_thickens_midtones() {
+    let mut bitmap = vec![0u8, 64, 128, 200, 255];
+    darken_coverage(&mut bitmap, 1.55);
+    assert_eq!(bitmap[0], 0, "empty pixels must stay empty");
+    assert_eq!(bitmap[4], 255, "solid pixels must stay solid");
+    assert!(bitmap[1] > 64 && bitmap[2] > 128 && bitmap[3] > 200);
+    assert!(
+        bitmap.windows(2).all(|w| w[0] <= w[1]),
+        "must stay monotonic"
+    );
+}
+
+#[test]
+fn stem_darkening_gamma_one_is_identity() {
+    let original: Vec<u8> = (0..=255).collect();
+    let mut bitmap = original.clone();
+    darken_coverage(&mut bitmap, 1.0);
+    assert_eq!(bitmap, original);
+}
+
+#[test]
+fn natural_line_extent_matches_platform() {
+    let cache = make_cache();
+    match cache.natural_line_extent(24.0) {
+        Some((ascent, descent)) => {
+            assert!(cfg!(target_os = "macos"));
+            assert!(ascent > 0.0 && descent > 0.0);
+            assert!(
+                ascent + descent >= 24.0,
+                "line must be at least one em tall"
+            );
+        }
+        None => assert!(!cfg!(target_os = "macos")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_outline_glyphs_are_darkened() {
+    let mut cache = make_cache();
+    let (_, raw) = cache.font.rasterize('o', 24.0);
+    let info = cache.get('o', 24.0, false, false);
+    let sum = |b: &[u8]| b.iter().map(|&v| u32::from(v)).sum::<u32>();
+    assert!(sum(&info.bitmap) > sum(&raw));
+}

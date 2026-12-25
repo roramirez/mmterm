@@ -142,7 +142,30 @@ pub struct GlyphCache {
     cache: HashMap<GlyphKey, GlyphInfo>,
 }
 
-fn make_glyph_outline(m: Metrics, bitmap: Vec<u8>) -> GlyphInfo {
+/// macOS text rendering thickens glyph stems slightly ("font smoothing").
+/// fontdue produces plain coverage, which reads as a lighter weight next to
+/// native apps, so outline coverage is raised to `1 / STEM_DARKENING_GAMMA`
+/// there. The value was fitted against CoreText output for the same text.
+const STEM_DARKENING_GAMMA: f32 = 1.55;
+
+/// Boost partial coverage by `alpha^(1/gamma)`; 0 and 255 are unchanged.
+pub(super) fn darken_coverage(bitmap: &mut [u8], gamma: f32) {
+    if (gamma - 1.0).abs() < f32::EPSILON {
+        return;
+    }
+    let mut lut = [0u8; 256];
+    for (i, v) in lut.iter_mut().enumerate() {
+        *v = ((i as f32 / 255.0).powf(1.0 / gamma) * 255.0).round() as u8;
+    }
+    for a in bitmap.iter_mut() {
+        *a = lut[*a as usize];
+    }
+}
+
+fn make_glyph_outline(m: Metrics, mut bitmap: Vec<u8>) -> GlyphInfo {
+    if cfg!(target_os = "macos") {
+        darken_coverage(&mut bitmap, STEM_DARKENING_GAMMA);
+    }
     GlyphInfo {
         width: m.width as u32,
         height: m.height as u32,
@@ -229,9 +252,25 @@ impl GlyphCache {
         None
     }
 
+    /// The font's own line extent as `(ascent, descent)` in pixels, both
+    /// positive, with the line gap split between them. Only reported on macOS,
+    /// where rows follow the font's natural line height like native terminals;
+    /// elsewhere `None` keeps the tighter legacy cell.
+    pub fn natural_line_extent(&self, px: f32) -> Option<(f32, f32)> {
+        if !cfg!(target_os = "macos") {
+            return None;
+        }
+        let lm = self.font.horizontal_line_metrics(px)?;
+        let half_gap = lm.line_gap.max(0.0) / 2.0;
+        Some((lm.ascent + half_gap, -lm.descent + half_gap))
+    }
+
     /// Height above the baseline of the cell's vertical centre, matching how
-    /// `FontMetrics::compute` sizes a cell ('M' height above, 'g' descender below).
+    /// `FontMetrics::compute` sizes a cell.
     fn cell_center(&self, px: f32) -> f32 {
+        if let Some((ascent, descent)) = self.natural_line_extent(px) {
+            return (ascent - descent) / 2.0;
+        }
         let ascent = self.font.metrics('M', px).height as f32;
         let descent = self.font.metrics('g', px).ymin.min(0) as f32;
         (ascent + descent) / 2.0

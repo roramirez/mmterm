@@ -54,6 +54,15 @@ pub struct FontMetrics {
     pub baseline: u32,
 }
 
+/// Cell height and baseline for a font's natural line extent: the row is the
+/// extent rounded up, with the leftover fraction split above and below.
+pub(super) fn natural_cell(ascent: f32, descent: f32) -> (u32, u32) {
+    let extent = ascent + descent;
+    let cell_height = extent.ceil().max(1.0);
+    let baseline = (ascent + (cell_height - extent) / 2.0).round();
+    (cell_height as u32, baseline.max(0.0) as u32)
+}
+
 impl FontMetrics {
     /// Compute cell metrics for a PHYSICAL pixel size. Always pass scale.px(logical) — never a raw logical value.
     pub fn compute(glyphs: &mut GlyphCache, font_px: Physical) -> Self {
@@ -62,8 +71,10 @@ impl FontMetrics {
         let ascender = m.height as u32;
         let g = glyphs.metrics('g', font_px.0, false);
         let descender = ((-g.ymin).max(0)) as u32;
-        let cell_height = ascender + descender + 2;
-        let baseline = ascender + 1;
+        let (cell_height, baseline) = match glyphs.natural_line_extent(font_px.0) {
+            Some((ascent, descent)) => natural_cell(ascent, descent),
+            None => (ascender + descender + 2, ascender + 1),
+        };
         log::info!(
             "FontMetrics at {}px: cell={}x{} baseline={}",
             font_px.0,
