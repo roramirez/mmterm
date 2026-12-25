@@ -268,9 +268,14 @@ fn bytes_after_ctrl_c_are_not_discarded() {
 /// Headless App builder (skips when no display is available), mirroring the
 /// helper in main_test.rs. Used to drive the real `drain_effects` path.
 fn make_app() -> Option<crate::App> {
-    use winit::event_loop::EventLoop;
-    use winit::platform::x11::EventLoopBuilderExtX11;
-    let el = EventLoop::builder().with_any_thread(true).build().ok()?;
+    #[cfg(target_os = "linux")]
+    let el = {
+        use winit::event_loop::EventLoop;
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        EventLoop::builder().with_any_thread(true).build().ok()?
+    };
+    #[cfg(not(target_os = "linux"))]
+    let el = winit::event_loop::EventLoop::new().ok()?;
     let proxy = el.create_proxy();
     std::mem::forget(el);
     Some(crate::App::new(
