@@ -104,7 +104,7 @@ pub fn cmd_held(modifiers: &Modifiers) -> bool {
 }
 
 /// Dispatch with the macOS Cmd modifier: Cmd triggers the same shortcuts as
-/// Ctrl, plus Cmd+V as paste. A Cmd+key that matches no shortcut is consumed
+/// Ctrl, plus Cmd+V as paste and Cmd+1..9 to jump to a tab. A Cmd+key that matches no shortcut is consumed
 /// instead of being forwarded to the PTY as a control byte.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_key_with_cmd(
@@ -125,6 +125,14 @@ pub(crate) fn handle_key_with_cmd(
         && s.eq_ignore_ascii_case("v")
     {
         return Action::Paste;
+    }
+    if cmd
+        && !ctrl
+        && !alt
+        && !shift
+        && let Some(index) = tab_digit_index(key)
+    {
+        return Action::GoToTab(index);
     }
     let action = handle_key_inner(
         key,
@@ -242,17 +250,23 @@ fn ctrl_char_action(key: &Key, alt: bool) -> Option<Action> {
     }
 }
 
+/// Zero-based tab index for a `1`..`9` digit key.
+fn tab_digit_index(key: &Key) -> Option<usize> {
+    if let Key::Character(s) = key
+        && let Some(d) = s.chars().next().and_then(|c| c.to_digit(10))
+        && d >= 1
+    {
+        return Some((d - 1) as usize);
+    }
+    None
+}
+
 fn alt_action(key: &Key, ctrl: bool, shift: bool) -> Option<Action> {
     if !ctrl && *key == Key::Named(NamedKey::Tab) {
         return Some(Action::None);
     }
-    if !ctrl
-        && !shift
-        && let Key::Character(s) = key
-        && let Some(d) = s.chars().next().and_then(|c| c.to_digit(10))
-        && d >= 1
-    {
-        return Some(Action::GoToTab((d - 1) as usize));
+    if !ctrl && !shift {
+        return tab_digit_index(key).map(Action::GoToTab);
     }
     None
 }
