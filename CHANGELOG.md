@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- support the Cmd key as a Ctrl equivalent for keybindings on macOS; Cmd+V pastes and an unmapped Cmd+key is not sent to the shell
 - add `window.opacity` for a transparent background (compositor-dependent)
 - hold Shift while clicking or dragging to bypass an application's mouse reporting — selection and link opening now work inside full-screen apps (vim, tmux, Claude Code)
 

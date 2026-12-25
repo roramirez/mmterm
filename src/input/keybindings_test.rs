@@ -2488,3 +2488,127 @@ fn ctrl_alt_b_also_toggles_passthrough() {
     let a = handle_key_inner(&char_key("b"), true, false, true, &insert(), 80, 24, false);
     assert!(matches!(a, Action::TogglePassthrough));
 }
+
+// ── handle_key_with_cmd — macOS Cmd as shortcut modifier ────────────────────
+
+fn cmd_key(key: &Key, ctrl: bool, shift: bool, alt: bool, mode: &InputMode) -> Action {
+    handle_key_with_cmd(key, ctrl, shift, alt, true, mode, 80, 24, false)
+}
+
+fn anchored_visual() -> InputMode {
+    InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 3,
+        cur_row: 0,
+        anchored: true,
+    }
+}
+
+#[test]
+fn cmd_t_opens_new_tab_in_every_mode() {
+    for mode in [insert(), normal(), visual()] {
+        let a = cmd_key(&char_key("t"), false, false, false, &mode);
+        assert!(matches!(a, Action::NewTab), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn ctrl_cmd_t_opens_new_tab() {
+    let a = cmd_key(&char_key("t"), true, false, false, &insert());
+    assert!(matches!(a, Action::NewTab));
+}
+
+#[test]
+fn cmd_unmapped_key_is_consumed_in_insert() {
+    // Ctrl+A would send 0x01 to the PTY; Cmd+A must not.
+    let a = cmd_key(&char_key("a"), false, false, false, &insert());
+    assert!(matches!(a, Action::None));
+}
+
+#[test]
+fn ctrl_cmd_unmapped_key_still_reaches_pty() {
+    let a = cmd_key(&char_key("a"), true, false, false, &insert());
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[1]));
+}
+
+#[test]
+fn cmd_c_never_sends_sigint() {
+    for mode in [insert(), normal(), visual()] {
+        let a = cmd_key(&char_key("c"), false, false, false, &mode);
+        assert!(matches!(a, Action::None), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn cmd_c_copies_anchored_selection() {
+    let a = cmd_key(&char_key("c"), false, false, false, &anchored_visual());
+    assert!(matches!(a, Action::Copy));
+}
+
+#[test]
+fn cmd_v_pastes_in_every_mode() {
+    for mode in [insert(), normal(), visual()] {
+        let a = cmd_key(&char_key("v"), false, false, false, &mode);
+        assert!(matches!(a, Action::Paste), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn cmd_shift_v_pastes() {
+    let a = cmd_key(&char_key("V"), false, true, false, &insert());
+    assert!(matches!(a, Action::Paste));
+}
+
+#[test]
+fn ctrl_cmd_v_is_not_paste() {
+    // With Ctrl also held the key keeps its Ctrl meaning (0x16 to the PTY).
+    let a = cmd_key(&char_key("v"), true, false, false, &insert());
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[0x16]));
+}
+
+#[test]
+fn alt_cmd_v_is_not_paste() {
+    let a = cmd_key(&char_key("v"), false, false, true, &insert());
+    assert!(!matches!(a, Action::Paste));
+}
+
+#[test]
+fn cmd_shift_w_closes_tab() {
+    let a = cmd_key(&char_key("W"), false, true, false, &insert());
+    assert!(matches!(a, Action::CloseTab));
+}
+
+#[test]
+fn cmd_w_is_pane_prefix() {
+    let a = cmd_key(&char_key("w"), false, false, false, &insert());
+    assert!(matches!(a, Action::CtrlWPrefix));
+}
+
+#[test]
+fn without_cmd_behaves_like_handle_key_inner() {
+    let a = handle_key_with_cmd(
+        &char_key("a"),
+        true,
+        false,
+        false,
+        false,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[1]));
+    let a = handle_key_with_cmd(
+        &char_key("v"),
+        false,
+        false,
+        false,
+        false,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(!matches!(a, Action::Paste));
+}

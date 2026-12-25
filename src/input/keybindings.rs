@@ -84,16 +84,63 @@ pub fn handle_key(
     let ctrl = modifiers.state().control_key();
     let shift = modifiers.state().shift_key();
     let alt = modifiers.state().alt_key();
-    handle_key_inner(
+    handle_key_with_cmd(
         &event.logical_key,
         ctrl,
+        shift,
+        alt,
+        cmd_held(modifiers),
+        mode,
+        grid_cols,
+        grid_rows,
+        application_cursor_keys,
+    )
+}
+
+/// On macOS, Cmd (super) is the app-shortcut modifier, equivalent to Ctrl
+/// elsewhere. Always `false` on other platforms.
+pub fn cmd_held(modifiers: &Modifiers) -> bool {
+    cfg!(target_os = "macos") && modifiers.state().super_key()
+}
+
+/// Dispatch with the macOS Cmd modifier: Cmd triggers the same shortcuts as
+/// Ctrl, plus Cmd+V as paste. A Cmd+key that matches no shortcut is consumed
+/// instead of being forwarded to the PTY as a control byte.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn handle_key_with_cmd(
+    key: &Key,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    cmd: bool,
+    mode: &InputMode,
+    grid_cols: usize,
+    grid_rows: usize,
+    application_cursor_keys: bool,
+) -> Action {
+    if cmd
+        && !ctrl
+        && !alt
+        && let Key::Character(s) = key
+        && s.eq_ignore_ascii_case("v")
+    {
+        return Action::Paste;
+    }
+    let action = handle_key_inner(
+        key,
+        ctrl || cmd,
         shift,
         alt,
         mode,
         grid_cols,
         grid_rows,
         application_cursor_keys,
-    )
+    );
+    if cmd && !ctrl && matches!(action, Action::SendToPty(_)) {
+        Action::None
+    } else {
+        action
+    }
 }
 
 pub fn handle_ctrl_w(event: &KeyEvent) -> Action {

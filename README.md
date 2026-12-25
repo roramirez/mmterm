@@ -219,6 +219,8 @@ size stays consistent across displays of any density. If you previously increase
 
 ## Key Bindings
 
+On macOS, `Cmd` works as an alternative to `Ctrl` for every mmterm shortcut below (`Cmd+T`, `Cmd+,`, `Cmd+W` …), and `Cmd+V` pastes. A `Cmd+key` with no shortcut is ignored rather than sent to the shell; `Ctrl` keeps its usual terminal meaning.
+
 ### Global
 
 | Binding | Action |

@@ -452,7 +452,8 @@ impl App {
     /// Returns `true` if the event was consumed and the caller should return.
     fn handle_passthrough_key(&mut self, event: &winit::event::KeyEvent, app_cursor: bool) -> bool {
         if event.state == ElementState::Pressed
-            && self.modifiers.state().control_key()
+            && (self.modifiers.state().control_key()
+                || crate::input::keybindings::cmd_held(&self.modifiers))
             && event.logical_key == Key::Character("b".into())
         {
             self.tab_mut().passthrough = false;
