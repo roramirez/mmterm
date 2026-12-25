@@ -8,6 +8,8 @@ use std::ffi::CString;
 
 use freetype::freetype as ft;
 
+use super::sbix::SbixEmojiRenderer;
+
 #[derive(Hash, PartialEq, Eq, Clone)]
 pub struct GlyphKey {
     pub c: char,
@@ -135,6 +137,8 @@ pub struct GlyphCache {
     fallbacks: Vec<Font>,
     /// FreeType renderer for Noto Color Emoji (CBDT/CBLC color bitmaps).
     ft_emoji: Option<ColorEmojiRenderer>,
+    /// PNG-strike renderer for Apple Color Emoji (sbix), used when FreeType has none.
+    sbix_emoji: Option<SbixEmojiRenderer>,
     cache: HashMap<GlyphKey, GlyphInfo>,
 }
 
@@ -161,6 +165,11 @@ impl GlyphCache {
             load_system_font(family, true, true).unwrap_or_else(|| load_fallback(true, true));
         let fallbacks = load_fallback_fonts();
         let ft_emoji = load_color_emoji_renderer();
+        let sbix_emoji = if ft_emoji.is_none() {
+            load_sbix_emoji_renderer()
+        } else {
+            None
+        };
         Self {
             font,
             bold_font,
@@ -168,6 +177,7 @@ impl GlyphCache {
             bold_italic_font,
             fallbacks,
             ft_emoji,
+            sbix_emoji,
             cache: HashMap::new(),
         }
     }
@@ -219,6 +229,14 @@ impl GlyphCache {
         None
     }
 
+    /// Height above the baseline of the cell's vertical centre, matching how
+    /// `FontMetrics::compute` sizes a cell ('M' height above, 'g' descender below).
+    fn cell_center(&self, px: f32) -> f32 {
+        let ascent = self.font.metrics('M', px).height as f32;
+        let descent = self.font.metrics('g', px).ymin.min(0) as f32;
+        (ascent + descent) / 2.0
+    }
+
     fn resolve_glyph(&mut self, c: char, px: f32, bold: bool, italic: bool) -> GlyphInfo {
         use unicode_width::UnicodeWidthChar;
         let is_wide = UnicodeWidthChar::width(c).unwrap_or(1) >= 2;
@@ -234,6 +252,18 @@ impl GlyphCache {
 
         if let Some(renderer) = &self.ft_emoji
             && let Some(info) = renderer.rasterize(c, px as u32)
+        {
+            return info;
+        }
+
+        // Narrow symbols (❤, ⚠, ✔ …) prefer a monochrome text glyph and only
+        // use the emoji font when no fallback has one; wide chars prefer emoji.
+        if !is_wide && let Some(info) = self.try_resolve_from_fallbacks(c, px) {
+            return info;
+        }
+
+        if let Some(renderer) = &self.sbix_emoji
+            && let Some(info) = renderer.rasterize(c, px as u32, self.cell_center(px))
         {
             return info;
         }
@@ -259,6 +289,18 @@ fn load_color_emoji_renderer() -> Option<ColorEmojiRenderer> {
     };
     let renderer = ColorEmojiRenderer::new(&path)?;
     log::info!("Loaded color emoji renderer: {}", path.display());
+    Some(renderer)
+}
+
+/// Apple Color Emoji lives at a fixed system path on macOS. It is opened
+/// directly rather than through font-kit, whose macOS source returns the whole
+/// ~190 MB file as an in-memory copy.
+const APPLE_COLOR_EMOJI_PATH: &str = "/System/Library/Fonts/Apple Color Emoji.ttc";
+
+fn load_sbix_emoji_renderer() -> Option<SbixEmojiRenderer> {
+    let path = std::path::Path::new(APPLE_COLOR_EMOJI_PATH);
+    let renderer = SbixEmojiRenderer::open(path, 0)?;
+    log::info!("Loaded sbix color emoji renderer: {}", path.display());
     Some(renderer)
 }
 
@@ -303,6 +345,19 @@ fn font_bytes(handle: Handle) -> Option<Vec<u8>> {
     }
 }
 
+/// Load a font honouring its index inside a collection file (`.ttc`).
+fn font_from_handle(handle: Handle) -> Option<Font> {
+    let collection_index = match &handle {
+        Handle::Path { font_index, .. } | Handle::Memory { font_index, .. } => *font_index,
+    };
+    let bytes = font_bytes(handle)?;
+    let settings = FontSettings {
+        collection_index,
+        ..FontSettings::default()
+    };
+    Font::from_bytes(bytes.as_slice(), settings).ok()
+}
+
 fn load_fallback(bold: bool, italic: bool) -> Font {
     let data: &[u8] = match (bold, italic) {
         (true, true) => include_bytes!("../../assets/JetBrainsMono-BoldItalic.ttf"),
@@ -314,7 +369,13 @@ fn load_fallback(bold: bool, italic: bool) -> Font {
 }
 
 /// Bilinear downscale for RGBA bitmaps. Works in straight-alpha space.
-fn scale_rgba_bilinear(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
+pub(super) fn scale_rgba_bilinear(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> Vec<u8> {
     let mut dst = vec![0u8; (dst_w * dst_h * 4) as usize];
     let x_ratio = src_w as f32 / dst_w as f32;
     let y_ratio = src_h as f32 / dst_h as f32;
@@ -353,13 +414,16 @@ fn load_fallback_fonts() -> Vec<Font> {
         "Noto Sans Symbols",
         "DejaVu Sans",
         "Noto Sans",
+        // macOS system fonts; absent on Linux, where the lookup simply misses.
+        "Menlo",
+        "Apple Symbols",
+        "STIX Two Math",
     ];
     let mut fonts = Vec::new();
     for family in &families {
         let names = &[FamilyName::Title(family.to_string())];
         if let Ok(handle) = source.select_best_match(names, &props)
-            && let Some(bytes) = font_bytes(handle)
-            && let Ok(font) = Font::from_bytes(bytes.as_slice(), FontSettings::default())
+            && let Some(font) = font_from_handle(handle)
         {
             log::info!("Loaded glyph fallback font: {}", family);
             fonts.push(font);
