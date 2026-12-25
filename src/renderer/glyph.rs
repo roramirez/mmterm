@@ -349,12 +349,21 @@ fn load_system_font(family: &str, bold: bool, italic: bool) -> Option<Font> {
     props.weight = if bold { Weight::BOLD } else { Weight::NORMAL };
     props.style = if italic { Style::Italic } else { Style::Normal };
 
-    let handle = source
-        .select_best_match(
-            &[FamilyName::Title(family.to_string()), FamilyName::Monospace],
-            &props,
-        )
-        .ok()?;
+    // Look up the requested family only. Appending the generic monospace
+    // family here made a missing font resolve to whatever the system calls
+    // "monospace" (Courier New on macOS) instead of the bundled fallback.
+    // The generic family stays reachable by asking for it by name.
+    let name = if family.eq_ignore_ascii_case("monospace") {
+        FamilyName::Monospace
+    } else {
+        FamilyName::Title(family.to_string())
+    };
+    let Ok(handle) = source.select_best_match(&[name], &props) else {
+        if !bold && !italic {
+            log::warn!("Font family {family:?} not found; using the bundled JetBrains Mono");
+        }
+        return None;
+    };
 
     // font_kit returns the closest match even when the exact style is unavailable.
     // Verify the selected file is actually italic by inspecting its path; if not,
