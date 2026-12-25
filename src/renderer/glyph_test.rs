@@ -271,3 +271,34 @@ fn macos_outline_glyphs_are_darkened() {
     let sum = |b: &[u8]| b.iter().map(|&v| u32::from(v)).sum::<u32>();
     assert!(sum(&info.bitmap) > sum(&raw));
 }
+
+#[test]
+fn missing_font_family_is_not_replaced_by_a_system_font() {
+    // A family that is not installed must yield `None`, so `GlyphCache::new`
+    // uses the bundled JetBrains Mono rather than the system's generic
+    // monospace font (Courier New on macOS).
+    for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert!(
+            super::load_system_font("mmterm No Such Font Family", bold, italic).is_none(),
+            "bold={bold} italic={italic}"
+        );
+    }
+}
+
+#[test]
+fn missing_font_family_renders_with_the_bundled_font() {
+    let mut missing = GlyphCache::new("mmterm No Such Font Family");
+    let bundled = super::load_fallback(false, false);
+    let (metrics, bitmap) = bundled.rasterize('g', 24.0);
+    let info = missing.get('g', 24.0, false, false);
+    assert_eq!(
+        (info.width, info.height),
+        (metrics.width as u32, metrics.height as u32)
+    );
+    assert_eq!(info.bitmap.len(), bitmap.len());
+}
+
+#[test]
+fn generic_monospace_family_still_resolves_to_a_system_font() {
+    assert!(super::load_system_font("monospace", false, false).is_some());
+}
