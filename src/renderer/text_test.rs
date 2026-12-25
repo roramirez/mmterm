@@ -1692,3 +1692,74 @@ fn macos_cell_uses_natural_line_height() {
     let m = r.make_metrics(Physical(24.0));
     assert!(m.cell_height >= 24, "row must be at least one em: {m:?}");
 }
+
+/// Bounding box (min_x, max_x, min_y, max_y) of the pixels in the tab bar
+/// that differ from the active badge fill, i.e. the label's glyph pixels.
+fn active_tab_label_bbox(scale: f64) -> (u32, u32, u32, u32, u32, u32) {
+    let mut r = make_renderer();
+    r.scale = crate::dpi::Scale::new(scale);
+    let theme = default_theme();
+    let (w, h) = (800u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    r.draw_tab_bar(
+        &mut buf,
+        w,
+        &[(" mmterm ".to_string(), true, false)],
+        &theme,
+    );
+
+    let tab_h = r.scale.chrome(crate::ui::layout::TAB_BAR_H);
+    let badge_bg = color_u32(theme.badge);
+    // Badge extent: the run of badge-coloured pixels on its first row (y=2).
+    let row = |y: u32| &buf[(y * w) as usize..((y + 1) * w) as usize];
+    let badge_x0 = row(2).iter().position(|&p| p == badge_bg).unwrap() as u32;
+    let badge_x1 = row(2).iter().rposition(|&p| p == badge_bg).unwrap() as u32;
+
+    let (mut x0, mut x1, mut y0, mut y1) = (u32::MAX, 0, u32::MAX, 0);
+    for y in 2..tab_h - 2 {
+        for x in badge_x0..=badge_x1 {
+            if buf[(y * w + x) as usize] != badge_bg {
+                x0 = x0.min(x);
+                x1 = x1.max(x);
+                y0 = y0.min(y);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    (
+        x0 - badge_x0,
+        badge_x1 - x1,
+        y0 - 2,
+        tab_h - 3 - y1,
+        badge_x1,
+        x1,
+    )
+}
+
+#[test]
+fn tab_label_stays_inside_badge_with_even_side_padding() {
+    for scale in [1.0, 2.0] {
+        let (left, right, _, _, badge_x1, text_x1) = active_tab_label_bbox(scale);
+        assert!(
+            text_x1 < badge_x1,
+            "label must not reach the badge's right edge (scale {scale})"
+        );
+        assert!(
+            left.abs_diff(right) <= 4,
+            "side padding uneven at scale {scale}: left {left}, right {right}"
+        );
+    }
+}
+
+#[test]
+fn tab_label_is_vertically_centred_in_badge() {
+    for scale in [1.0, 2.0] {
+        let (_, _, top, bottom, _, _) = active_tab_label_bbox(scale);
+        // "mmterm" has an ascender (t) but no descender, so its ink sits a
+        // little above the cap-height centre; allow that plus rounding.
+        assert!(
+            top.abs_diff(bottom) <= (4.0 * scale) as u32,
+            "label off-centre at scale {scale}: top gap {top}, bottom gap {bottom}"
+        );
+    }
+}

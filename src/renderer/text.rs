@@ -558,7 +558,10 @@ impl Renderer {
         let bar_bg = dim_color(color_u32(theme.background), 0.75);
         let sep_col = color_u32(theme.separator);
         let fp = self.status_font_px();
-        let cw = self.glyphs.rasterize('M', fp, false).1;
+        // Pen advance per character, the same value `draw_str` steps by. The
+        // glyph bitmap width is narrower than the advance, so sizing badges
+        // with it lets the label run past the badge's right edge.
+        let cw = self.str_advance(fp, false).max(self.str_advance(fp, true));
 
         // Background
         fill_rect(buf, width, 0, 0, width, tab_h, bar_bg);
@@ -570,7 +573,7 @@ impl Renderer {
         // Natural width of every tab (same formula as the draw loop below).
         let widths: Vec<u32> = tabs
             .iter()
-            .map(|(label, _, _)| label.len() as u32 * cw + 12)
+            .map(|(label, _, _)| label.chars().count() as u32 * cw + 12)
             .collect();
         if widths.is_empty() {
             return;
@@ -651,13 +654,17 @@ impl Renderer {
         // Badge fill
         fill_rect(buf, width, badge.x, 2, badge.w, badge.bar_h - 4, badge_bg);
 
-        // Label
+        // Label, vertically centred on its cap height inside the badge
+        // (`draw_str` puts the top of a capital at `y`).
+        let cap_h = self.glyphs.metrics('M', fp, badge.is_active).height as u32;
+        let badge_h = badge.bar_h.saturating_sub(4);
+        let label_y = 2 + badge_h.saturating_sub(cap_h) / 2;
         self.draw_str(
             buf,
             width,
             badge.bar_h,
             badge.x + 6,
-            2,
+            label_y,
             badge.label,
             fp,
             badge.is_active,
@@ -671,6 +678,11 @@ impl Renderer {
             let dot_x = badge.x + badge.w.saturating_sub(DOT + 3);
             fill_rect(buf, width, dot_x, 4, DOT, DOT, dot_color);
         }
+    }
+
+    /// Horizontal pen advance `draw_str` uses per character at `px`.
+    fn str_advance(&self, px: f32, bold: bool) -> u32 {
+        self.glyphs.metrics('M', px, bold).advance_width.ceil() as u32
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -687,7 +699,7 @@ impl Renderer {
         color: u32,
     ) {
         let m_metrics = self.glyphs.metrics('M', px, bold);
-        let advance = m_metrics.advance_width.ceil() as u32;
+        let advance = self.str_advance(px, bold);
         let ascender = m_metrics.height as u32;
         let baseline = ascender;
         for c in s.chars() {
