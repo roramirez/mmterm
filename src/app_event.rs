@@ -291,6 +291,7 @@ impl App {
             new_cfg.save();
         }
         window.set_title(&new_cfg.window.title);
+        crate::winit_handler::apply_option_as_alt(window, new_cfg.general.option_as_alt);
         self.state.config = new_cfg;
         self.state.config_panel = None;
         if self.scope.is_some() {

@@ -10,8 +10,8 @@ fn make_panel() -> ConfigPanel {
 #[test]
 fn from_config_has_correct_field_count() {
     let panel = make_panel();
-    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity = 42
-    assert_eq!(panel.fields.len(), 42);
+    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 option_as_alt = 43
+    assert_eq!(panel.fields.len(), 43);
 }
 
 #[test]
@@ -338,6 +338,7 @@ fn distinct_config() -> Config {
             auto_update_install: false,
             shell_integration: true,
             desktop_notifications: true,
+            option_as_alt: crate::config::OptionAsAlt::Left,
         },
     }
 }
@@ -377,6 +378,7 @@ fn field_index_sanity() {
         F_SHELL_INTEGRATION,
         F_DESKTOP_NOTIFICATIONS,
         F_OPACITY,
+        F_OPTION_AS_ALT,
     ];
     occupied.extend((0..16).map(|i| F_PALETTE + i));
     occupied.sort_unstable();
@@ -713,8 +715,8 @@ fn palette_collapsed_by_default() {
 #[test]
 fn visible_indices_hides_palette_body() {
     let panel = make_panel();
-    // 42 total - 15 palette body fields = 27 visible
-    assert_eq!(panel.visible_indices().len(), 27);
+    // 43 total - 15 palette body fields = 28 visible
+    assert_eq!(panel.visible_indices().len(), 28);
 }
 
 #[test]
@@ -723,7 +725,7 @@ fn toggle_on_palette_header_expands() {
     panel.selected = F_PALETTE;
     panel.toggle_collapse();
     assert!(!panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 42);
+    assert_eq!(panel.visible_indices().len(), 43);
 }
 
 #[test]
@@ -733,7 +735,7 @@ fn toggle_twice_restores_collapsed() {
     panel.toggle_collapse();
     panel.toggle_collapse();
     assert!(panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 27);
+    assert_eq!(panel.visible_indices().len(), 28);
 }
 
 #[test]
@@ -788,10 +790,10 @@ fn move_up_skips_collapsed_palette() {
 #[test]
 fn move_down_at_last_visible_clamps() {
     let mut panel = make_panel();
-    // F_OPACITY is the last field and is always visible
-    panel.selected = F_OPACITY;
+    // F_OPTION_AS_ALT is the last field and is always visible
+    panel.selected = F_OPTION_AS_ALT;
     panel.handle_down();
-    assert_eq!(panel.selected, F_OPACITY);
+    assert_eq!(panel.selected, F_OPTION_AS_ALT);
 }
 
 #[test]
@@ -865,4 +867,68 @@ fn collapsed_count_font_is_1() {
     let panel = make_panel();
     // Font section has F_FONT_FAMILY (header) + F_FONT_SIZE (body)
     assert_eq!(panel.collapsed_count("Font"), 1);
+}
+
+// ── option_as_alt ─────────────────────────────────────────────────────────────
+
+#[test]
+fn option_as_alt_defaults_to_none() {
+    let panel = make_panel();
+    assert_eq!(panel.fields[F_OPTION_AS_ALT].value, "none");
+}
+
+#[test]
+fn option_as_alt_cycles_through_every_value_and_wraps() {
+    let mut panel = make_panel();
+    panel.selected = F_OPTION_AS_ALT;
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        panel.cycle_select(1);
+        seen.push(panel.fields[F_OPTION_AS_ALT].value.clone());
+    }
+    assert_eq!(seen, ["left", "right", "both", "none"]);
+    panel.cycle_select(-1);
+    assert_eq!(panel.fields[F_OPTION_AS_ALT].value, "both");
+}
+
+/// Regression: every Select field used to report a theme preview, so cycling
+/// this one would have tried to load a theme called "left".
+#[test]
+fn cycling_option_as_alt_does_not_preview_a_theme() {
+    let mut panel = make_panel();
+    panel.selected = F_OPTION_AS_ALT;
+    assert!(matches!(panel.cycle_select(1), ConfigAction::None));
+}
+
+#[test]
+fn option_as_alt_is_not_text_editable() {
+    let mut panel = make_panel();
+    panel.selected = F_OPTION_AS_ALT;
+    panel.start_edit();
+    assert!(!panel.editing);
+}
+
+#[test]
+fn build_config_carries_each_option_as_alt_value() {
+    use crate::config::OptionAsAlt;
+    for (name, expected) in [
+        ("none", OptionAsAlt::None),
+        ("left", OptionAsAlt::Left),
+        ("right", OptionAsAlt::Right),
+        ("both", OptionAsAlt::Both),
+    ] {
+        let mut panel = make_panel();
+        panel.fields[F_OPTION_AS_ALT].value = name.to_string();
+        match panel.save() {
+            ConfigAction::Save(cfg) => assert_eq!(cfg.general.option_as_alt, expected),
+            _ => panic!("expected Save action for {name}"),
+        }
+    }
+}
+
+#[test]
+fn build_config_rejects_an_unknown_option_as_alt() {
+    let mut panel = make_panel();
+    panel.fields[F_OPTION_AS_ALT].value = "middle".to_string();
+    assert!(panel.build_config().is_err());
 }

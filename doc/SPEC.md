@@ -484,6 +484,11 @@ writing a file.
 
 ## Key Bindings Reference
 
+On macOS, `general.option_as_alt` (`none` default, `left`, `right`, `both`)
+selects which Option key is Alt/Meta. That key sends `ESC`-prefixed sequences
+(`Option+B` → `ESC b`); an Option key not selected composes characters as the
+keyboard layout defines (`@`, `[`, `{` …). Ignored on other platforms.
+
 ### Global (all modes)
 
 | Binding | Action |

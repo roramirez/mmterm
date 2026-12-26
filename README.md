@@ -221,6 +221,15 @@ size stays consistent across displays of any density. If you previously increase
 
 On macOS, `Cmd` works as an alternative to `Ctrl` for every mmterm shortcut below (`Cmd+T`, `Cmd+,`, `Cmd+W` …), and `Cmd+V` pastes. A `Cmd+key` with no shortcut is ignored rather than sent to the shell; `Ctrl` keeps its usual terminal meaning.
 
+By default both `Option` keys type characters, as macOS layouts expect (`@`, `[`, `{` …). To use `Option` as Alt/Meta in the shell (`Option+B` / `Option+F` to move by word, `Option+.` …), choose which key gives up typing in `[general]`:
+
+```toml
+[general]
+option_as_alt = "left"   # "none" (default) | "left" | "right" | "both"
+```
+
+With `"left"`, the left `Option` is Alt and the right one still types characters. The setting is also in the config panel (`Ctrl+,`) and applies without restarting.
+
 ### Global
 
 | Binding | Action |

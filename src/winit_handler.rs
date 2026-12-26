@@ -86,6 +86,7 @@ impl ApplicationHandler for App {
 
         let window = Arc::new(event_loop.create_window(attrs).unwrap());
         window.set_cursor(CursorIcon::Text);
+        apply_option_as_alt(&window, self.state.config.general.option_as_alt);
         let ctx = softbuffer::Context::new(window.clone()).unwrap();
         let surface = softbuffer::Surface::new(&ctx, window.clone()).unwrap();
 
@@ -191,3 +192,15 @@ impl ApplicationHandler for App {
         }
     }
 }
+
+/// Tell winit which Option key is Alt. For that key winit then reports the
+/// unmodified character (`b`, not `∫`), so the key handler sees a plain
+/// Alt+key and sends the Meta sequence. No-op off macOS.
+#[cfg(target_os = "macos")]
+pub(crate) fn apply_option_as_alt(window: &Window, mode: crate::config::OptionAsAlt) {
+    use winit::platform::macos::WindowExtMacOS;
+    window.set_option_as_alt(crate::input::keybindings::winit_option_as_alt(mode));
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn apply_option_as_alt(_window: &Window, _mode: crate::config::OptionAsAlt) {}

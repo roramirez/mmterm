@@ -129,6 +129,21 @@ pub(crate) fn option_composed_text(logical: &Key, unmodified: &Key) -> bool {
     }
 }
 
+/// The winit setting for a configured `general.option_as_alt` value.
+#[cfg(target_os = "macos")]
+pub(crate) fn winit_option_as_alt(
+    mode: crate::config::OptionAsAlt,
+) -> winit::platform::macos::OptionAsAlt {
+    use crate::config::OptionAsAlt as Mode;
+    use winit::platform::macos::OptionAsAlt as Winit;
+    match mode {
+        Mode::None => Winit::None,
+        Mode::Left => Winit::OnlyLeft,
+        Mode::Right => Winit::OnlyRight,
+        Mode::Both => Winit::Both,
+    }
+}
+
 /// On macOS, Cmd (super) is the app-shortcut modifier, equivalent to Ctrl
 /// elsewhere. Always `false` on other platforms.
 pub fn cmd_held(modifiers: &Modifiers) -> bool {
