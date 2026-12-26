@@ -10,6 +10,7 @@ mod history;
 mod input;
 mod input_ops;
 mod logging;
+mod notify;
 mod pane_ops;
 mod pty;
 mod renderer;

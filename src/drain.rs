@@ -423,27 +423,10 @@ fn trigger_bell(tab: &mut TabState, now: Instant) {
     }
 }
 
-/// Dispatch an OSC 777 desktop notification from a detached thread so the event
-/// loop never blocks on the external notifier process.
+/// Dispatch an OSC 777 desktop notification; never blocks the event loop.
 #[cfg(not(test))]
 fn dispatch_notification(title: String, body: String) {
-    #[cfg(target_os = "linux")]
-    std::thread::spawn(move || {
-        let _ = std::process::Command::new("notify-send")
-            .arg(&title)
-            .arg(&body)
-            .status();
-    });
-    #[cfg(target_os = "macos")]
-    std::thread::spawn(move || {
-        let script = format!("display notification {body:?} with title {title:?}");
-        let _ = std::process::Command::new("osascript")
-            .arg("-e")
-            .arg(&script)
-            .status();
-    });
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let _ = (title, body);
+    crate::notify::send(title, body);
 }
 
 #[cfg(test)]
