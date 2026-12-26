@@ -49,6 +49,42 @@ fn default_screenshot_dir() -> String {
     "~/mmterm/shot".to_string()
 }
 
+/// Which Option key acts as Alt (Meta) on macOS instead of composing
+/// characters. Ignored on other platforms, where Alt is always Alt.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OptionAsAlt {
+    /// Both Option keys compose characters (`@`, `[`, `∫` …).
+    #[default]
+    None,
+    Left,
+    Right,
+    Both,
+}
+
+impl OptionAsAlt {
+    pub const NAMES: [&'static str; 4] = ["none", "left", "right", "both"];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Both => "both",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "none" => Some(Self::None),
+            "left" => Some(Self::Left),
+            "right" => Some(Self::Right),
+            "both" => Some(Self::Both),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GeneralConfig {
     #[serde(default = "default_true")]
@@ -65,6 +101,8 @@ pub struct GeneralConfig {
     pub shell_integration: bool,
     #[serde(default = "default_true")]
     pub desktop_notifications: bool,
+    #[serde(default)]
+    pub option_as_alt: OptionAsAlt,
 }
 
 impl Default for GeneralConfig {
@@ -77,6 +115,7 @@ impl Default for GeneralConfig {
             auto_update_install: false,
             shell_integration: default_true(),
             desktop_notifications: default_true(),
+            option_as_alt: OptionAsAlt::default(),
         }
     }
 }

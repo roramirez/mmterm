@@ -49,6 +49,12 @@ auto_update_check = true
 # is always user-initiated by clicking the badge.
 auto_update_install = false
 
+# macOS only: which Option key acts as Alt (Meta) instead of typing characters.
+# "none" (default): both Option keys type characters (@, [, { … on non-US layouts).
+# "left" / "right": that Option key is Alt (Option+B sends ESC b); the other still types.
+# "both": both Option keys are Alt; characters that need Option can no longer be typed.
+option_as_alt = "none"
+
 [colors]
 background = "#121212"
 foreground = "#a0a0a0"

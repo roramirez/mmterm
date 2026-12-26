@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use crate::config::{
-    ColorsConfig, Config, FontConfig, GeneralConfig, LogConfig, ShellConfig, StatusBarConfig,
-    TerminalConfig, ThemeConfig, WindowConfig,
+    ColorsConfig, Config, FontConfig, GeneralConfig, LogConfig, OptionAsAlt, ShellConfig,
+    StatusBarConfig, TerminalConfig, ThemeConfig, WindowConfig,
 };
 use crate::theme::{list_themes, themes_dir};
 
@@ -34,6 +34,7 @@ const F_AUTO_UPDATE_INSTALL: usize = 38;
 const F_SHELL_INTEGRATION: usize = 39;
 const F_DESKTOP_NOTIFICATIONS: usize = 40;
 const F_OPACITY: usize = 41;
+const F_OPTION_AS_ALT: usize = 42;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -308,6 +309,14 @@ impl ConfigPanel {
             hint: "0.0–1.0 window background opacity",
             value: cfg.window.opacity.to_string(),
             kind: FieldKind::Float,
+            section: None,
+        });
+
+        fields.push(Field {
+            label: "Option as Alt",
+            hint: "macOS: ← / → to cycle which Option key is Alt (none types characters)",
+            value: cfg.general.option_as_alt.as_str().to_string(),
+            kind: FieldKind::Select(OptionAsAlt::NAMES.iter().map(|n| n.to_string()).collect()),
             section: None,
         });
 
@@ -586,7 +595,11 @@ impl ConfigPanel {
         let next = ((cur as i32 + delta).rem_euclid(len as i32)) as usize;
         let name = options[next].clone();
         field.value = name.clone();
-        ConfigAction::PreviewTheme(name)
+        if self.selected == F_THEME_NAME {
+            ConfigAction::PreviewTheme(name)
+        } else {
+            ConfigAction::None
+        }
     }
 
     fn validate(&self, val: &str) -> bool {
@@ -691,6 +704,9 @@ impl ConfigPanel {
             .parse::<bool>()
             .map_err(|_| "Invalid desktop_notifications — use true or false")?;
 
+        let option_as_alt = OptionAsAlt::parse(&get(F_OPTION_AS_ALT))
+            .ok_or("Invalid option_as_alt — use none, left, right or both")?;
+
         Ok(Config {
             font: FontConfig { family, size },
             window: WindowConfig {
@@ -724,6 +740,7 @@ impl ConfigPanel {
                 auto_update_install,
                 shell_integration,
                 desktop_notifications,
+                option_as_alt,
             },
         })
     }
