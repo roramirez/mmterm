@@ -2,6 +2,10 @@
 //! (`src/macos_menu.rs`) only turns this into `NSMenu` objects, so what the
 //! menu contains and what each item does is testable on every platform.
 
+// Only the AppKit side reads the item fields, so off macOS they are unused
+// outside the tests.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
 use std::sync::Mutex;
 
 use crate::input::InputMode;
@@ -206,7 +210,6 @@ impl CommandQueue {
         Self(Mutex::new(Vec::new()))
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn push(&self, tag: usize) {
         if let Ok(mut pending) = self.0.lock() {
             pending.push(tag);
