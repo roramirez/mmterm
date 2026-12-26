@@ -147,7 +147,11 @@ mmterm --debug   # writes DEBUG-level logs to ~/.mmterm/debug-<timestamp>.log
 
 On first run, a config file is created at:
 
-- **Linux/macOS**: `$XDG_CONFIG_HOME/mmterm/config.toml` (defaults to `~/.config/mmterm/config.toml`)
+- **Linux**: `$XDG_CONFIG_HOME/mmterm/config.toml` (defaults to `~/.config/mmterm/config.toml`)
+- **macOS**: `~/Library/Application Support/mmterm/config.toml`
+
+Themes, saved sessions and the search history live in the same directory. Paths written as
+`~/.config/mmterm/…` elsewhere in this document are under `~/Library/Application Support/mmterm/` on macOS.
 
 ```toml
 [font]
