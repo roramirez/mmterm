@@ -1,7 +1,7 @@
 use crossbeam_channel::unbounded;
 use std::time::{Duration, Instant};
 
-use super::{PtySession, ReadOutcome, classify_read};
+use super::{PtySession, ReadOutcome, classify_read, path_from_c_buffer};
 
 /// Regression: the reader loop must distinguish a clean EOF (`Ok(0)`) from a
 /// genuine I/O error (`Err(_)`). The previous `Ok(0) | Err(_) => break` arm
@@ -160,4 +160,62 @@ fn no_zombie_after_child_exits() {
 
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// The shell's working directory must be readable on every supported platform:
+/// new panes inherit it and session restore saves it. macOS has no `/proc`, so
+/// it used to come back `None` there and every pane reopened in `$HOME`.
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn cwd_reports_the_directory_the_shell_started_in() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let expected = dir.path().canonicalize().expect("canonicalize");
+    let (tx, _rx) = unbounded();
+    let session =
+        PtySession::spawn_with_shell(80, 24, tx, "/bin/sh", Some(&expected), Box::new(|| {}))
+            .expect("spawn failed");
+
+    // The child chdirs between fork and exec, so poll briefly.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let cwd = session.cwd().and_then(|p| p.canonicalize().ok());
+        if cwd.as_deref() == Some(expected.as_path()) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "cwd() returned {cwd:?}, expected {expected:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn cwd_is_none_for_a_process_that_does_not_exist() {
+    // No process has this PID; neither backend can resolve it.
+    assert_eq!(super::process_cwd(u32::MAX), None);
+}
+
+#[test]
+fn path_from_c_buffer_stops_at_the_first_nul() {
+    let mut buf = [0u8; 32];
+    buf[..4].copy_from_slice(b"/tmp");
+    buf[10] = b'x'; // stale bytes after the terminator must be ignored
+    assert_eq!(
+        path_from_c_buffer(&buf),
+        Some(std::path::PathBuf::from("/tmp"))
+    );
+}
+
+#[test]
+fn path_from_c_buffer_rejects_an_empty_path() {
+    assert_eq!(path_from_c_buffer(&[0u8; 16]), None);
+}
+
+#[test]
+fn path_from_c_buffer_accepts_a_buffer_without_terminator() {
+    assert_eq!(
+        path_from_c_buffer(b"/a/b"),
+        Some(std::path::PathBuf::from("/a/b"))
+    );
 }

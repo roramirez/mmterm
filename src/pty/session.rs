@@ -54,6 +54,61 @@ fn pty_reader_loop(
     }
 }
 
+/// Linux: the kernel exposes each process's CWD as the `/proc/<pid>/cwd` link.
+#[cfg(target_os = "linux")]
+fn process_cwd(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
+}
+
+/// macOS has no `/proc`; `proc_pidinfo(PROC_PIDVNODEPATHINFO)` reports the
+/// CWD of a process owned by the same user.
+#[cfg(target_os = "macos")]
+fn process_cwd(pid: u32) -> Option<PathBuf> {
+    let mut info = std::mem::MaybeUninit::<libc::proc_vnodepathinfo>::zeroed();
+    let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_vnodepathinfo>()).ok()?;
+    // SAFETY: `info` is a writable buffer of exactly `size` bytes, and the
+    // kernel writes at most `size` bytes into it.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            libc::c_int::try_from(pid).ok()?,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if written != size {
+        return None; // process gone, or not ours to inspect
+    }
+    // SAFETY: the kernel filled the whole struct (`written == size`), and the
+    // buffer was zero-initialised, so every byte is initialised.
+    let info = unsafe { info.assume_init() };
+    let path = &info.pvi_cdir.vip_path;
+    // SAFETY: `vip_path` is one contiguous MAXPATHLEN byte buffer (libc models
+    // it as a nested array); reading it as bytes stays inside the field.
+    let bytes = unsafe {
+        std::slice::from_raw_parts(path.as_ptr().cast::<u8>(), std::mem::size_of_val(path))
+    };
+    path_from_c_buffer(bytes)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn process_cwd(_pid: u32) -> Option<PathBuf> {
+    None
+}
+
+/// Decode a NUL-terminated path from a fixed-size kernel buffer. An empty
+/// path (the kernel reported nothing) is `None`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn path_from_c_buffer(bytes: &[u8]) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    if len == 0 {
+        return None;
+    }
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(&bytes[..len])))
+}
+
 impl PtySession {
     #[allow(dead_code)]
     pub fn spawn(cols: u16, rows: u16, output_tx: Sender<Vec<u8>>) -> anyhow::Result<Self> {
@@ -131,10 +186,9 @@ impl PtySession {
         self.child_pid
     }
 
-    /// Returns the CWD of the shell process by reading /proc/<pid>/cwd.
+    /// Returns the CWD of the shell process, if the platform can report it.
     pub fn cwd(&self) -> Option<PathBuf> {
-        let pid = self.child_pid?;
-        std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
+        process_cwd(self.child_pid?)
     }
 
     pub fn write_input(&mut self, data: &[u8]) -> std::io::Result<()> {
