@@ -484,6 +484,11 @@ writing a file.
 
 ## Key Bindings Reference
 
+macOS editing keys (Insert mode, sent as line-editor keys): `Cmd+←` → `Ctrl-A`,
+`Cmd+→` → `Ctrl-E`, `Cmd+Backspace` → `Ctrl-U`, `Option+←` → `ESC b`,
+`Option+→` → `ESC f`. `Cmd+K` clears the scrollback in any mode. On other
+platforms `Alt+←/→` send the plain arrow.
+
 ### Global (all modes)
 
 | Binding | Action |

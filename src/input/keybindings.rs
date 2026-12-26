@@ -136,8 +136,9 @@ pub fn cmd_held(modifiers: &Modifiers) -> bool {
 }
 
 /// Dispatch with the macOS Cmd modifier: Cmd triggers the same shortcuts as
-/// Ctrl, plus Cmd+V as paste and Cmd+1..9 to jump to a tab. A Cmd+key that matches no shortcut is consumed
-/// instead of being forwarded to the PTY as a control byte.
+/// Ctrl, plus Cmd+V as paste, Cmd+1..9 to jump to a tab and the macOS editing
+/// keys (see `cmd_editing_action`). A Cmd+key that matches no shortcut is
+/// consumed instead of being forwarded to the PTY as a control byte.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_key_with_cmd(
     key: &Key,
@@ -166,6 +167,23 @@ pub(crate) fn handle_key_with_cmd(
     {
         return Action::GoToTab(index);
     }
+    if cmd
+        && !ctrl
+        && !alt
+        && !shift
+        && let Some(action) = cmd_editing_action(key, mode)
+    {
+        return action;
+    }
+    if option_moves_by_word()
+        && alt
+        && !ctrl
+        && !cmd
+        && !shift
+        && let Some(action) = option_word_action(key, mode)
+    {
+        return action;
+    }
     let action = handle_key_inner(
         key,
         ctrl || cmd,
@@ -181,6 +199,51 @@ pub(crate) fn handle_key_with_cmd(
     } else {
         action
     }
+}
+
+/// macOS text-editing conventions on the Cmd key, translated to what the
+/// shell's line editor understands: Cmd+←/→ jump to the start/end of the
+/// line (Ctrl-A / Ctrl-E) and Cmd+Backspace deletes back to the start of the
+/// line (Ctrl-U). Cmd+K clears the scrollback, as in Terminal.app.
+///
+/// The line-editing keys apply in Insert mode only — in the other modes
+/// nothing is being typed into the shell.
+pub(crate) fn cmd_editing_action(key: &Key, mode: &InputMode) -> Option<Action> {
+    if let Key::Character(s) = key
+        && s.eq_ignore_ascii_case("k")
+    {
+        return Some(Action::ClearScrollback);
+    }
+    if !matches!(mode, InputMode::Insert) {
+        return None;
+    }
+    let byte = match key {
+        Key::Named(NamedKey::ArrowLeft) => 0x01,
+        Key::Named(NamedKey::ArrowRight) => 0x05,
+        Key::Named(NamedKey::Backspace) => 0x15,
+        _ => return None,
+    };
+    Some(Action::SendToPty(vec![byte]))
+}
+
+/// Whether Option+←/→ move by word. A macOS convention; elsewhere Alt+arrow
+/// keeps sending the plain arrow.
+fn option_moves_by_word() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// Option+←/→ in Insert mode: move one word back/forward, sent as the Meta
+/// sequences every readline-style editor binds (`ESC b` / `ESC f`).
+pub(crate) fn option_word_action(key: &Key, mode: &InputMode) -> Option<Action> {
+    if !matches!(mode, InputMode::Insert) {
+        return None;
+    }
+    let seq: &[u8] = match key {
+        Key::Named(NamedKey::ArrowLeft) => b"\x1bb",
+        Key::Named(NamedKey::ArrowRight) => b"\x1bf",
+        _ => return None,
+    };
+    Some(Action::SendToPty(seq.to_vec()))
 }
 
 pub fn handle_ctrl_w(event: &KeyEvent) -> Action {

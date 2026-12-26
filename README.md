@@ -221,6 +221,18 @@ size stays consistent across displays of any density. If you previously increase
 
 On macOS, `Cmd` works as an alternative to `Ctrl` for every mmterm shortcut below (`Cmd+T`, `Cmd+,`, `Cmd+W` …), and `Cmd+V` pastes. A `Cmd+key` with no shortcut is ignored rather than sent to the shell; `Ctrl` keeps its usual terminal meaning.
 
+macOS editing keys, in Insert mode:
+
+| Binding | Action |
+|---|---|
+| `Cmd+←` / `Cmd+→` | Jump to the start / end of the line |
+| `Option+←` / `Option+→` | Move one word back / forward |
+| `Cmd+Backspace` | Delete back to the start of the line |
+| `Option+Backspace` | Delete the previous word |
+| `Cmd+K` | Clear scrollback (any mode) |
+
+They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC b`, `ESC f`), so they work in bash, zsh and other readline-style prompts.
+
 ### Global
 
 | Binding | Action |

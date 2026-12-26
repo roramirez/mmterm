@@ -2722,3 +2722,180 @@ fn composed_at_sign_without_alt_is_sent_plain() {
     );
     assert!(matches!(action, Action::SendToPty(ref b) if b == b"@"));
 }
+
+// ── macOS editing conventions: Cmd+←/→, Cmd+Backspace, Cmd+K, Option+←/→ ─────
+
+fn sends(action: &Action, bytes: &[u8]) -> bool {
+    matches!(action, Action::SendToPty(b) if b == bytes)
+}
+
+#[test]
+fn cmd_arrows_jump_to_line_start_and_end_in_insert() {
+    let left = cmd_key(&named(NamedKey::ArrowLeft), false, false, false, &insert());
+    assert!(sends(&left, &[0x01]), "Cmd+Left must send Ctrl-A");
+    let right = cmd_key(&named(NamedKey::ArrowRight), false, false, false, &insert());
+    assert!(sends(&right, &[0x05]), "Cmd+Right must send Ctrl-E");
+}
+
+#[test]
+fn cmd_backspace_deletes_to_line_start_in_insert() {
+    let a = cmd_key(&named(NamedKey::Backspace), false, false, false, &insert());
+    assert!(sends(&a, &[0x15]), "Cmd+Backspace must send Ctrl-U");
+}
+
+/// Outside Insert nothing is being typed into the shell, so the editing keys
+/// must not reach it.
+#[test]
+fn cmd_editing_keys_do_not_reach_the_shell_outside_insert() {
+    for mode in [normal(), visual(), anchored_visual()] {
+        for key in [
+            named(NamedKey::ArrowLeft),
+            named(NamedKey::ArrowRight),
+            named(NamedKey::Backspace),
+        ] {
+            let a = cmd_key(&key, false, false, false, &mode);
+            assert!(
+                !matches!(a, Action::SendToPty(_)),
+                "mode {mode:?} key {key:?}"
+            );
+        }
+    }
+}
+
+/// Cmd+↑/↓ have no editing meaning; like any unmapped Cmd+key they are consumed.
+#[test]
+fn cmd_vertical_arrows_are_consumed() {
+    for key in [named(NamedKey::ArrowUp), named(NamedKey::ArrowDown)] {
+        let a = cmd_key(&key, false, false, false, &insert());
+        assert!(matches!(a, Action::None), "key {key:?}");
+    }
+}
+
+#[test]
+fn cmd_k_clears_scrollback_in_every_mode() {
+    for mode in [insert(), normal(), visual()] {
+        for k in ["k", "K"] {
+            let a = cmd_key(&char_key(k), false, false, false, &mode);
+            assert!(
+                matches!(a, Action::ClearScrollback),
+                "mode {mode:?} key {k}"
+            );
+        }
+    }
+}
+
+/// The existing Ctrl+Shift+K binding must keep working alongside Cmd+K.
+#[test]
+fn cmd_shift_k_still_clears_scrollback() {
+    let a = cmd_key(&char_key("K"), false, true, false, &insert());
+    assert!(matches!(a, Action::ClearScrollback));
+}
+
+/// Extra modifiers are different chords: they must not trigger the Cmd
+/// editing keys.
+#[test]
+fn cmd_editing_keys_ignore_chords_with_other_modifiers() {
+    // Ctrl+Cmd+Left, Alt+Cmd+Left: not "start of line".
+    for (ctrl, shift, alt) in [(true, false, false), (false, false, true)] {
+        let a = cmd_key(&named(NamedKey::ArrowLeft), ctrl, shift, alt, &insert());
+        assert!(!sends(&a, &[0x01]), "ctrl={ctrl} shift={shift} alt={alt}");
+    }
+    // Cmd+Shift+Left keeps its meaning (resize pane), not Ctrl-A.
+    let a = cmd_key(&named(NamedKey::ArrowLeft), false, true, false, &insert());
+    assert!(matches!(a, Action::ResizePaneLeft));
+    // Ctrl+Cmd+Backspace is not "delete line".
+    let a = cmd_key(&named(NamedKey::Backspace), true, false, false, &insert());
+    assert!(!sends(&a, &[0x15]));
+}
+
+/// Without Cmd the same keys behave exactly as before.
+#[test]
+fn editing_keys_without_cmd_are_unchanged() {
+    let no_cmd = |key: &Key, ctrl: bool| {
+        handle_key_with_cmd(key, ctrl, false, false, false, &insert(), 80, 24, false)
+    };
+    assert!(sends(
+        &no_cmd(&named(NamedKey::ArrowLeft), false),
+        b"\x1b[D"
+    ));
+    assert!(sends(
+        &no_cmd(&named(NamedKey::ArrowRight), false),
+        b"\x1b[C"
+    ));
+    assert!(sends(&no_cmd(&named(NamedKey::Backspace), false), &[0x7f]));
+    assert!(sends(&no_cmd(&char_key("k"), false), b"k"));
+    // Ctrl+K stays the shell's kill-line, not clear-scrollback.
+    assert!(sends(&no_cmd(&char_key("k"), true), &[0x0b]));
+}
+
+#[test]
+fn option_arrows_map_to_word_movement_in_insert() {
+    let left = option_word_action(&named(NamedKey::ArrowLeft), &insert());
+    assert!(matches!(left, Some(ref a) if sends(a, b"\x1bb")));
+    let right = option_word_action(&named(NamedKey::ArrowRight), &insert());
+    assert!(matches!(right, Some(ref a) if sends(a, b"\x1bf")));
+}
+
+#[test]
+fn option_word_movement_is_insert_only_and_horizontal_only() {
+    for mode in [normal(), visual()] {
+        assert!(option_word_action(&named(NamedKey::ArrowLeft), &mode).is_none());
+    }
+    for key in [
+        named(NamedKey::ArrowUp),
+        named(NamedKey::ArrowDown),
+        named(NamedKey::Backspace),
+        char_key("b"),
+    ] {
+        assert!(option_word_action(&key, &insert()).is_none(), "key {key:?}");
+    }
+}
+
+/// Through the full dispatch: on macOS Option+←/→ move by word; elsewhere
+/// Alt+arrow keeps sending the plain arrow.
+#[test]
+fn alt_arrows_through_dispatch_follow_the_platform() {
+    let alt_key = |key: &Key, shift: bool, ctrl: bool| {
+        handle_key_with_cmd(key, ctrl, shift, true, false, &insert(), 80, 24, false)
+    };
+    let left = alt_key(&named(NamedKey::ArrowLeft), false, false);
+    let right = alt_key(&named(NamedKey::ArrowRight), false, false);
+    if cfg!(target_os = "macos") {
+        assert!(sends(&left, b"\x1bb"));
+        assert!(sends(&right, b"\x1bf"));
+    } else {
+        assert!(sends(&left, b"\x1b[D"));
+        assert!(sends(&right, b"\x1b[C"));
+    }
+    // With Shift or Ctrl added it is another chord on every platform.
+    assert!(!sends(
+        &alt_key(&named(NamedKey::ArrowLeft), true, false),
+        b"\x1bb"
+    ));
+    assert!(!sends(
+        &alt_key(&named(NamedKey::ArrowLeft), false, true),
+        b"\x1bb"
+    ));
+    // Option+Backspace keeps deleting the previous word.
+    assert!(sends(
+        &alt_key(&named(NamedKey::Backspace), false, false),
+        b"\x1b\x7f"
+    ));
+}
+
+/// Option+arrow must not hijack Normal-mode navigation.
+#[test]
+fn alt_arrows_in_normal_mode_do_not_reach_the_shell() {
+    let a = handle_key_with_cmd(
+        &named(NamedKey::ArrowLeft),
+        false,
+        false,
+        true,
+        false,
+        &normal(),
+        80,
+        24,
+        false,
+    );
+    assert!(!matches!(a, Action::SendToPty(_)));
+}
