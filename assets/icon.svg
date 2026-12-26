@@ -10,18 +10,15 @@
   <rect width="512" height="512" rx="80" ry="80" fill="url(#scanlines)" opacity="0.04"/>
   <rect x="2" y="2" width="508" height="508" rx="79" ry="79" fill="none" stroke="#313244" stroke-width="4"/>
 
-  <!-- MM letters -->
-  <text
-    x="256"
-    y="230"
-    text-anchor="middle"
-    dominant-baseline="middle"
-    font-family="monospace, 'Courier New', Courier"
-    font-size="210"
-    font-weight="bold"
-    letter-spacing="-8"
-    fill="#cdd6f4"
-  >MM</text>
+  <!-- MM letters, drawn as shapes so the icon renders the same everywhere
+       instead of depending on which monospace font is installed -->
+  <defs>
+    <path id="m" d="M0,112 V0 H30 L54,62 L78,0 H108 V112 H84 V38 L63,92 H45 L24,38 V112 Z"/>
+  </defs>
+  <g fill="#cdd6f4">
+    <use href="#m" x="136" y="140"/>
+    <use href="#m" x="268" y="140"/>
+  </g>
 
   <!-- Prompt chevron ">" -->
   <polyline
