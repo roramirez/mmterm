@@ -221,6 +221,8 @@ size stays consistent across displays of any density. If you previously increase
 
 On macOS, `Cmd` works as an alternative to `Ctrl` for every mmterm shortcut below (`Cmd+T`, `Cmd+,`, `Cmd+W` …), and `Cmd+V` pastes. A `Cmd+key` with no shortcut is ignored rather than sent to the shell; `Ctrl` keeps its usual terminal meaning.
 
+On macOS mmterm also has a native menu bar (**mmterm**, **Shell**, **Edit**, **View**, **Window**) listing the main commands with their `Cmd` shortcuts, plus the standard About, Services, Hide, Minimize and Zoom items.
+
 ### Global
 
 | Binding | Action |

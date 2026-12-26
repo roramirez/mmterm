@@ -10,6 +10,8 @@ mod history;
 mod input;
 mod input_ops;
 mod logging;
+#[cfg(target_os = "macos")]
+mod macos_menu;
 mod pane_ops;
 mod pty;
 mod renderer;
@@ -278,6 +280,18 @@ fn init_logging(log_path: Option<&str>) {
     }
 }
 
+/// On macOS winit installs a minimal default menu; mmterm installs its own
+/// (see `macos_menu`), so the default one is turned off.
+fn build_event_loop() -> EventLoop<()> {
+    let mut builder = EventLoop::builder();
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::EventLoopBuilderExtMacOS;
+        builder.with_default_menu(false);
+    }
+    builder.build().unwrap()
+}
+
 fn main() {
     if version_requested(std::env::args()) {
         println!("mmterm {}", env!("MMTERM_VERSION"));
@@ -315,7 +329,7 @@ fn main() {
 
     Config::write_default_if_missing();
     let config = Config::load();
-    let event_loop = EventLoop::new().unwrap();
+    let event_loop = build_event_loop();
     let proxy = event_loop.create_proxy();
     let mut app = App::new(config, proxy, scope, startup_window);
     event_loop.run_app(&mut app).unwrap();

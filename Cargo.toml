@@ -77,6 +77,18 @@ fern = "0.7"
 chrono = "0.4"
 base64 = "0.23.0"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Native menu bar. Same objc2 generation as winit, so no duplicate crates.
+objc2 = "0.5"
+objc2-foundation = { version = "0.2", features = ["NSString", "NSThread"] }
+objc2-app-kit = { version = "0.2", features = [
+    "NSApplication",
+    "NSEvent",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+] }
+
 [dev-dependencies]
 tempfile = "3"
 criterion = { version = "0.8", features = ["html_reports"] }
