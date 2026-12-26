@@ -14,6 +14,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - on macOS, rows use the font's natural line height and glyph stems are slightly thickened, so text matches native terminals instead of looking cramped and thin
 
+### Documentation
+- document the macOS config directory (`~/Library/Application Support/mmterm/`); the README pointed at `~/.config/mmterm/`
+
 ### Removed
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 

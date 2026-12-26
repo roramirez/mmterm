@@ -205,7 +205,8 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `AppState.search_history: Vec<String>` populated from disk at startup via `history::load_search_history()`.
 
 ### Configuration
-- TOML file at `$XDG_CONFIG_HOME/mmterm/config.toml`
+- TOML file at `$XDG_CONFIG_HOME/mmterm/config.toml` on Linux and
+  `~/Library/Application Support/mmterm/config.toml` on macOS (`dirs_next::config_dir()`)
   (created with defaults on first run).
 - Sections: `[font]`, `[window]`, `[shell]`, `[terminal]`, `[logging]`,
   `[status_bar]`, `[colors]`, `[theme]`.
