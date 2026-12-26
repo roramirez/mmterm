@@ -12,12 +12,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - hold Shift while clicking or dragging to bypass an application's mouse reporting — selection and link opening now work inside full-screen apps (vim, tmux, Claude Code)
 
 ### Changed
+- on macOS, post OSC 777 notifications through the system notification centre so they carry mmterm's name and icon and clicking one brings mmterm forward; builds macOS does not allow to notify (ad-hoc signed) keep using `osascript`
 - on macOS, rows use the font's natural line height and glyph stems are slightly thickened, so text matches native terminals instead of looking cramped and thin
 
 ### Removed
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
 ### Fixed
+- on macOS, show OSC 777 notifications whose text contains control characters; the text is no longer spliced into the AppleScript source
 - use the bundled JetBrains Mono when the configured font family is not installed; the system's generic monospace font (Courier New on macOS) was picked silently instead. Set `family = "monospace"` to ask for the system one
 - type characters that need the Option key on macOS (`@`, `#`, `[`, `{`, `|`, `\\` on Spanish and other non-US layouts); they were sent to the shell as Alt shortcuts and never appeared
 - render color emoji on macOS using Apple Color Emoji; they previously showed as empty boxes because only Noto Color Emoji was looked up

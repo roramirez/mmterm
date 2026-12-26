@@ -77,6 +77,21 @@ fern = "0.7"
 chrono = "0.4"
 base64 = "0.23.0"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Native notifications (UNUserNotificationCenter). Same objc2 generation as winit.
+objc2 = "0.5"
+block2 = "0.5"
+objc2-foundation = { version = "0.2", features = ["NSString", "NSBundle", "NSError"] }
+objc2-user-notifications = { version = "0.2", features = [
+    "block2",
+    "UNUserNotificationCenter",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationTrigger",
+    "UNNotificationSound",
+    "UNNotification",
+] }
+
 [dev-dependencies]
 tempfile = "3"
 criterion = { version = "0.8", features = ["html_reports"] }

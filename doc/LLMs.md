@@ -12,6 +12,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/drain.rs` | `ParseEffect` enum; `spawn_parser_thread`; `drain_effects` |
 | `src/input/keybindings.rs` | `Action` enum; `handle_key`, `handle_ctrl_w` |
 | `src/input/mode.rs` | `InputMode` enum (Insert / Normal / Visual / QuitSave) |
+| `src/notify.rs` | OSC 777 desktop notifications: `notify-send` (Linux), `UNUserNotificationCenter` with `osascript` fallback (macOS) |
 | `src/pty/session.rs` | `PtySession` — fork PTY, spawn shell, read/write bytes |
 | `src/terminal/grid.rs` | `Grid`, `Cell`, `Color` — VT cell grid + scrollback |
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
