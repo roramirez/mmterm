@@ -86,6 +86,22 @@ impl App {
         }
     }
 
+    /// Run the commands chosen from the native menu bar since the last wakeup.
+    pub(crate) fn run_menu_commands(&mut self, event_loop: &ActiveEventLoop) {
+        for tag in crate::ui::menu::PENDING.take() {
+            if self.state.tabs.is_empty() {
+                return; // an exit is already pending
+            }
+            let Some(action) = crate::ui::menu::action_for_tag(tag) else {
+                continue;
+            };
+            let dialog_open = self.state.quit_pending || self.state.config_panel.is_some();
+            if crate::ui::menu::command_allowed(&action, self.state.mode(), dialog_open) {
+                self.execute_action(action, event_loop);
+            }
+        }
+    }
+
     pub(crate) fn send_pane_focus_seq(&mut self, tab_idx: usize, pane_id: usize, gained: bool) {
         if let Some(entry) = self
             .state
