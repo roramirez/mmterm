@@ -223,7 +223,7 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 | window | detect_urls | bool | `true` |
 | window | opacity | float | `1.0` |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
-| shell | program | string? | `$SHELL` |
+| shell | program | string? | `$SHELL` (started with `-l` as a login shell on macOS) |
 | logging | auto_log | bool | `false` |
 | logging | log_dir | string | `""` (→ `~/.mmterm`) |
 | status_bar | right | string | `""` |

@@ -162,7 +162,7 @@ cursor_blink_ms = 500
 opacity         = 1.0             # < 1.0 = transparent background (needs a compositor that supports it)
 
 [shell]
-# program = "/bin/zsh"   # defaults to $SHELL
+# program = "/bin/zsh"   # defaults to $SHELL; started as a login shell on macOS
 
 [terminal]
 scrollback_lines = 10000  # minimum 100
