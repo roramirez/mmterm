@@ -21,6 +21,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
 ### Fixed
+- scroll with a trackpad at the speed of the gesture: every small movement was rounded up to a whole line, so the view raced; sub-line movement is now accumulated against the real cell height
 - detect a pane's working directory on macOS: new splits and tabs open in the current directory and saved sessions restore each pane's directory instead of falling back to `$HOME`
 - use the bundled JetBrains Mono when the configured font family is not installed; the system's generic monospace font (Courier New on macOS) was picked silently instead. Set `family = "monospace"` to ask for the system one
 - type characters that need the Option key on macOS (`@`, `#`, `[`, `{`, `|`, `\\` on Spanish and other non-US layouts); they were sent to the shell as Alt shortcuts and never appeared

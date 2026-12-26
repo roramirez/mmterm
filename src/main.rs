@@ -78,6 +78,8 @@ struct App {
     /// resumed() before the first tab and in handle_scale_changed(). No other code
     /// calls window.scale_factor() (keeps logic unit-testable; spec §5.1).
     scale: crate::dpi::Scale,
+    /// Sub-line remainder of trackpad (pixel) scrolling, carried between events.
+    scroll_accum: crate::input::mouse::ScrollAccumulator,
 }
 
 impl App {
@@ -122,6 +124,7 @@ impl App {
             update_rx,
             update_apply_rx: None,
             scale: crate::dpi::Scale::new(1.0),
+            scroll_accum: Default::default(),
         }
     }
 

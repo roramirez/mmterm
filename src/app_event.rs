@@ -763,9 +763,20 @@ impl App {
 
     pub(super) fn handle_mouse_wheel(&mut self, delta: MouseScrollDelta) {
         let lines = match delta {
-            MouseScrollDelta::LineDelta(_, y) => y,
-            MouseScrollDelta::PixelDelta(pos) => (pos.y / 20.0) as f32,
+            MouseScrollDelta::LineDelta(_, y) => crate::input::mouse::wheel_notch_lines(y),
+            MouseScrollDelta::PixelDelta(pos) => {
+                let tab = self.tab();
+                let cell_height = tab
+                    .panes
+                    .get(&tab.active)
+                    .map_or(0, |e| e.metrics.cell_height);
+                self.scroll_accum.push_pixels(pos.y as f32, cell_height)
+            }
         };
+        if lines == 0 {
+            return; // still inside the current line: nothing to scroll yet
+        }
+        let lines = lines as f32;
         let (mouse_mode, mouse_sgr) = self.active_mouse_mode();
         if mouse_mode >= 1000 {
             self.send_pty_scroll(lines, mouse_sgr);
