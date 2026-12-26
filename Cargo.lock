@@ -1214,6 +1214,7 @@ dependencies = [
  "fontdue",
  "freetype",
  "image",
+ "libc",
  "log",
  "memmap2",
  "portable-pty",

@@ -400,7 +400,7 @@ mmterm                   # opens with global config theme, unchanged
 | `active_tab` | Index of the focused tab |
 | Per tab: `name` | Tab name set by the user (if any) |
 | Per tab: `active_pane` | DFS-order index of the focused pane |
-| Per tab: `pane_cwds` | Working directory of each pane (via `/proc/<pid>/cwd`) |
+| Per tab: `pane_cwds` | Working directory of each pane (via `/proc/<pid>/cwd` on Linux, `proc_pidinfo` on macOS) |
 | Per tab: `layout` | Full binary split tree with `dir` (`H`/`V`) and `ratio` per node |
 | `theme` | Active theme name for this scope (optional; absent = use global config) |
 
