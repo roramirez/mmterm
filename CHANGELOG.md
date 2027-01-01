@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- show the tab position before its name (`2: vim`), so the number used by `Alt+1`..`Alt+9` / `Cmd+1`..`Cmd+9` is always visible
+- shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
+
+## [0.11.0] - 2027-01-01
+
 ### Added
 - macOS editing keys: `Cmd+←`/`Cmd+→` jump to the start/end of the line, `Option+←`/`Option+→` move by word, `Cmd+Backspace` deletes to the start of the line and `Cmd+K` clears the scrollback
 - jump to a tab by position with `Cmd+1`..`Cmd+9` on macOS
@@ -13,7 +19,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - hold Shift while clicking or dragging to bypass an application's mouse reporting — selection and link opening now work inside full-screen apps (vim, tmux, Claude Code)
 
 ### Changed
-- show the tab position before its name (`2: vim`), so the number used by `Alt+1`..`Alt+9` / `Cmd+1`..`Cmd+9` is always visible
 - shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
 - on macOS, rows use the font's natural line height and glyph stems are slightly thickened, so text matches native terminals instead of looking cramped and thin
 
@@ -24,6 +29,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
 ### Fixed
+- ship a sharp app icon on macOS Retina displays: the bundle now carries every size up to 1024 px instead of stopping at 256 px, and the icon's letters are drawn as shapes so they no longer depend on the installed fonts
 - scroll with a trackpad at the speed of the gesture: every small movement was rounded up to a whole line, so the view raced; sub-line movement is now accumulated against the real cell height
 - keep the focused tab when a shell exits in a tab to its left; the focus used to jump to the next tab
 - close the right tab when several shells exit at once; a stale index could close a tab that was still running
@@ -397,7 +403,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - App icon with MM branding
 - event loop yields on idle to eliminate CPU busy-loop during quiescent periods
 
-[Unreleased]: https://github.com/roramirez/mmterm/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/roramirez/mmterm/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/roramirez/mmterm/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/roramirez/mmterm/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/roramirez/mmterm/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/roramirez/mmterm/compare/v0.7.0...v0.8.0
