@@ -7,12 +7,74 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - add Shift+Click to extend the current selection from its anchor
+- add Visual Line mode (`V`) to select whole lines
+- auto-save the session on SIGTERM/SIGHUP/SIGINT so an unattended shutdown or kill preserves it per `--scope`
+- add Alt+C (Option+C on macOS) in search to toggle case-insensitive matching
+- run a startup command in each pane when a session is restored, from an optional `pane_commands` list written by hand in the session file
+- respond to OSC 10/11 foreground/background color queries so TUIs can auto-detect a dark/light theme
+- `Ctrl+Tab` switches to the last used tab, and back again when pressed twice
+- mark a background tab when its bell rang (yellow square) or a command in it failed (red line along the bottom of the tab; needs shell integration), next to the existing output marker
+- native macOS menu bar (mmterm, Shell, Edit, View, Window) listing the main commands with their `Cmd` shortcuts, plus About, Services, Hide, Minimize and Zoom
+- use the mouse on the tab bar: click a tab to switch to it, double-click to rename it, middle-click to close it, click the `‹` / `›` chevrons or turn the wheel to walk through tabs, and double-click the empty part of the bar for a new tab
+
+### Changed
+- open a new tab right after the active one instead of at the end of the bar
+- name a tab after the folder of its working directory (`~` for home) when it has no name and the running program set no title; it used to show only its number
+- show the tab position before its name (`2: vim`), so the number used by `Alt+1`..`Alt+9` / `Cmd+1`..`Cmd+9` is always visible
+- shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
+
+### Fixed
+- re-wrap restored session text to the window width; lines saved in a narrower window no longer stay cut after resizing or maximizing, and lines wider than the window are wrapped instead of truncated
+- a middle click on the tab bar no longer pastes the clipboard into the active pane
+
+## [0.11.0] - 2027-01-01
+
+### Added
+- macOS editing keys: `Cmd+←`/`Cmd+→` jump to the start/end of the line, `Option+←`/`Option+→` move by word, `Cmd+Backspace` deletes to the start of the line and `Cmd+K` clears the scrollback
+- jump to a tab by position with `Cmd+1`..`Cmd+9` on macOS
+- support the Cmd key as a Ctrl equivalent for keybindings on macOS; Cmd+V pastes and an unmapped Cmd+key is not sent to the shell
+- add `window.opacity` for a transparent background (compositor-dependent)
+- hold Shift while clicking or dragging to bypass an application's mouse reporting — selection and link opening now work inside full-screen apps (vim, tmux, Claude Code)
+
+### Changed
+- on macOS, rows use the font's natural line height and glyph stems are slightly thickened, so text matches native terminals instead of looking cramped and thin
+
+### Documentation
+- document the macOS config directory (`~/Library/Application Support/mmterm/`); the README pointed at `~/.config/mmterm/`
+
+### Removed
+- drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
+
+### Fixed
+- ship a sharp app icon on macOS Retina displays: the bundle now carries every size up to 1024 px instead of stopping at 256 px, and the icon's letters are drawn as shapes so they no longer depend on the installed fonts
+- scroll with a trackpad at the speed of the gesture: every small movement was rounded up to a whole line, so the view raced; sub-line movement is now accumulated against the real cell height
+- keep the focused tab when a shell exits in a tab to its left; the focus used to jump to the next tab
+- close the right tab when several shells exit at once; a stale index could close a tab that was still running
+- send the focus-in report to the pane that takes over when the focused pane's shell exits
+- type spaces and paste (`Ctrl+V` / `Cmd+V`) in the tab rename prompt; the space bar did nothing and paste typed a `v`
+- ask before `Ctrl+Shift+W` closes a tab that holds several panes, and route closing the last tab (or `Ctrl+W q` on the last pane) through the `Ctrl+Q` quit flow; it used to exit at once without offering to save the session
+- start the shell as a login shell on macOS, like Terminal.app and iTerm: `~/.zprofile` now runs, so a `PATH` set up there (Homebrew's, for instance) is available when mmterm is opened from Finder or the Dock
+- detect a pane's working directory on macOS: new splits and tabs open in the current directory and saved sessions restore each pane's directory instead of falling back to `$HOME`
+- use the bundled JetBrains Mono when the configured font family is not installed; the system's generic monospace font (Courier New on macOS) was picked silently instead. Set `family = "monospace"` to ask for the system one
+- type characters that need the Option key on macOS (`@`, `#`, `[`, `{`, `|`, `\\` on Spanish and other non-US layouts); they were sent to the shell as Alt shortcuts and never appeared
+- render color emoji on macOS using Apple Color Emoji; they previously showed as empty boxes because only Noto Color Emoji was looked up
+- fall back to macOS system fonts (Menlo, Apple Symbols, STIX Two Math) for symbols missing from the configured font
+- remove a duplicated `#[allow]` attribute that Rust 1.100's clippy rejects, which was failing CI
+- accept OSC 52 clipboard payloads larger than 1 KiB; copying long text over SSH no longer fails silently
+- honour SGR colon subparameters: `4:0` now turns underline off (was leaving the whole screen underlined) and `38:2:r:g:b` / `48:5:n` colours are applied
+
+## [0.10.0] - 2026-07-25
+
+### Added
+- show the hovered link's URL in the status bar
+- add triple-click to select the whole line
 - add `--maximized` and `--fullscreen` flags to start the window in that mode
 - persist and restore window size, maximized, and fullscreen state per session
 - REP (`CSI Ps b`): repeat the last printed character `Ps` times
 
 ### Changed
 - input mode (normal/insert/visual/search) is now tracked per tab; switching tabs restores each tab's own mode
+- Ctrl+C now copies only when there is an active selection, otherwise it sends SIGINT
 
 
 ## [0.9.0] - 2026-07-05
@@ -358,7 +420,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - App icon with MM branding
 - event loop yields on idle to eliminate CPU busy-loop during quiescent periods
 
-[Unreleased]: https://github.com/roramirez/mmterm/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/roramirez/mmterm/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/roramirez/mmterm/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/roramirez/mmterm/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/roramirez/mmterm/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/roramirez/mmterm/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/roramirez/mmterm/compare/v0.6.1...v0.7.0

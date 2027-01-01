@@ -193,3 +193,112 @@ fn system_font_without_italic_in_path_falls_back_to_bundled() {
     let mut cache = GlyphCache::new("Noto Sans Mono");
     let _info = cache.get('A', 16.0, false, true);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_emoji_resolves_to_color_glyph() {
+    let mut cache = make_cache();
+    let info = cache.get('😀', 24.0, false, false);
+    assert!(
+        info.color,
+        "emoji must use Apple Color Emoji, not a tofu box"
+    );
+    assert_eq!(info.height, 24);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_symbol_missing_from_primary_uses_system_fallback() {
+    let mut cache = make_cache();
+    // U+23FA (black circle for record) is absent from the primary font.
+    let tofu = cache.get('\u{25A1}', 24.0, false, false).bitmap.clone();
+    let info = cache.get('\u{23FA}', 24.0, false, false);
+    assert!(!info.bitmap.is_empty());
+    assert_ne!(info.bitmap, tofu, "symbol must not render as the tofu box");
+}
+
+#[test]
+fn cell_center_lies_between_descender_and_cap_height() {
+    let cache = make_cache();
+    let c = cache.cell_center(24.0);
+    let cap = cache.metrics('M', 24.0, false).height as f32;
+    assert!(c > 0.0 && c < cap, "center {c} cap {cap}");
+}
+
+#[test]
+fn stem_darkening_keeps_endpoints_and_thickens_midtones() {
+    let mut bitmap = vec![0u8, 64, 128, 200, 255];
+    darken_coverage(&mut bitmap, 1.55);
+    assert_eq!(bitmap[0], 0, "empty pixels must stay empty");
+    assert_eq!(bitmap[4], 255, "solid pixels must stay solid");
+    assert!(bitmap[1] > 64 && bitmap[2] > 128 && bitmap[3] > 200);
+    assert!(
+        bitmap.windows(2).all(|w| w[0] <= w[1]),
+        "must stay monotonic"
+    );
+}
+
+#[test]
+fn stem_darkening_gamma_one_is_identity() {
+    let original: Vec<u8> = (0..=255).collect();
+    let mut bitmap = original.clone();
+    darken_coverage(&mut bitmap, 1.0);
+    assert_eq!(bitmap, original);
+}
+
+#[test]
+fn natural_line_extent_matches_platform() {
+    let cache = make_cache();
+    match cache.natural_line_extent(24.0) {
+        Some((ascent, descent)) => {
+            assert!(cfg!(target_os = "macos"));
+            assert!(ascent > 0.0 && descent > 0.0);
+            assert!(
+                ascent + descent >= 24.0,
+                "line must be at least one em tall"
+            );
+        }
+        None => assert!(!cfg!(target_os = "macos")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_outline_glyphs_are_darkened() {
+    let mut cache = make_cache();
+    let (_, raw) = cache.font.rasterize('o', 24.0);
+    let info = cache.get('o', 24.0, false, false);
+    let sum = |b: &[u8]| b.iter().map(|&v| u32::from(v)).sum::<u32>();
+    assert!(sum(&info.bitmap) > sum(&raw));
+}
+
+#[test]
+fn missing_font_family_is_not_replaced_by_a_system_font() {
+    // A family that is not installed must yield `None`, so `GlyphCache::new`
+    // uses the bundled JetBrains Mono rather than the system's generic
+    // monospace font (Courier New on macOS).
+    for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert!(
+            super::load_system_font("mmterm No Such Font Family", bold, italic).is_none(),
+            "bold={bold} italic={italic}"
+        );
+    }
+}
+
+#[test]
+fn missing_font_family_renders_with_the_bundled_font() {
+    let mut missing = GlyphCache::new("mmterm No Such Font Family");
+    let bundled = super::load_fallback(false, false);
+    let (metrics, bitmap) = bundled.rasterize('g', 24.0);
+    let info = missing.get('g', 24.0, false, false);
+    assert_eq!(
+        (info.width, info.height),
+        (metrics.width as u32, metrics.height as u32)
+    );
+    assert_eq!(info.bitmap.len(), bitmap.len());
+}
+
+#[test]
+fn generic_monospace_family_still_resolves_to_a_system_font() {
+    assert!(super::load_system_font("monospace", false, false).is_some());
+}

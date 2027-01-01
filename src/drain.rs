@@ -59,6 +59,8 @@ pub enum ParseEffect {
     ClipboardWrite(String),
     ClipboardRead,
     Bell,
+    /// A command finished with this exit code (OSC 133 D).
+    CommandFinished(i32),
     /// Scrollback length changed; main thread adjusts scroll_offset to match.
     /// `old` may be greater than `new` on alternate screen entry (clamp case).
     ScrollbackChanged {
@@ -187,6 +189,7 @@ pub fn spawn_parser_thread(args: ParserThreadArgs) -> thread::JoinHandle<()> {
                 clipboard_read,
                 bell,
                 notification,
+                command_exit,
                 resize_effect,
             ) = {
                 let mut g = grid.write().unwrap();
@@ -206,7 +209,8 @@ pub fn spawn_parser_thread(args: ParserThreadArgs) -> thread::JoinHandle<()> {
                 let cr = std::mem::take(&mut g.pending_clipboard_read);
                 let b = std::mem::take(&mut g.bell_pending);
                 let notif = g.pending_notification.take();
-                (old, new, resp, cw, cr, b, notif, resize_effect)
+                let exit = g.pending_command_exit.take();
+                (old, new, resp, cw, cr, b, notif, exit, resize_effect)
             };
 
             if new_sb != old_sb {
@@ -232,6 +236,9 @@ pub fn spawn_parser_thread(args: ParserThreadArgs) -> thread::JoinHandle<()> {
             }
             if let Some((title, body)) = notification {
                 let _ = effects_tx.send(ParseEffect::Notification { title, body });
+            }
+            if let Some(code) = command_exit {
+                let _ = effects_tx.send(ParseEffect::CommandFinished(code));
             }
             // Signal that this pane produced output this batch. Batches only form
             // when PTY bytes arrived, so reaching here always means real output.
@@ -339,6 +346,15 @@ impl App {
                         ParseEffect::Bell => {
                             bell_tabs.insert(tab_idx);
                         }
+                        ParseEffect::CommandFinished(code) => {
+                            // Like activity: only worth flagging on a tab that
+                            // is not in front. A later success clears it.
+                            if tab_idx != self.state.active_tab
+                                && self.state.config.general.shell_integration
+                            {
+                                self.state.tabs[tab_idx].has_failed = code != 0;
+                            }
+                        }
                         ParseEffect::Output => {
                             // Flag activity on inactive tabs so the tab bar shows a
                             // dot. The active tab's flag is cleared every redraw
@@ -405,8 +421,12 @@ impl App {
                 DeferredKind::Disconnected => exited.push((d.tab_idx, d.pane_id)),
             }
         }
+        let active_tab = self.state.active_tab;
         for tab_idx in bell_tabs {
             if let Some(tab) = self.state.tabs.get_mut(tab_idx) {
+                if tab_idx != active_tab {
+                    tab.has_bell = true;
+                }
                 trigger_bell(tab, now);
             }
         }

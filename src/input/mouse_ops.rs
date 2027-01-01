@@ -15,15 +15,18 @@ pub(crate) fn extend_visual_mode(mode: &InputMode, col: usize, row: usize) -> Op
     if let InputMode::Visual {
         start_col,
         start_row,
+        linewise,
         ..
     } = *mode
     {
+        // A whole-line selection (`V`, triple click) stays whole-line.
         Some(InputMode::Visual {
             start_col,
             start_row,
             cur_col: col,
             cur_row: row,
             anchored: true,
+            linewise,
         })
     } else {
         None
@@ -117,6 +120,7 @@ impl App {
                     cur_col: col,
                     cur_row: row,
                     anchored: true,
+                    linewise: false,
                 };
                 self.state.mouse_selecting = true;
                 if let Some(w) = &self.window {
@@ -182,9 +186,46 @@ impl App {
                 cur_col: end,
                 cur_row: row,
                 anchored: true,
+                linewise: false,
             };
             self.copy_selection_to_clipboard(start, row, end, row);
         }
+        self.state.mouse_selecting = false;
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+    }
+
+    /// Select the whole line under the pixel (triple-click): leave it
+    /// highlighted in anchored Visual mode and copy it to the clipboard, matching
+    /// the double-click word behavior. A blank line copies nothing.
+    pub(crate) fn select_line_at(&mut self, px: f64, py: f64) {
+        let Some(pane_id) = self.pane_at_pixel(px, py) else {
+            return;
+        };
+        self.tab_mut().active = pane_id;
+        let Some((_col, row)) = self.pixel_to_cell(pane_id, px, py) else {
+            return;
+        };
+        let cols = {
+            let tab = self.tab();
+            tab.panes
+                .get(&pane_id)
+                .and_then(|entry| entry.pane.grid_read().map(|grid| grid.cols))
+        };
+        let Some(cols) = cols else {
+            return;
+        };
+        let end = cols.saturating_sub(1);
+        self.state.tab_mut().mode = InputMode::Visual {
+            start_col: 0,
+            start_row: row,
+            cur_col: end,
+            cur_row: row,
+            anchored: true,
+            linewise: true,
+        };
+        self.copy_selection_to_clipboard(0, row, end, row);
         self.state.mouse_selecting = false;
         if let Some(w) = &self.window {
             w.request_redraw();
@@ -195,6 +236,7 @@ impl App {
         if let InputMode::Visual {
             start_col,
             start_row,
+            linewise,
             ..
         } = self.state.mode().clone()
         {
@@ -206,6 +248,7 @@ impl App {
                     cur_col: col,
                     cur_row: row,
                     anchored: true,
+                    linewise,
                 };
             }
         }
