@@ -478,6 +478,12 @@ pane_commands = ["nvim .", "", "cargo watch -x test"]
 - The command is typed into the pane's shell followed by Enter, after the
   saved screen is restored — so it runs in the pane's working directory, with
   the shell's aliases and environment, and the shell stays when it ends.
+- It is typed once the shell is ready, so it appears a single time, after the
+  prompt: when the shell reports its prompt (OSC 133 `B`), or, for a shell
+  without those marks, as soon as it prints anything. If neither happens
+  within 2 seconds of the pane starting, it is typed anyway. The restored
+  screen text does not count as shell output. A pane whose shell exits before
+  it is ready runs nothing.
 - Saving the session again keeps the commands of the panes that were restored
   with one. Panes opened afterwards have none; a closed pane loses its own.
 - It only takes effect when the session is restored, that is with

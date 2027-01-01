@@ -1,5 +1,7 @@
 use std::collections::HashMap;
+use std::time::Instant;
 
+use crate::session::startup::{self, PendingCommand};
 use crate::ui::Layout;
 use crate::{InputMode, TabState, session};
 
@@ -176,9 +178,10 @@ impl App {
         true
     }
 
-    /// Types each restored pane's session command into its shell and remembers
-    /// it on the pane, so saving the session again writes it back. A fallback
-    /// pane (not in `spawned`) runs nothing.
+    /// Holds each restored pane's session command until its shell is ready
+    /// (see `flush_session_commands`) and remembers it on the pane, so saving
+    /// the session again writes it back. A fallback pane (not in `spawned`)
+    /// runs nothing.
     fn run_session_commands(
         &mut self,
         tab_idx: usize,
@@ -187,15 +190,53 @@ impl App {
     ) {
         let to_run =
             session::commands_to_run(&tab_sess.pane_commands, tab_sess.pane_cwds.len(), spawned);
+        let now = Instant::now();
         for (pane_id, command) in to_run {
             let Some(entry) = self.state.tabs[tab_idx].panes.get_mut(&pane_id) else {
                 continue;
             };
             entry.session_command = Some(command.to_string());
-            if let Err(e) = entry.pty.write_input(&session::command_input(command)) {
-                log::warn!("could not run session command in pane {pane_id}: {e}");
+            entry.pending_command = Some(PendingCommand::new(command, now));
+        }
+    }
+
+    /// Types the held session command of every pane whose shell is ready at
+    /// `now`: it showed its prompt, printed something, or the fallback
+    /// deadline passed. Each command is typed once; a pane that exited first
+    /// gets nothing.
+    pub(super) fn flush_session_commands(&mut self, now: Instant) {
+        for tab in &mut self.state.tabs {
+            for (pane_id, entry) in &mut tab.panes {
+                if entry.pending_command.is_none() {
+                    continue;
+                }
+                let shell = entry
+                    .pane
+                    .grid_read()
+                    .map(|g| g.shell_state)
+                    .unwrap_or_default();
+                let Some((input, by)) = startup::take_ready(&mut entry.pending_command, shell, now)
+                else {
+                    continue;
+                };
+                log::info!("running session command in pane {pane_id} (ready by {by:?})");
+                if let Err(e) = entry.pty.write_input(&input) {
+                    log::warn!("could not run session command in pane {pane_id}: {e}");
+                }
             }
         }
+    }
+
+    /// `default`, or the earliest deadline of a held session command when
+    /// that comes first, so the event loop wakes to type it.
+    pub(super) fn session_command_wakeup(&self, default: Instant) -> Instant {
+        let deadlines = self
+            .state
+            .tabs
+            .iter()
+            .flat_map(|tab| tab.panes.values())
+            .filter_map(|e| e.pending_command.as_ref().map(PendingCommand::deadline));
+        startup::next_command_wakeup(deadlines, default)
     }
 
     /// Wires the layout and active pane for a restored tab from the panes that

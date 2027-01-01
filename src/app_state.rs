@@ -31,6 +31,9 @@ pub struct PaneEntry {
     /// Command this pane ran when it was restored from a session file. Kept so
     /// that saving the session again writes it back; panes opened by hand have none.
     pub session_command: Option<String>,
+    /// The session command while it waits for the shell to be ready; typed
+    /// once and cleared by `App::flush_session_commands`.
+    pub pending_command: Option<crate::session::startup::PendingCommand>,
     /// Per-pane density-independent font size. Physical px = scale.px(logical_font_size).
     /// Mutated by Ctrl±/reset; re-derived (not persisted) on ScaleFactorChanged.
     pub logical_font_size: Logical,
@@ -1272,6 +1275,7 @@ impl AppState {
             pending_resize,
             _parser_thread: parser_thread,
             session_command: None,
+            pending_command: None,
             logical_font_size: logical,
             metrics,
         }
@@ -1339,6 +1343,7 @@ impl AppState {
                 pending_resize,
                 _parser_thread: parser_thread,
                 session_command: None,
+                pending_command: None,
                 logical_font_size: Logical(16.0),
                 metrics: crate::renderer::FontMetrics {
                     font_px: 16.0,

@@ -362,6 +362,13 @@ impl App {
                             if tab_idx != self.state.active_tab {
                                 self.state.tabs[tab_idx].has_activity = true;
                             }
+                            // The shell printed something: a held session
+                            // command may now be typed (flushed below).
+                            if let Some(e) = self.state.tabs[tab_idx].panes.get_mut(&pane_id)
+                                && let Some(p) = e.pending_command.as_mut()
+                            {
+                                p.note_output();
+                            }
                         }
                         ParseEffect::ClipboardWrite(t) => {
                             deferred.push(Deferred {
@@ -418,9 +425,18 @@ impl App {
                         let _ = e.pty.write_input(resp.as_bytes());
                     }
                 }
-                DeferredKind::Disconnected => exited.push((d.tab_idx, d.pane_id)),
+                DeferredKind::Disconnected => {
+                    // The shell is gone: its held session command is dropped.
+                    if let Some(e) = self.state.tabs[d.tab_idx].panes.get_mut(&d.pane_id)
+                        && let Some(p) = e.pending_command.as_mut()
+                    {
+                        p.note_exited();
+                    }
+                    exited.push((d.tab_idx, d.pane_id));
+                }
             }
         }
+        self.flush_session_commands(now);
         let active_tab = self.state.active_tab;
         for tab_idx in bell_tabs {
             if let Some(tab) = self.state.tabs.get_mut(tab_idx) {
