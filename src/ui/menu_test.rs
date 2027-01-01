@@ -11,6 +11,7 @@ fn visual() -> InputMode {
         cur_col: 0,
         cur_row: 0,
         anchored: false,
+        linewise: false,
     }
 }
 
@@ -155,6 +156,7 @@ fn copy_shortcut_copies_when_there_is_a_selection() {
         cur_col: 2,
         cur_row: 0,
         anchored: true,
+        linewise: false,
     };
     let typed = handle_key_with_cmd(
         &Key::Character("c".into()),

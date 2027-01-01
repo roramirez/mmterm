@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- add Visual Line mode (`V`) to select whole lines
 - auto-save the session on SIGTERM/SIGHUP/SIGINT so an unattended shutdown or kill preserves it per `--scope`
 - add Alt+C (Option+C on macOS) in search to toggle case-insensitive matching
 - run a startup command in each pane when a session is restored, from an optional `pane_commands` list written by hand in the session file
