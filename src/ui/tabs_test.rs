@@ -357,3 +357,70 @@ fn rename_input_drops_control_characters() {
     assert_eq!(rename_input_text(""), "");
     assert_eq!(rename_input_text("\n"), "");
 }
+
+// ── display_cols / truncation ─────────────────────────────────────────────────
+
+#[test]
+fn display_cols_counts_wide_characters_twice() {
+    assert_eq!(display_cols("abc"), 3);
+    assert_eq!(display_cols("日本"), 4);
+    assert_eq!(display_cols("a🚀b"), 4);
+    assert_eq!(display_cols(""), 0);
+}
+
+#[test]
+fn truncate_end_leaves_short_text_alone() {
+    assert_eq!(truncate_end("vim", 24), "vim");
+    assert_eq!(truncate_end("exactly10c", 10), "exactly10c");
+}
+
+#[test]
+fn truncate_end_cuts_and_adds_ellipsis_within_the_limit() {
+    let out = truncate_end("a-very-long-process-title", 10);
+    assert_eq!(out, "a-very-lo…");
+    assert_eq!(display_cols(&out), 10);
+}
+
+#[test]
+fn truncate_end_never_splits_a_wide_character() {
+    // 5 wide chars = 10 columns; limit 6 fits two of them plus the ellipsis.
+    let out = truncate_end("日本語日本", 6);
+    assert_eq!(out, "日本…");
+    assert!(display_cols(&out) <= 6);
+}
+
+#[test]
+fn truncate_start_keeps_the_end_of_the_text() {
+    assert_eq!(truncate_start("short", 24), "short");
+    let out = truncate_start("0123456789abcdef", 8);
+    assert_eq!(out, "…9abcdef");
+    assert_eq!(display_cols(&out), 8);
+}
+
+#[test]
+fn truncation_handles_degenerate_limits() {
+    assert_eq!(truncate_end("abc", 1), "…");
+    assert_eq!(truncate_end("abc", 0), "…");
+    assert_eq!(truncate_start("abc", 1), "…");
+}
+
+#[test]
+fn tab_label_shortens_long_names_and_titles() {
+    let long = "x".repeat(60);
+    for label in [
+        tab_label(0, Some(&long), None, false, None),
+        tab_label(0, None, Some(&long), false, None),
+    ] {
+        // Name capped, plus the one-space padding on each side.
+        assert_eq!(display_cols(&label), MAX_TAB_NAME_COLS + 2);
+        assert!(label.ends_with("… "));
+    }
+}
+
+#[test]
+fn tab_label_rename_prompt_keeps_the_typed_end_visible() {
+    let long = format!("{}END", "x".repeat(60));
+    let label = tab_label(0, None, None, true, Some(&long));
+    assert!(label.starts_with(" …"));
+    assert!(label.ends_with("END| "));
+}

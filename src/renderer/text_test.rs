@@ -1763,3 +1763,24 @@ fn tab_label_is_vertically_centred_in_badge() {
         );
     }
 }
+
+/// Width in pixels of the active tab's badge for `label`.
+fn active_badge_width(label: &str) -> u32 {
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let (w, h) = (800u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    r.draw_tab_bar(&mut buf, w, &[(label.to_string(), true, false)], &theme);
+    let badge_bg = color_u32(theme.badge);
+    let row = &buf[(2 * w) as usize..(3 * w) as usize];
+    let x0 = row.iter().position(|&p| p == badge_bg).unwrap();
+    let x1 = row.iter().rposition(|&p| p == badge_bg).unwrap();
+    (x1 - x0 + 1) as u32
+}
+
+#[test]
+fn tab_badge_reserves_two_cells_for_wide_characters() {
+    // Two CJK characters take the room of four narrow ones.
+    assert_eq!(active_badge_width(" 日本 "), active_badge_width(" abcd "));
+    assert!(active_badge_width(" 日本 ") > active_badge_width(" ab "));
+}
