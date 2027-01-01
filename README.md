@@ -324,9 +324,14 @@ visual_bell = true   # default: false
 | `Enter` | Next match |
 | `↑` / `↓` | Navigate search history |
 | `Ctrl+C` | Copy current match |
-| `Alt+C` | Toggle case-insensitive matching |
+| `Alt+C` | Cycle case matching: smart (default) → case-sensitive `[Aa]` → case-insensitive `[i]` |
 | `n` / `N` | Next / previous match (Normal mode) |
 | `Escape` | Exit search |
+
+The pattern is a regular expression. Search is **smart case** by default: a
+pattern with no uppercase letter ignores case (`error` also finds `Error` and
+`ERROR`), and a pattern with an uppercase letter matches case exactly. Earlier
+versions were always case-sensitive; press `Alt+C` once for that behaviour.
 
 ### Normal Mode
 

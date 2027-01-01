@@ -22,6 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - switch tabs from the command palette: every open tab is listed after the commands, so typing its name or `tab 3` and pressing Enter jumps to it
 
 ### Changed
+- search uses smart case by default: a pattern without uppercase letters ignores case, one with an uppercase letter matches exactly (it used to be always case-sensitive); Alt+C now cycles smart → case-sensitive `[Aa]` → case-insensitive `[i]`
 - open a new tab right after the active one instead of at the end of the bar
 - name a tab after the folder of its working directory (`~` for home) when it has no name and the running program set no title; it used to show only its number
 - show the tab position before its name (`2: vim`), so the number used by `Alt+1`..`Alt+9` / `Cmd+1`..`Cmd+9` is always visible

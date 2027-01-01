@@ -213,7 +213,11 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 - `Enter` — navigate to the next match (wraps around).
 - `Escape` — return to Normal mode; matches remain visible for `n`/`N` navigation.
 - `Backspace` — delete the last character of the query.
-- `Alt+C` — toggle case-insensitive matching; matches recompute live and the status bar shows `[i]` while active.
+- Case matching is **smart case** by default: a pattern with no uppercase letter ignores case (`error` finds `error`, `Error` and `ERROR`); a pattern with at least one uppercase letter matches case exactly (`Error` finds only `Error`). Earlier versions were case-sensitive by default.
+  - Only literal text counts as an uppercase letter, including letters inside a character class (`[A-Z]`). Regex syntax does not: escapes such as `\W`, `\S`, `\D`, `\B`, `\A`, `\pL`, `\p{Greek}`, `\x41`, inline flags (`(?U)`) and group names (`(?P<Name>…)`).
+  - Uppercase is decided per Unicode (`Ñ`, `É`, `Σ` count).
+  - Inline flags in the pattern still apply on top of the mode: `(?i)Error` ignores case, `(?-i)error` matches exactly.
+- `Alt+C` (`Option+C` on macOS) — cycle the case mode: smart → case-sensitive → case-insensitive → smart. Matches recompute live and the status bar shows `[Aa]` (case-sensitive) or `[i]` (case-insensitive); smart case shows no marker. The mode is kept for later searches in the same window and is not saved.
 - `n` (Normal mode) — next match.
 - `N` (Normal mode) — previous match.
 - The view scrolls automatically to center the current match.
