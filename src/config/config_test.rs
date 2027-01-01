@@ -321,3 +321,44 @@ fn general_update_defaults() {
     assert!(cfg.general.shell_integration); // OSC 133 prompt/exit badges on by default
     assert!(cfg.general.desktop_notifications); // OSC 777 desktop notifications on by default
 }
+
+// ── option_as_alt ─────────────────────────────────────────────────────────────
+
+#[test]
+fn option_as_alt_defaults_to_none() {
+    assert_eq!(Config::default().general.option_as_alt, OptionAsAlt::None);
+}
+
+/// Configs written before the option existed must keep loading.
+#[test]
+fn option_as_alt_missing_from_file_is_none() {
+    let cfg: GeneralConfig = toml::from_str("restore_session = false").unwrap();
+    assert_eq!(cfg.option_as_alt, OptionAsAlt::None);
+}
+
+#[test]
+fn option_as_alt_parses_every_lowercase_name() {
+    for name in OptionAsAlt::NAMES {
+        let cfg: GeneralConfig = toml::from_str(&format!("option_as_alt = \"{name}\"")).unwrap();
+        assert_eq!(cfg.option_as_alt.as_str(), name);
+        assert_eq!(OptionAsAlt::parse(name), Some(cfg.option_as_alt));
+    }
+}
+
+#[test]
+fn option_as_alt_rejects_unknown_and_wrong_case_values() {
+    assert!(toml::from_str::<GeneralConfig>("option_as_alt = \"middle\"").is_err());
+    assert!(toml::from_str::<GeneralConfig>("option_as_alt = \"Left\"").is_err());
+    assert_eq!(OptionAsAlt::parse("Left"), None);
+    assert_eq!(OptionAsAlt::parse(""), None);
+}
+
+#[test]
+fn option_as_alt_survives_a_save_and_load_round_trip() {
+    let mut cfg = Config::default();
+    cfg.general.option_as_alt = OptionAsAlt::Right;
+    let text = toml::to_string_pretty(&cfg).unwrap();
+    assert!(text.contains("option_as_alt = \"right\""));
+    let back: Config = toml::from_str(&text).unwrap();
+    assert_eq!(back.general.option_as_alt, OptionAsAlt::Right);
+}

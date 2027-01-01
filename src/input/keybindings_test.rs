@@ -2722,3 +2722,57 @@ fn composed_at_sign_without_alt_is_sent_plain() {
     );
     assert!(matches!(action, Action::SendToPty(ref b) if b == b"@"));
 }
+
+// ── general.option_as_alt ─────────────────────────────────────────────────────
+
+#[cfg(target_os = "macos")]
+#[test]
+fn option_as_alt_setting_maps_to_the_matching_winit_mode() {
+    use crate::config::OptionAsAlt as Mode;
+    use winit::platform::macos::OptionAsAlt as Winit;
+    assert_eq!(winit_option_as_alt(Mode::None), Winit::None);
+    assert_eq!(winit_option_as_alt(Mode::Left), Winit::OnlyLeft);
+    assert_eq!(winit_option_as_alt(Mode::Right), Winit::OnlyRight);
+    assert_eq!(winit_option_as_alt(Mode::Both), Winit::Both);
+}
+
+/// With an Option key set to act as Alt, winit reports the unmodified
+/// character, so the key is not "Option-composed" and Alt applies: Option+B
+/// sends the Meta sequence `ESC b` rather than typing `∫`.
+#[test]
+fn option_acting_as_alt_sends_the_meta_sequence() {
+    let key = Key::Character("b".into());
+    assert!(!option_composed_text(&key, &key));
+    let action = handle_key_inner(&key, false, false, true, &InputMode::Insert, 80, 24, false);
+    assert!(matches!(action, Action::SendToPty(ref b) if b == b"\x1bb"));
+}
+
+/// The other Option key (or `none`) still composes: the typed character
+/// differs from the unmodified one and goes to the shell as plain text.
+#[test]
+fn option_still_composing_types_the_character() {
+    let typed = Key::Character("∫".into());
+    let base = Key::Character("b".into());
+    assert!(option_composed_text(&typed, &base));
+    let action = handle_key_inner(
+        &typed,
+        false,
+        false,
+        false,
+        &InputMode::Insert,
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(action, Action::SendToPty(ref b) if b == "∫".as_bytes()));
+}
+
+/// Shift on top of an Alt-acting Option only changes case, which must not be
+/// mistaken for composition.
+#[test]
+fn shift_with_option_acting_as_alt_is_not_composition() {
+    assert!(!option_composed_text(
+        &Key::Character("B".into()),
+        &Key::Character("b".into())
+    ));
+}

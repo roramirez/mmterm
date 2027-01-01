@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- add `general.option_as_alt` (`none` / `left` / `right` / `both`) to use an Option key as Alt/Meta on macOS while the other keeps typing characters
 - jump to a tab by position with `Cmd+1`..`Cmd+9` on macOS
 - support the Cmd key as a Ctrl equivalent for keybindings on macOS; Cmd+V pastes and an unmapped Cmd+key is not sent to the shell
 - add `window.opacity` for a transparent background (compositor-dependent)
