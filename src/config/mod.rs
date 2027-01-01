@@ -53,6 +53,10 @@ fn default_screenshot_dir() -> String {
 pub struct GeneralConfig {
     #[serde(default = "default_true")]
     pub restore_session: bool,
+    /// Seconds between periodic session saves while running; `0` turns them
+    /// off. Only used when `restore_session` is true.
+    #[serde(default)]
+    pub session_autosave_secs: u32,
     #[serde(default = "default_screenshot_dir")]
     pub screenshot_dir: String,
     #[serde(default)]
@@ -71,6 +75,7 @@ impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             restore_session: default_true(),
+            session_autosave_secs: 0,
             screenshot_dir: default_screenshot_dir(),
             visual_bell: false,
             auto_update_check: default_true(),

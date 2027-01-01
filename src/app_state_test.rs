@@ -2048,3 +2048,38 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── session autosave gate ────────────────────────────────────────────────────
+
+#[test]
+fn session_autosave_blocked_without_tabs() {
+    let mut s = make_state();
+    s.tabs.clear();
+    assert!(s.session_autosave_blocked());
+}
+
+#[test]
+fn session_autosave_allowed_in_normal_use() {
+    let s = make_state_with_tabs(2);
+    assert!(!s.session_autosave_blocked());
+}
+
+#[test]
+fn session_autosave_blocked_while_the_save_session_dialog_is_open() {
+    let mut s = make_state_with_tabs(2);
+    s.dispatch_action(Action::Quit);
+    assert!(matches!(s.mode(), InputMode::QuitSave));
+    assert!(s.session_autosave_blocked());
+    // Esc cancels the quit: the periodic save resumes.
+    s.set_mode(InputMode::Insert);
+    assert!(!s.session_autosave_blocked());
+}
+
+#[test]
+fn session_autosave_blocked_while_the_quit_confirmation_is_open() {
+    let mut s = make_state_with_tabs(2);
+    s.quit_pending = true;
+    assert!(s.session_autosave_blocked());
+    s.quit_pending = false;
+    assert!(!s.session_autosave_blocked());
+}

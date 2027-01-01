@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use crate::ui::Layout;
 use crate::{InputMode, TabState, session};
@@ -6,14 +8,17 @@ use crate::{InputMode, TabState, session};
 use super::App;
 
 impl App {
-    pub(super) fn build_saved_session(&self) -> session::SavedSession {
+    /// Snapshot of the session (tabs, names, layouts, cwds, commands, theme,
+    /// window geometry) with no side effects, plus the pane ids of every tab in
+    /// slot order. Cheap: it never reads a pane's scrollback.
+    fn session_snapshot(&self) -> (session::SavedSession, Vec<Vec<usize>>) {
         let home = dirs_next::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
+        let mut pane_ids = Vec::with_capacity(self.state.tabs.len());
         let tabs = self
             .state
             .tabs
             .iter()
-            .enumerate()
-            .map(|(tab_i, tab)| {
+            .map(|tab| {
                 let (node, id_order) = tab.layout.to_saved_node();
                 let active_slot = id_order
                     .iter()
@@ -28,17 +33,6 @@ impl App {
                             .unwrap_or_else(|| home.clone())
                     })
                     .collect();
-                for (slot, id) in id_order.iter().enumerate() {
-                    if let Some(e) = tab.panes.get(id)
-                        && let Some(g) = e.pane.grid_read()
-                    {
-                        let lines = g.scrollback_as_text();
-                        let path = session::scrollback_path_for(self.scope.as_deref(), tab_i, slot);
-                        if let Err(err) = session::save_scrollback(&path, &lines) {
-                            log::warn!("failed to save scrollback tab={tab_i} slot={slot}: {err}");
-                        }
-                    }
-                }
                 let pane_commands = id_order
                     .iter()
                     .map(|id| {
@@ -48,16 +42,18 @@ impl App {
                             .unwrap_or_default()
                     })
                     .collect();
+                pane_ids.push(id_order);
                 session::SavedTab {
                     name: tab.name.clone(),
                     active_pane: active_slot,
                     pane_cwds,
                     pane_commands,
+                    pane_scrollback_stale: Vec::new(),
                     layout: node,
                 }
             })
             .collect();
-        session::SavedSession {
+        let saved = session::SavedSession {
             active_tab: self.state.active_tab,
             tabs,
             theme: Some(self.state.config.theme.name.clone()),
@@ -70,7 +66,89 @@ impl App {
                     height: sz.height,
                 }
             }),
+        };
+        (saved, pane_ids)
+    }
+
+    /// Writes every pane's scrollback text to its per-position file.
+    fn dump_scrollback(&self, pane_ids: &[Vec<usize>]) {
+        for (tab_i, (tab, ids)) in self.state.tabs.iter().zip(pane_ids).enumerate() {
+            for (slot, id) in ids.iter().enumerate() {
+                if let Some(e) = tab.panes.get(id)
+                    && let Some(g) = e.pane.grid_read()
+                {
+                    let lines = g.scrollback_as_text();
+                    let path = session::scrollback_path_for(self.scope.as_deref(), tab_i, slot);
+                    if let Err(err) = session::save_scrollback(&path, &lines) {
+                        log::warn!("failed to save scrollback tab={tab_i} slot={slot}: {err}");
+                    }
+                }
+            }
         }
+    }
+
+    /// The full save: the session snapshot, and as a side effect every pane's
+    /// scrollback written to disk. The caller writes the returned session.
+    pub(super) fn build_saved_session(&mut self) -> session::SavedSession {
+        let (saved, pane_ids) = self.session_snapshot();
+        self.dump_scrollback(&pane_ids);
+        self.scrollback_owners = pane_ids
+            .into_iter()
+            .map(|ids| ids.into_iter().map(Some).collect())
+            .collect();
+        // The caller replaces the session file, so the periodic save can no
+        // longer assume the file holds what it last wrote.
+        self.autosave.forget_written();
+        saved
+    }
+
+    /// The session as the periodic save writes it: the same snapshot, without
+    /// touching the scrollback files. Panes whose position no longer matches
+    /// the scrollback file on disk are flagged so restore leaves it alone.
+    fn build_autosave_session(&self) -> session::SavedSession {
+        let (mut saved, pane_ids) = self.session_snapshot();
+        for (tab_i, (tab, ids)) in saved.tabs.iter_mut().zip(&pane_ids).enumerate() {
+            tab.pane_scrollback_stale = session::autosave::stale_scrollback_flags(
+                self.scrollback_owners.get(tab_i).map(Vec::as_slice),
+                ids,
+            );
+        }
+        saved
+    }
+
+    /// Periodic session save, driven from the event loop's idle hook. Writes
+    /// only the session file, only when it is due and only when the snapshot
+    /// changed. Returns the next deadline (`None` while the autosave is off)
+    /// so the loop can wake for it.
+    pub(super) fn autosave_session_if_due(&mut self, now: Instant) -> Option<Instant> {
+        let general = &self.state.config.general;
+        let interval = session::autosave::autosave_interval(
+            general.restore_session,
+            general.session_autosave_secs,
+        );
+        self.autosave.configure(interval, now);
+        if !self.autosave.is_due(now) {
+            return self.autosave.deadline();
+        }
+        self.autosave.rearm(now);
+        // Never while quitting (the user is deciding whether to save) or with
+        // nothing to save: skip this period rather than retry in a tight loop.
+        if self.shutdown_requested.load(Ordering::Acquire) || self.state.session_autosave_blocked()
+        {
+            return self.autosave.deadline();
+        }
+        let saved = self.build_autosave_session();
+        match session::serialize(&saved) {
+            Ok(content) if self.autosave.should_write(&content) => {
+                match session::write_serialized(&self.session_path(), &content) {
+                    Ok(()) => self.autosave.record_written(content),
+                    Err(e) => log::warn!("session autosave failed: {e}"),
+                }
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("session autosave failed: {e}"),
+        }
+        self.autosave.deadline()
     }
 
     /// Save the session in response to an unattended termination signal
@@ -78,7 +156,7 @@ impl App {
     /// routes through the scope-aware `session_path()`, so reopening with the
     /// same `--scope` restores the tabs/panes/layout/cwds/theme. Unlike the
     /// interactive `Ctrl+Q` flow this never prompts — a shutdown must not block.
-    pub(super) fn save_session_on_shutdown(&self) {
+    pub(super) fn save_session_on_shutdown(&mut self) {
         if !self.state.config.general.restore_session {
             return;
         }
@@ -145,6 +223,11 @@ impl App {
             let pane_padding = self.pane_padding();
             Self::sync_pane_sizes_tab(&mut self.state.tabs[tab_idx], tab_h, status_h, pane_padding);
             for (slot, &pane_id) in slot_to_id.iter().enumerate() {
+                // A periodic save does not rewrite scrollback: a file flagged
+                // stale was written for another pane and must not be shown here.
+                if session::autosave::scrollback_is_stale(&tab_sess.pane_scrollback_stale, slot) {
+                    continue;
+                }
                 let path = session::scrollback_path_for(self.scope.as_deref(), tab_i, slot);
                 let lines = session::load_scrollback(&path);
                 if !lines.is_empty()
@@ -157,6 +240,16 @@ impl App {
                     g.restore_screen(&lines);
                 }
             }
+            // Remember which panes own the scrollback files on disk, so a later
+            // periodic save can tell which files still match their position.
+            self.scrollback_owners.resize(tab_idx, Vec::new());
+            self.scrollback_owners
+                .push(session::autosave::restored_scrollback_owners(
+                    tab_idx == tab_i,
+                    tab_sess.pane_cwds.len(),
+                    &tab_sess.pane_scrollback_stale,
+                    &slot_to_id,
+                ));
             self.run_session_commands(tab_idx, tab_sess, &spawned);
         }
         self.state.active_tab = saved

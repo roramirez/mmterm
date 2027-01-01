@@ -33,6 +33,7 @@ fn one_pane_tab(cwd: std::path::PathBuf) -> SavedTab {
         active_pane: 0,
         pane_cwds: vec![cwd],
         pane_commands: vec![],
+        pane_scrollback_stale: vec![],
         layout: SavedNode::Leaf { slot: 0 },
     }
 }

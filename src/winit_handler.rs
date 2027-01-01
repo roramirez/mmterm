@@ -188,17 +188,25 @@ impl ApplicationHandler for App {
         // Rendering while PTY output is flowing is driven by wakeup() calls from
         // parser threads. Here we only need to schedule the cursor-blink tick
         // and any pending bell-flash expiry wakeup.
+        // The periodic session save rides the same idle hook: it writes when
+        // due and hands back its deadline so an idle window wakes for it.
+        let autosave_deadline = if self.window.is_some() {
+            self.autosave_session_if_due(Instant::now())
+        } else {
+            None
+        };
         let blink_dur = Duration::from_millis(self.state.config.window.cursor_blink_ms as u64);
         let elapsed = self.state.blink_last.elapsed();
-        if elapsed >= blink_dur {
+        let next = if elapsed >= blink_dur {
             self.request_redraw();
-            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + blink_dur));
+            Instant::now() + blink_dur
         } else {
             let default_next = Instant::now() + (blink_dur - elapsed);
-            event_loop.set_control_flow(ControlFlow::WaitUntil(next_bell_wakeup(
-                &self.state.tabs,
-                default_next,
-            )));
-        }
+            next_bell_wakeup(&self.state.tabs, default_next)
+        };
+        event_loop.set_control_flow(ControlFlow::WaitUntil(session::autosave::next_wakeup(
+            next,
+            autosave_deadline,
+        )));
     }
 }

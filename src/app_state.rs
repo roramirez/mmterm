@@ -1190,6 +1190,13 @@ impl AppState {
             )
     }
 
+    /// Whether the periodic session save must be skipped: there is nothing to
+    /// save (no tab yet, or the last one is gone and the app is exiting), or a
+    /// quit dialog is open and the user is deciding what happens to the session.
+    pub(crate) fn session_autosave_blocked(&self) -> bool {
+        self.tabs.is_empty() || self.quit_pending || matches!(self.mode(), InputMode::QuitSave)
+    }
+
     // ── Test helpers ─────────────────────────────────────────────────────────
 
     #[cfg(test)]

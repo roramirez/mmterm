@@ -442,6 +442,7 @@ mmterm                   # opens with global config theme, unchanged
 | Per tab: `pane_commands` | Command each pane runs on restore (optional; only present when written by hand, see below) |
 | Per tab: `layout` | Full binary split tree with `dir` (`H`/`V`) and `ratio` per node |
 | `theme` | Active theme name for this scope (optional; absent = use global config) |
+| Per tab: `pane_scrollback_stale` | Written only by the periodic save: panes whose scrollback file belongs to another pane and must not be loaded (see "Periodic save") |
 
 #### What is NOT saved
 
@@ -492,11 +493,50 @@ pane_commands = ["nvim .", "", "cargo watch -x test"]
 - CWD no longer exists → falls back to `$HOME`.
 - File missing or corrupt → silently falls back to a blank tab.
 
+#### Periodic save
+
+Without it the session is written only when you choose `s` in the quit dialog
+and on SIGTERM / SIGHUP / SIGINT, so a crash or `kill -9` loses every change
+made since. `general.session_autosave_secs = N` (whole seconds, `0` = off, the
+default) also writes it every `N` seconds while mmterm runs.
+
+- Only active when `general.restore_session = true`.
+- It is off by default because it overrides the quit dialog: once a periodic
+  save has run, choosing `q` ("quit without saving") no longer leaves the
+  previously saved session in place — the file already holds the layout of the
+  last periodic save.
+- Written: everything in "What is saved" (tabs, names, layouts, working
+  directories, active tab and pane, theme, pane commands, window geometry), to
+  the same scope-aware session file, atomically (`.tmp` → rename).
+- **Not** written: the scrollback text. The per-pane scrollback files are only
+  rewritten by a full save (quit dialog `s`, a termination signal, or saving the
+  config panel under a scope). After a crash the panes come back with their layout
+  and directories, and with the scrollback of the last full save — older than
+  the layout, or none if there never was one.
+- Scrollback files are stored per position (tab index, pane index). A pane
+  that did not exist at the last full save, or that sits at another position
+  since (a tab or pane before it was closed, opened or moved), would otherwise
+  pick up the text of a different pane. The periodic save marks those panes in
+  the session file (`pane_scrollback_stale`, per tab, same order as
+  `pane_cwds`) and restore opens them with an empty screen. The next full save
+  rewrites every scrollback file and clears the marks.
+- The file is only rewritten when something changed since the last periodic
+  save (the serialized content is compared), so an idle session causes no disk
+  writes.
+- The first save happens `N` seconds after launch (or after the option is
+  turned on); changing the value in the config panel takes effect at once and
+  restarts the countdown.
+- No periodic save happens while a quit dialog is open, nor before the first
+  tab exists; that period is skipped and the next one runs `N` seconds later.
+- The save runs on the main thread. It reads each pane's working directory and
+  writes one small TOML file.
+
 #### Config (`[general]`)
 
 ```toml
 [general]
-restore_session = true   # set to false to disable the save dialog and always quit immediately
+restore_session = true       # set to false to disable the save dialog and always quit immediately
+session_autosave_secs = 0    # save the session every N seconds while running; 0 = off (default)
 ```
 
 Toggling via the TUI config panel (`Ctrl+,`) under the **General** section.

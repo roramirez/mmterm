@@ -39,6 +39,12 @@ right = "%pwd"
 # When true, quitting shows a prompt: [s] save and quit  [q] quit  [Esc] cancel
 restore_session = true
 
+# While running, also save the session every N seconds, so a crash or a kill -9
+# does not lose the tabs, splits and directories. 0 = off (default): the session
+# is then written only when you choose "save" on quit or on SIGTERM/SIGHUP/SIGINT.
+# Only used when restore_session = true. It saves the layout, not the scrollback.
+session_autosave_secs = 0
+
 # Show a screen flash on BEL in addition to the status bar indicator.
 # false = only the status bar "●" dot is shown (default).
 visual_bell = false

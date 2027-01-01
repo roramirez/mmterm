@@ -10,8 +10,8 @@ fn make_panel() -> ConfigPanel {
 #[test]
 fn from_config_has_correct_field_count() {
     let panel = make_panel();
-    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style + 1 paste-confirm = 44
-    assert_eq!(panel.fields.len(), 44);
+    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style + 1 paste-confirm + 1 session autosave = 45
+    assert_eq!(panel.fields.len(), 45);
 }
 
 #[test]
@@ -334,6 +334,7 @@ fn distinct_config() -> Config {
         },
         general: GeneralConfig {
             restore_session: false,
+            session_autosave_secs: 90,
             screenshot_dir: "/shots-x".into(),
             visual_bell: true,
             auto_update_check: true,
@@ -381,6 +382,7 @@ fn field_index_sanity() {
         F_OPACITY,
         F_CURSOR_STYLE,
         F_PASTE_CONFIRM,
+        F_SESSION_AUTOSAVE,
     ];
     occupied.extend((0..16).map(|i| F_PALETTE + i));
     occupied.sort_unstable();
@@ -744,8 +746,8 @@ fn palette_collapsed_by_default() {
 #[test]
 fn visible_indices_hides_palette_body() {
     let panel = make_panel();
-    // 44 total - 15 palette body fields = 29 visible
-    assert_eq!(panel.visible_indices().len(), 29);
+    // 45 total - 15 palette body fields = 30 visible
+    assert_eq!(panel.visible_indices().len(), 30);
 }
 
 #[test]
@@ -754,7 +756,7 @@ fn toggle_on_palette_header_expands() {
     panel.selected = F_PALETTE;
     panel.toggle_collapse();
     assert!(!panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 44);
+    assert_eq!(panel.visible_indices().len(), 45);
 }
 
 #[test]
@@ -764,7 +766,7 @@ fn toggle_twice_restores_collapsed() {
     panel.toggle_collapse();
     panel.toggle_collapse();
     assert!(panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 29);
+    assert_eq!(panel.visible_indices().len(), 30);
 }
 
 #[test]
@@ -810,10 +812,10 @@ fn move_up_skips_collapsed_palette() {
 #[test]
 fn move_down_at_last_visible_clamps() {
     let mut panel = make_panel();
-    // F_PASTE_CONFIRM is the last field and is always visible
-    panel.selected = F_PASTE_CONFIRM;
+    // F_SESSION_AUTOSAVE is the last field and is always visible
+    panel.selected = F_SESSION_AUTOSAVE;
     panel.handle_down();
-    assert_eq!(panel.selected, F_PASTE_CONFIRM);
+    assert_eq!(panel.selected, F_SESSION_AUTOSAVE);
 }
 
 #[test]
@@ -924,4 +926,65 @@ fn space_on_the_last_field_collapses_its_section() {
     panel.handle_char(' ');
     assert!(panel.collapsed.contains(sec));
     assert_eq!(panel.fields[panel.selected].section, Some(sec));
+}
+
+// ── session autosave ─────────────────────────────────────────────────────────
+
+#[test]
+fn session_autosave_field_shows_the_config_value() {
+    let mut cfg = Config::default();
+    assert_eq!(make_panel().fields[F_SESSION_AUTOSAVE].value, "0");
+    cfg.general.session_autosave_secs = 120;
+    let panel = ConfigPanel::from_config(&cfg);
+    assert_eq!(panel.fields[F_SESSION_AUTOSAVE].value, "120");
+    assert_eq!(panel.fields[F_SESSION_AUTOSAVE].kind, FieldKind::UIntOrZero);
+}
+
+#[test]
+fn build_config_roundtrip_preserves_session_autosave_secs() {
+    let mut cfg = Config::default();
+    cfg.general.session_autosave_secs = 45;
+    let panel = ConfigPanel::from_config(&cfg);
+    let rebuilt = panel.build_config().expect("build_config failed");
+    assert_eq!(rebuilt.general.session_autosave_secs, 45);
+}
+
+/// Types `text` into the Session Autosave field and confirms with Enter.
+fn edit_session_autosave(panel: &mut ConfigPanel, text: &str) {
+    panel.selected = F_SESSION_AUTOSAVE;
+    panel.editing = true;
+    panel.edit_buf = text.to_string();
+    panel.status = None;
+    panel.handle_char('\r');
+}
+
+#[test]
+fn session_autosave_accepts_zero_to_turn_it_off() {
+    let mut cfg = Config::default();
+    cfg.general.session_autosave_secs = 60;
+    let mut panel = ConfigPanel::from_config(&cfg);
+    edit_session_autosave(&mut panel, "0");
+    assert!(panel.status.is_none(), "0 is a valid value (off)");
+    assert_eq!(panel.fields[F_SESSION_AUTOSAVE].value, "0");
+    let rebuilt = panel.build_config().expect("build_config failed");
+    assert_eq!(rebuilt.general.session_autosave_secs, 0);
+}
+
+#[test]
+fn session_autosave_accepts_a_positive_number() {
+    let mut panel = make_panel();
+    edit_session_autosave(&mut panel, "30");
+    assert!(panel.status.is_none());
+    let rebuilt = panel.build_config().expect("build_config failed");
+    assert_eq!(rebuilt.general.session_autosave_secs, 30);
+}
+
+#[test]
+fn session_autosave_rejects_text_negative_and_fraction() {
+    for bad in ["abc", "-5", "1.5", ""] {
+        let mut panel = make_panel();
+        edit_session_autosave(&mut panel, bad);
+        assert!(panel.status.is_some(), "{bad:?} must be rejected");
+        assert_eq!(panel.fields[F_SESSION_AUTOSAVE].value, "0", "{bad:?}");
+    }
 }
