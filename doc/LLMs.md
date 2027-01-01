@@ -14,6 +14,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/input/mode.rs` | `InputMode` enum (Insert / Normal / Visual / QuitSave) |
 | `src/pty/session.rs` | `PtySession` — fork PTY, spawn shell, read/write bytes |
 | `src/terminal/grid.rs` | `Grid`, `Cell`, `Color` — VT cell grid + scrollback |
+| `src/terminal/grid_persist.rs` | `impl Grid` — `scrollback_as_text`, `restore_screen`; plain-text save/restore for session persistence |
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
 | `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization |
