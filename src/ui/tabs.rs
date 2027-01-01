@@ -72,6 +72,41 @@ pub fn move_tab_index(active: usize, count: usize, move_left: bool) -> usize {
     }
 }
 
+/// The "last used tab" index after the tab at `removed` is taken out of the
+/// list: forgotten if it was that tab, shifted if it sat to its right.
+pub fn last_tab_after_remove(last: Option<usize>, removed: usize) -> Option<usize> {
+    use std::cmp::Ordering;
+    let last = last?;
+    match last.cmp(&removed) {
+        Ordering::Less => Some(last),
+        Ordering::Equal => None,
+        Ordering::Greater => Some(last - 1),
+    }
+}
+
+/// The "last used tab" index after the tabs at `a` and `b` swap places.
+pub fn last_tab_after_swap(last: Option<usize>, a: usize, b: usize) -> Option<usize> {
+    last.map(|l| {
+        if l == a {
+            b
+        } else if l == b {
+            a
+        } else {
+            l
+        }
+    })
+}
+
+/// Where a new tab goes: right after the active one, or first when there is
+/// no tab yet.
+pub fn new_tab_index(active: usize, count: usize) -> usize {
+    if count == 0 {
+        0
+    } else {
+        (active + 1).min(count)
+    }
+}
+
 /// Returns the next active pane id by cycling through `leaves` after `active`.
 /// Returns `active` unchanged when `active` is not in `leaves`.
 pub fn next_pane_in_layout(leaves: &[usize], active: usize) -> usize {

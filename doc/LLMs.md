@@ -188,7 +188,7 @@ pub enum Action {
     SplitH, SplitV,
     FocusLeft, FocusRight, FocusUp, FocusDown, FocusNext, ClosePane,
     CtrlWPrefix, OpenConfig,
-    NewTab, NextTab, PrevTab, CloseTab, RenameTab,
+    NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
     VisualAnchor, VisualSwapAnchor,

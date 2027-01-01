@@ -631,3 +631,34 @@ fn bell_outranks_failure_which_outranks_activity() {
     assert_eq!(tab_mark(false, false, true, true), TabMark::Failed);
     assert_eq!(tab_mark(false, true, false, true), TabMark::Bell);
 }
+
+// ── last used tab bookkeeping ─────────────────────────────────────────────────
+
+#[test]
+fn last_tab_is_forgotten_when_that_tab_is_removed() {
+    assert_eq!(last_tab_after_remove(Some(2), 2), None);
+    assert_eq!(last_tab_after_remove(None, 0), None);
+}
+
+#[test]
+fn last_tab_shifts_only_when_a_tab_to_its_left_is_removed() {
+    assert_eq!(last_tab_after_remove(Some(3), 1), Some(2));
+    assert_eq!(last_tab_after_remove(Some(1), 3), Some(1));
+    assert_eq!(last_tab_after_remove(Some(0), 1), Some(0));
+}
+
+#[test]
+fn last_tab_follows_a_swap() {
+    assert_eq!(last_tab_after_swap(Some(1), 1, 2), Some(2));
+    assert_eq!(last_tab_after_swap(Some(2), 1, 2), Some(1));
+    assert_eq!(last_tab_after_swap(Some(0), 1, 2), Some(0));
+    assert_eq!(last_tab_after_swap(None, 1, 2), None);
+}
+
+#[test]
+fn new_tab_opens_right_after_the_active_one() {
+    assert_eq!(new_tab_index(0, 0), 0); // first tab ever
+    assert_eq!(new_tab_index(0, 1), 1);
+    assert_eq!(new_tab_index(1, 4), 2); // in the middle, not at the end
+    assert_eq!(new_tab_index(3, 4), 4); // after the last one
+}
