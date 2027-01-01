@@ -36,6 +36,7 @@ const F_DESKTOP_NOTIFICATIONS: usize = 40;
 const F_OPACITY: usize = 41;
 const F_CURSOR_STYLE: usize = 42;
 const F_PASTE_CONFIRM: usize = 43;
+const F_NOTIFY_COMMAND: usize = 44;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -323,6 +324,13 @@ impl ConfigPanel {
             label: "Paste Confirm Lines",
             hint: "confirm pasting N+ lines (0 = off)",
             value: cfg.window.paste_confirm_lines.to_string(),
+            kind: FieldKind::UInt,
+            section: None,
+        });
+        fields.push(Field {
+            label: "Notify Command Seconds",
+            hint: "notify when a command this long ends out of sight (0 = off)",
+            value: cfg.general.notify_command_seconds.to_string(),
             kind: FieldKind::UInt,
             section: None,
         });
@@ -721,6 +729,10 @@ impl ConfigPanel {
             .parse::<bool>()
             .map_err(|_| "Invalid desktop_notifications — use true or false")?;
 
+        let notify_command_seconds = get(F_NOTIFY_COMMAND)
+            .parse::<u64>()
+            .map_err(|_| "Invalid notify_command_seconds")?;
+
         let cursor_style = get(F_CURSOR_STYLE);
 
         Ok(Config {
@@ -758,6 +770,7 @@ impl ConfigPanel {
                 auto_update_install,
                 shell_integration,
                 desktop_notifications,
+                notify_command_seconds,
             },
         })
     }

@@ -156,6 +156,58 @@ fn notification_effect_sent_on_osc777() {
     assert_eq!(got, Some(("Title".to_string(), "Body".to_string())));
 }
 
+/// A parser thread on its own, with no PTY behind it: returns the sender that
+/// feeds it bytes and the receiver of its effects.
+fn make_parser_thread() -> (
+    crossbeam_channel::Sender<Vec<u8>>,
+    crossbeam_channel::Receiver<ParseEffect>,
+) {
+    let (tx, rx) = unbounded::<Vec<u8>>();
+    let (effects_tx, effects_rx) = unbounded::<ParseEffect>();
+    spawn_parser_thread(crate::drain::ParserThreadArgs {
+        rx,
+        grid: make_grid(80, 24),
+        log_file: Arc::new(Mutex::new(None)),
+        effects_tx,
+        wakeup_pending: Arc::new(AtomicBool::new(false)),
+        pending_resize: Arc::new(Mutex::new(None)),
+        wakeup: Box::new(|| {}),
+    });
+    (tx, effects_rx)
+}
+
+#[test]
+fn command_finished_effect_carries_code_and_duration() {
+    let (tx, effects_rx) = make_parser_thread();
+    tx.send(b"\x1b]133;C\x07".to_vec()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    tx.send(b"\x1b]133;D;2\x07".to_vec()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    let mut got = None;
+    while let Ok(e) = effects_rx.try_recv() {
+        if let ParseEffect::CommandFinished { code, duration } = e {
+            got = Some((code, duration));
+        }
+    }
+    let (code, duration) = got.expect("CommandFinished effect");
+    assert_eq!(code, 2);
+    assert!(duration.expect("duration measured") >= std::time::Duration::from_millis(20));
+}
+
+#[test]
+fn command_finished_effect_has_no_duration_without_a_start_mark() {
+    let (tx, effects_rx) = make_parser_thread();
+    tx.send(b"\x1b]133;D;0\x07".to_vec()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    let mut got = None;
+    while let Ok(e) = effects_rx.try_recv() {
+        if let ParseEffect::CommandFinished { code, duration } = e {
+            got = Some((code, duration));
+        }
+    }
+    assert_eq!(got, Some((0, None)));
+}
+
 #[test]
 fn scrollback_delta_sent_when_lines_pushed() {
     let (entry, tx) = make_pane_entry();
@@ -394,6 +446,77 @@ fn failed_command_is_ignored_without_shell_integration() {
     std::thread::sleep(std::time::Duration::from_millis(60));
     app.drain_effects();
     assert!(!app.state.tabs[1].has_failed);
+}
+
+fn sent_notifications() -> Vec<(String, String)> {
+    super::SENT_NOTIFICATIONS.with(|n| n.borrow().clone())
+}
+
+/// Run a command of about one second in the inactive tab (index 1) and drain.
+fn run_one_second_command(app: &mut crate::App, tx: &crossbeam_channel::Sender<Vec<u8>>, d: &[u8]) {
+    tx.send(b"\x1b]133;C\x07".to_vec()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    tx.send(d.to_vec()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    app.drain_effects();
+}
+
+#[test]
+fn long_command_in_a_background_tab_sends_a_notification() {
+    let Some(mut app) = make_app() else { return };
+    app.state.config.general.notify_command_seconds = 1;
+    let tx1 = two_tabs_feeding_inactive(&mut app);
+    app.state.tabs[1].name = Some("build".into());
+
+    run_one_second_command(&mut app, &tx1, b"\x1b]133;D;2\x07");
+    assert_eq!(
+        sent_notifications(),
+        vec![(
+            "Command failed (exit 2)".to_string(),
+            "Tab 2 (build): took 1s".to_string()
+        )]
+    );
+}
+
+#[test]
+fn long_command_sends_nothing_when_the_option_is_off_or_the_tab_is_in_front() {
+    let Some(mut app) = make_app() else { return };
+    let tx1 = two_tabs_feeding_inactive(&mut app);
+
+    // Off by default.
+    assert_eq!(app.state.config.general.notify_command_seconds, 0);
+    run_one_second_command(&mut app, &tx1, b"\x1b]133;D;0\x07");
+    assert!(sent_notifications().is_empty());
+
+    // On, but the command's tab is the active tab of a focused window.
+    app.state.config.general.notify_command_seconds = 1;
+    app.state.active_tab = 1;
+    app.state.window_focused = true;
+    run_one_second_command(&mut app, &tx1, b"\x1b]133;D;0\x07");
+    assert!(sent_notifications().is_empty());
+
+    // Same tab, window no longer focused: now it is out of sight.
+    app.state.window_focused = false;
+    run_one_second_command(&mut app, &tx1, b"\x1b]133;D;0\x07");
+    assert_eq!(
+        sent_notifications(),
+        vec![("Command finished".to_string(), "Tab 2: took 1s".to_string())]
+    );
+}
+
+#[test]
+fn short_command_in_a_background_tab_sends_no_notification() {
+    let Some(mut app) = make_app() else { return };
+    app.state.config.general.notify_command_seconds = 30;
+    let tx1 = two_tabs_feeding_inactive(&mut app);
+
+    tx1.send(b"\x1b]133;C\x07\x1b]133;D;1\x07".to_vec())
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    app.drain_effects();
+    assert!(sent_notifications().is_empty());
+    // The failed-command tab marker does not depend on the duration.
+    assert!(app.state.tabs[1].has_failed);
 }
 
 #[test]

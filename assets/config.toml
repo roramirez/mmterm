@@ -53,6 +53,12 @@ auto_update_check = true
 # is always user-initiated by clicking the badge.
 auto_update_install = false
 
+# Desktop notification when a command that ran at least this many seconds
+# finishes in a background tab, or while the mmterm window is not focused.
+# 0 = off (default). Needs a shell that emits OSC 133 marks, and
+# shell_integration and desktop_notifications left on (both default to true).
+notify_command_seconds = 0
+
 [colors]
 background = "#121212"
 foreground = "#a0a0a0"

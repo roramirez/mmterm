@@ -7,6 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content
+- add `general.notify_command_seconds` to show a desktop notification when a command that ran at least that long finishes in a background tab or while the window is not focused (needs shell integration)
 - add `window.cursor_style` to set the default cursor shape (block, beam, or underline)
 - DECRQM (`CSI ? Ps $ p`): report whether a DEC private mode is set/reset, so programs can detect support for modes such as synchronized output
 - synchronized output (DEC mode `?2026`): frames are held while a program is mid-update, eliminating tearing; a hold never lasts more than a second and never hides mmterm's own dialogs

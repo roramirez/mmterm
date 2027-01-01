@@ -25,6 +25,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **Color emoji** — rendered via FreeType CBDT/CBLC
 - **Visual bell** — BEL (0x07) shows a `●` dot next to the mode badge in the status bar for 150 ms; a 500 ms cooldown prevents spam from tab-completion; an optional screen flash is available via `visual_bell = true` in `[general]`
 - **Session persistence** — tabs, splits, and per-pane CWDs are saved on quit and restored on next launch; a centered dialog asks `[s] Save and quit / [q] Quit / [Esc] Cancel`; toggle with `restore_session` in `[general]`; named scopes (`--scope <name>`) keep isolated session files and each retain their own theme; a session file can list a startup command per pane (`pane_commands`, see `doc/SPEC.md` — read a session file before using one that is not yours, it can run commands)
+- **Long-command notification** — optional desktop notification when a command that ran at least `notify_command_seconds` (in `[general]`, default `0` = off) finishes in a background tab or while the window is not focused; needs a shell that emits OSC 133 marks
 - **Command palette** — `Ctrl+Shift+P` fuzzy-filter and run any action by name; shows the keyboard shortcut for each entry; open tabs are listed too, so typing a tab's name or `tab 3` jumps to it
 - **TUI config editor** — edit settings in-process with `Ctrl+,`
 - **Zero-config startup** — bundled JetBrains Mono fallback font (regular, bold, italic)
@@ -182,6 +183,9 @@ right = "%pwd  %date{%H:%M}"  # format string (%pwd = OSC 7 cwd, %date{fmt} = st
 
 [theme]
 name = "default"          # see ~/.config/mmterm/themes/ for available themes
+
+[general]
+notify_command_seconds = 0   # notify when a command that ran N+ seconds ends in a background tab or unfocused window (0 = off; needs OSC 133 shell integration)
 
 [colors]
 background = "#121212"

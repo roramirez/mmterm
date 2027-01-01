@@ -195,3 +195,17 @@ fn handlers_do_not_panic_with_empty_tabs() {
     app.handle_focus_changed(false);
     app.redraw();
 }
+
+#[test]
+fn window_focus_events_are_tracked() {
+    let Some(mut app) = make_app() else {
+        println!("skipped — no display available");
+        return;
+    };
+    // Focused until told otherwise, so nothing counts as out of sight at start.
+    assert!(app.state.window_focused);
+    app.handle_focus_changed(false);
+    assert!(!app.state.window_focused);
+    app.handle_focus_changed(true);
+    assert!(app.state.window_focused);
+}

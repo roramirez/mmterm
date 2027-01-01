@@ -261,6 +261,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | logging | auto_log | bool | `false` |
 | logging | log_dir | string | `""` (→ `~/.mmterm`) |
 | status_bar | right | string | `""` |
+| general | notify_command_seconds | uint | `0` |
 | theme | name | string | `"default"` |
 
 `window.opacity` sets the alpha of the terminal background. Values below `1.0`
@@ -271,6 +272,7 @@ platform-dependent (X11, Wayland, and macOS handle window alpha differently).
 multi-line content: when set to `N > 0`, pasting clipboard text whose newline
 count is `>= N` first shows a confirmation overlay (`[y]` paste, `[n]`/`Esc`
 cancel). The default `0` disables the check, so pastes go through unchanged.
+`general.notify_command_seconds` — see *Long-command notification* below.
 
 ### Themes
 
@@ -520,6 +522,42 @@ BEL (`0x07`) received from the PTY triggers a brief visual indicator.
 ```toml
 [general]
 visual_bell = false   # set to true to also flash the screen background
+```
+
+### Long-command notification
+
+A desktop notification tells the user that a long command finished somewhere
+they are not looking.
+
+**Behaviour:**
+- Off by default. Set `general.notify_command_seconds = N` (`N > 0`) to turn it on.
+- Needs a shell that emits OSC 133 marks, with `general.shell_integration` and
+  `general.desktop_notifications` both `true` (their defaults).
+- The duration of a command is the time between OSC 133 `C` (command starts)
+  and OSC 133 `D;<code>` (command finished). A `D` with no preceding `C`, or
+  with no exit code, never notifies; a new prompt (`A`) drops a pending start.
+- A notification is sent when the command ran at least `N` seconds **and** the
+  user is not looking at it: its tab is not the active tab, or the mmterm
+  window does not have OS focus. A command in the active tab of the focused
+  window never notifies, whichever pane of that tab it ran in.
+- Title: `Command finished` (exit 0) or `Command failed (exit <code>)`.
+  Body: `Tab <position>: took <duration>`, or `Tab <position> (<name>): took
+  <duration>` for a renamed tab. Duration is compact: `42s`, `3m 12s`, `1h 05m`.
+- Delivered the same way as OSC 777 notifications (`notify-send` on Linux,
+  `osascript` on macOS), from a detached thread.
+
+**Implementation:**
+- `Grid.command_started: Option<Instant>` — set on `C`, taken on `D`.
+- `ParseEffect::CommandFinished { code, duration: Option<Duration> }`.
+- `AppState.window_focused: bool` — updated from winit `Focused` events.
+- `src/notify.rs` — pure `should_notify_command`, `format_duration`,
+  `command_notification`, `finished_command_notification`.
+
+**Config (`[general]`):**
+
+```toml
+[general]
+notify_command_seconds = 30   # 0 = off (default)
 ```
 
 ### Clipboard

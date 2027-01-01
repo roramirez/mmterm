@@ -334,6 +334,7 @@ impl App {
     }
 
     pub(crate) fn handle_focus_changed(&mut self, gained: bool) {
+        self.state.window_focused = gained;
         if gained {
             self.state.swallow_next_tab = true;
         } else {

@@ -28,6 +28,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
+| `src/notify.rs` | long-command notification: pure `should_notify_command`, `format_duration`, `command_notification`, `finished_command_notification` |
 | `src/ui/menu.rs` | macOS menu bar as data: `menu_bar()`, tag → `Action`, `command_allowed`, pending-command queue |
 | `src/macos_menu.rs` | macOS only: builds the `NSMenu` bar from `ui::menu`; item clicks queue a command and wake the loop |
 | `src/ui/command_palette.rs` | static command palette entries plus one row per open tab (`PaletteItem`, `items`); filter and action dispatch |
@@ -163,6 +164,7 @@ enum ParseEffect {
     ClipboardWrite(String),
     ClipboardRead,
     Bell,
+    CommandFinished { code: i32, duration: Option<Duration> }, // OSC 133 D; duration measured from C
     ScrollbackChanged { old: usize, new: usize },
     Resized { delta: isize, new_sb: usize },
     Disconnected,

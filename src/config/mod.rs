@@ -45,6 +45,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_notify_command_seconds() -> u64 {
+    0
+}
+
 fn default_screenshot_dir() -> String {
     "~/mmterm/shot".to_string()
 }
@@ -65,6 +69,10 @@ pub struct GeneralConfig {
     pub shell_integration: bool,
     #[serde(default = "default_true")]
     pub desktop_notifications: bool,
+    /// Notify when a command that ran at least this many seconds finishes in a
+    /// tab or window the user is not looking at. `0` turns it off.
+    #[serde(default = "default_notify_command_seconds")]
+    pub notify_command_seconds: u64,
 }
 
 impl Default for GeneralConfig {
@@ -77,6 +85,7 @@ impl Default for GeneralConfig {
             auto_update_install: false,
             shell_integration: default_true(),
             desktop_notifications: default_true(),
+            notify_command_seconds: default_notify_command_seconds(),
         }
     }
 }
