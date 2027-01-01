@@ -32,7 +32,63 @@ pub struct SavedTab {
     pub active_pane: usize,
     /// CWD per pane in DFS leaf order; empty = fall back to $HOME.
     pub pane_cwds: Vec<PathBuf>,
+    /// Command each pane runs when the session is restored, in the same order
+    /// as `pane_cwds`. An empty string or a missing entry means a plain shell.
+    /// Written by hand or by a script; mmterm only carries it through a save.
+    #[serde(default, skip_serializing_if = "no_pane_commands")]
+    pub pane_commands: Vec<String>,
     pub layout: SavedNode,
+}
+
+/// `true` when no pane has a command, so the field is left out of the file.
+fn no_pane_commands(commands: &[String]) -> bool {
+    commands.iter().all(|c| c.trim().is_empty())
+}
+
+/// The command saved for the pane in `slot`, or `None` for a plain shell
+/// (missing entry, empty or blank string).
+pub fn command_for_slot(commands: &[String], slot: usize) -> Option<&str> {
+    commands
+        .get(slot)
+        .map(String::as_str)
+        .filter(|c| !c.trim().is_empty())
+}
+
+/// The bytes typed into a pane's shell to run its session command: the
+/// command followed by Enter.
+pub fn command_input(command: &str) -> Vec<u8> {
+    let mut bytes = command.as_bytes().to_vec();
+    bytes.push(b'\r');
+    bytes
+}
+
+/// Which restored panes run their session command. `expected` is the number
+/// of panes the tab was saved with and `spawned` the ids of those that
+/// started, in slot order.
+///
+/// When every pane started, all of them run. When some failed, the saved
+/// layout is dropped and only the first survivor stays on screen, so only
+/// that one runs: a command must never run in a pane the user cannot see.
+pub fn panes_running_commands<T>(expected: usize, spawned: &[T]) -> &[T] {
+    if spawned.len() == expected {
+        spawned
+    } else {
+        &spawned[..spawned.len().min(1)]
+    }
+}
+
+/// The `(pane id, command)` pairs to run after restoring a tab. `spawned`
+/// holds `(slot, pane id)` for every pane that started, so a command always
+/// goes to the pane saved in its own slot even when an earlier pane failed.
+pub fn commands_to_run<'a>(
+    commands: &'a [String],
+    expected: usize,
+    spawned: &[(usize, usize)],
+) -> Vec<(usize, &'a str)> {
+    panes_running_commands(expected, spawned)
+        .iter()
+        .filter_map(|&(slot, id)| command_for_slot(commands, slot).map(|c| (id, c)))
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
