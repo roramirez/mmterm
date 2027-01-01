@@ -129,7 +129,7 @@ vim-style modal input, split panes, and multi-tab sessions.
 - Auto-split: `Ctrl+W a` — splits along the longest dimension (H if wider, V if taller).
 - Focus navigation: `Ctrl+W h/j/k/l` or arrow keys.
 - Cycle focus: `Ctrl+W w`.
-- Close pane: `Ctrl+W q` (closes tab when last pane).
+- Close pane: `Ctrl+W q` (closes tab when last pane; on the last pane of the last tab it goes through the `Ctrl+Q` quit flow).
 - 50/50 initial split ratio; separator is 1 px wide.
 - Resize by dragging the separator (4 px click margin); cursor changes to `ColResize`/`RowResize` on hover.
 - Keyboard resize: `Ctrl+Shift+←/→` (horizontal) and `Ctrl+Shift+↑/↓` (vertical) move the nearest separator by 5% per keypress.
@@ -161,7 +161,7 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 ### Tabs
 - `Ctrl+T` — new tab.
 - `Ctrl+PageUp` / `Ctrl+PageDown` — previous / next tab.
-- `Ctrl+Shift+W` — close active tab.
+- `Ctrl+Shift+W` — close active tab. A tab with several panes shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
 - Tab bar drawn at the top (22 px). Active tab is visually highlighted.
 - Each tab has its own pane tree, layout, and per-session font metrics.
 
@@ -205,7 +205,8 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `AppState.search_history: Vec<String>` populated from disk at startup via `history::load_search_history()`.
 
 ### Configuration
-- TOML file at `$XDG_CONFIG_HOME/mmterm/config.toml`
+- TOML file at `$XDG_CONFIG_HOME/mmterm/config.toml` on Linux and
+  `~/Library/Application Support/mmterm/config.toml` on macOS (`dirs_next::config_dir()`)
   (created with defaults on first run).
 - Sections: `[font]`, `[window]`, `[shell]`, `[terminal]`, `[logging]`,
   `[status_bar]`, `[colors]`, `[theme]`.
@@ -223,7 +224,7 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 | window | detect_urls | bool | `true` |
 | window | opacity | float | `1.0` |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
-| shell | program | string? | `$SHELL` |
+| shell | program | string? | `$SHELL` (started with `-l` as a login shell on macOS) |
 | logging | auto_log | bool | `false` |
 | logging | log_dir | string | `""` (→ `~/.mmterm`) |
 | status_bar | right | string | `""` |
@@ -484,6 +485,11 @@ writing a file.
 
 ## Key Bindings Reference
 
+macOS editing keys (Insert mode, sent as line-editor keys): `Cmd+←` → `Ctrl-A`,
+`Cmd+→` → `Ctrl-E`, `Cmd+Backspace` → `Ctrl-U`, `Option+←` → `ESC b`,
+`Option+→` → `ESC f`. `Cmd+K` clears the scrollback in any mode. On other
+platforms `Alt+←/→` send the plain arrow.
+
 ### Global (all modes)
 
 | Binding | Action |
@@ -495,8 +501,8 @@ writing a file.
 | `Ctrl+PageDown` | Next tab |
 | `Ctrl+Shift+PageUp` | Move tab left |
 | `Ctrl+Shift+PageDown` | Move tab right |
-| `Ctrl+Shift+W` | Close tab |
-| `Ctrl+Shift+R` | Rename tab |
+| `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
+| `Ctrl+Shift+R` | Rename tab — `Enter` saves, `Esc` cancels, `Ctrl+V` pastes |
 | `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position (1-indexed) |
 | `Ctrl++` / `Ctrl+=` | Increase font size (active tab) |
 | `Ctrl+-` | Decrease font size (active tab) |

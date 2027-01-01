@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- macOS editing keys: `Cmd+←`/`Cmd+→` jump to the start/end of the line, `Option+←`/`Option+→` move by word, `Cmd+Backspace` deletes to the start of the line and `Cmd+K` clears the scrollback
 - jump to a tab by position with `Cmd+1`..`Cmd+9` on macOS
 - support the Cmd key as a Ctrl equivalent for keybindings on macOS; Cmd+V pastes and an unmapped Cmd+key is not sent to the shell
 - add `window.opacity` for a transparent background (compositor-dependent)
@@ -14,11 +15,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - on macOS, rows use the font's natural line height and glyph stems are slightly thickened, so text matches native terminals instead of looking cramped and thin
 
+### Documentation
+- document the macOS config directory (`~/Library/Application Support/mmterm/`); the README pointed at `~/.config/mmterm/`
+
 ### Removed
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
 ### Fixed
 - scroll with a trackpad at the speed of the gesture: every small movement was rounded up to a whole line, so the view raced; sub-line movement is now accumulated against the real cell height
+- keep the focused tab when a shell exits in a tab to its left; the focus used to jump to the next tab
+- close the right tab when several shells exit at once; a stale index could close a tab that was still running
+- send the focus-in report to the pane that takes over when the focused pane's shell exits
+- type spaces and paste (`Ctrl+V` / `Cmd+V`) in the tab rename prompt; the space bar did nothing and paste typed a `v`
+- ask before `Ctrl+Shift+W` closes a tab that holds several panes, and route closing the last tab (or `Ctrl+W q` on the last pane) through the `Ctrl+Q` quit flow; it used to exit at once without offering to save the session
+- start the shell as a login shell on macOS, like Terminal.app and iTerm: `~/.zprofile` now runs, so a `PATH` set up there (Homebrew's, for instance) is available when mmterm is opened from Finder or the Dock
 - detect a pane's working directory on macOS: new splits and tabs open in the current directory and saved sessions restore each pane's directory instead of falling back to `$HOME`
 - use the bundled JetBrains Mono when the configured font family is not installed; the system's generic monospace font (Courier New on macOS) was picked silently instead. Set `family = "monospace"` to ask for the system one
 - type characters that need the Option key on macOS (`@`, `#`, `[`, `{`, `|`, `\\` on Spanish and other non-US layouts); they were sent to the shell as Alt shortcuts and never appeared

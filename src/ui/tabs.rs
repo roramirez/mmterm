@@ -32,6 +32,32 @@ pub fn close_tab_index(active: usize, count: usize) -> usize {
     }
 }
 
+/// Returns the new active-tab index after the tab at `removed` has been taken
+/// out of a list of `count` tabs, so that the same tab stays focused whenever
+/// it still exists.
+///
+/// Precondition: `count >= 2` (caller must handle the single-tab case).
+pub fn active_after_remove(active: usize, removed: usize, count: usize) -> usize {
+    use std::cmp::Ordering;
+    match removed.cmp(&active) {
+        // A tab to the left went away: the focused tab shifted one slot left.
+        Ordering::Less => active - 1,
+        Ordering::Equal => close_tab_index(active, count),
+        Ordering::Greater => active,
+    }
+}
+
+/// Text typed or pasted into the tab-rename prompt: the first line only, with
+/// control characters dropped.
+pub fn rename_input_text(text: &str) -> String {
+    text.lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect()
+}
+
 /// Returns the new active index after swapping the active tab one step to
 /// the left (`move_left`) or to the right (`!move_left`).
 /// Returns `active` unchanged when the move is out of bounds.
@@ -60,6 +86,35 @@ pub fn next_pane_in_layout(leaves: &[usize], active: usize) -> usize {
 /// Confirmation is needed whenever more than one tab or pane is open.
 pub fn needs_quit_confirm(tab_count: usize, total_pane_count: usize) -> bool {
     tab_count > 1 || total_pane_count > 1
+}
+
+/// What closing the active tab should do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseTabDecision {
+    /// It is the only tab: closing it quits the app, so go through the quit flow.
+    Quit,
+    /// The tab holds several panes: ask before closing them all.
+    Confirm,
+    /// A single-pane tab among several: close it right away.
+    Close,
+}
+
+/// Decides how to close the active tab, given the number of open tabs and the
+/// number of panes in the active one.
+pub fn close_tab_decision(tab_count: usize, pane_count: usize) -> CloseTabDecision {
+    if tab_count == 1 {
+        CloseTabDecision::Quit
+    } else if pane_count > 1 {
+        CloseTabDecision::Confirm
+    } else {
+        CloseTabDecision::Close
+    }
+}
+
+/// Returns `true` when closing the active pane would quit the app: it is the
+/// only pane of the only tab.
+pub fn close_pane_quits(tab_count: usize, pane_count: usize) -> bool {
+    tab_count == 1 && pane_count <= 1
 }
 
 /// Builds the display label for a tab entry in the tab bar.
