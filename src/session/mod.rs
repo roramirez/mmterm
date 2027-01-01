@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub mod autosave;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedSession {
     pub active_tab: usize,
@@ -37,6 +39,12 @@ pub struct SavedTab {
     /// Written by hand or by a script; mmterm only carries it through a save.
     #[serde(default, skip_serializing_if = "no_pane_commands")]
     pub pane_commands: Vec<String>,
+    /// Per pane, in the same order as `pane_cwds`: `true` when the scrollback
+    /// file stored for that position was written for another pane, so restore
+    /// must not load it. Only a periodic save sets it (it does not rewrite the
+    /// scrollback files); a missing entry means the file is current.
+    #[serde(default, skip_serializing_if = "autosave::no_stale_scrollback")]
+    pub pane_scrollback_stale: Vec<bool>,
     pub layout: SavedNode,
 }
 
@@ -190,17 +198,25 @@ pub(crate) fn load_scrollback(path: &Path) -> Vec<String> {
     }
 }
 
-pub(crate) fn save_to(path: &std::path::Path, session: &SavedSession) -> anyhow::Result<()> {
+/// The session as it is written to its file.
+pub(crate) fn serialize(session: &SavedSession) -> anyhow::Result<String> {
+    toml::to_string_pretty(session).map_err(|e| anyhow::anyhow!("serialize session: {e}"))
+}
+
+/// Write an already serialized session atomically (`.tmp` → rename).
+pub(crate) fn write_serialized(path: &std::path::Path, content: &str) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let content =
-        toml::to_string_pretty(session).map_err(|e| anyhow::anyhow!("serialize session: {e}"))?;
     let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, &content)?;
+    std::fs::write(&tmp, content)?;
     std::fs::rename(&tmp, path)?;
     log::info!("Session saved to {}", path.display());
     Ok(())
+}
+
+pub(crate) fn save_to(path: &std::path::Path, session: &SavedSession) -> anyhow::Result<()> {
+    write_serialized(path, &serialize(session)?)
 }
 
 pub(crate) fn load_from(path: &std::path::Path) -> Option<SavedSession> {

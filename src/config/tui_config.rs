@@ -36,6 +36,7 @@ const F_DESKTOP_NOTIFICATIONS: usize = 40;
 const F_OPACITY: usize = 41;
 const F_CURSOR_STYLE: usize = 42;
 const F_PASTE_CONFIRM: usize = 43;
+const F_SESSION_AUTOSAVE: usize = 44;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -61,6 +62,7 @@ pub enum FieldKind {
     Text,
     Float,
     UInt,
+    UIntOrZero, // like UInt, but 0 is accepted (means "off")
     OptText,
     HexColor,            // #RRGGBB
     Bool,                // "true" | "false"
@@ -324,6 +326,14 @@ impl ConfigPanel {
             hint: "confirm pasting N+ lines (0 = off)",
             value: cfg.window.paste_confirm_lines.to_string(),
             kind: FieldKind::UInt,
+            section: None,
+        });
+
+        fields.push(Field {
+            label: "Session Autosave Secs",
+            hint: "save the session every N seconds while running (0 = off); needs Restore Session",
+            value: cfg.general.session_autosave_secs.to_string(),
+            kind: FieldKind::UIntOrZero,
             section: None,
         });
 
@@ -622,6 +632,7 @@ impl ConfigPanel {
             FieldKind::OptText => true,
             FieldKind::Float => val.parse::<f32>().is_ok_and(|v| v > 0.0),
             FieldKind::UInt => val.parse::<u32>().is_ok_and(|v| v > 0),
+            FieldKind::UIntOrZero => val.parse::<u32>().is_ok(),
             FieldKind::HexColor => is_valid_hex(val),
             FieldKind::Bool => val == "true" || val == "false",
             FieldKind::Select(_) => true,
@@ -699,6 +710,10 @@ impl ConfigPanel {
             .parse::<bool>()
             .map_err(|_| "Invalid restore_session — use true or false")?;
 
+        let session_autosave_secs = get(F_SESSION_AUTOSAVE)
+            .parse::<u32>()
+            .map_err(|_| "Invalid session_autosave_secs — use whole seconds, 0 = off")?;
+
         let screenshot_dir = get(F_SCREENSHOT_DIR);
 
         let visual_bell = get(F_VISUAL_BELL)
@@ -752,6 +767,7 @@ impl ConfigPanel {
             },
             general: GeneralConfig {
                 restore_session,
+                session_autosave_secs,
                 screenshot_dir,
                 visual_bell,
                 auto_update_check,

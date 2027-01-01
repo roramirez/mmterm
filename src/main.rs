@@ -85,6 +85,12 @@ struct App {
     scale: crate::dpi::Scale,
     /// Sub-line remainder of trackpad (pixel) scrolling, carried between events.
     scroll_accum: crate::input::mouse::ScrollAccumulator,
+    /// Schedule and last content of the periodic session save.
+    autosave: session::autosave::AutosaveTimer,
+    /// Per tab position and slot, the pane whose scrollback is in the file
+    /// stored for that position (`None` when the file belongs to no live
+    /// pane). Set by a full save and by restore; session-only.
+    scrollback_owners: Vec<Vec<Option<usize>>>,
 }
 
 impl App {
@@ -131,6 +137,8 @@ impl App {
             update_apply_rx: None,
             scale: crate::dpi::Scale::new(1.0),
             scroll_accum: Default::default(),
+            autosave: Default::default(),
+            scrollback_owners: Vec::new(),
         }
     }
 

@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- add `general.session_autosave_secs` to save the session layout periodically while running, so a crash does not lose tabs, splits and directories (off by default)
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content
 - add `window.cursor_style` to set the default cursor shape (block, beam, or underline)
 - DECRQM (`CSI ? Ps $ p`): report whether a DEC private mode is set/reset, so programs can detect support for modes such as synchronized output

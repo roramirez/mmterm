@@ -146,6 +146,7 @@ fn roundtrip_single_pane() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
             pane_commands: vec![],
+            pane_scrollback_stale: vec![],
             layout: leaf(0),
         }],
         theme: None,
@@ -168,6 +169,7 @@ fn roundtrip_h_split() {
             active_pane: 1,
             pane_cwds: vec![PathBuf::from("/home"), PathBuf::from("/tmp")],
             pane_commands: vec![],
+            pane_scrollback_stale: vec![],
             layout: split(SavedSplitDir::H, 0.6, leaf(0), leaf(1)),
         }],
         theme: None,
@@ -207,6 +209,7 @@ fn roundtrip_three_pane_tree() {
                 PathBuf::from("/c"),
             ],
             pane_commands: vec![],
+            pane_scrollback_stale: vec![],
             layout,
         }],
         theme: None,
@@ -233,6 +236,7 @@ fn roundtrip_multiple_tabs() {
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/a")],
                 pane_commands: vec![],
+                pane_scrollback_stale: vec![],
                 layout: leaf(0),
             },
             SavedTab {
@@ -240,6 +244,7 @@ fn roundtrip_multiple_tabs() {
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/b"), PathBuf::from("/c")],
                 pane_commands: vec![],
+                pane_scrollback_stale: vec![],
                 layout: split(SavedSplitDir::V, 0.4, leaf(0), leaf(1)),
             },
         ],
@@ -281,6 +286,7 @@ fn simple_session() -> SavedSession {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
             pane_commands: vec![],
+            pane_scrollback_stale: vec![],
             layout: leaf(0),
         }],
         theme: None,
@@ -299,6 +305,7 @@ fn theme_field_roundtrips_through_toml() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
             pane_commands: vec![],
+            pane_scrollback_stale: vec![],
             layout: leaf(0),
         }],
         theme: Some("ereader".into()),
@@ -465,6 +472,7 @@ fn save_to_overwrites_existing_file() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/a")],
             pane_commands: vec![],
+            pane_scrollback_stale: vec![],
             layout: leaf(0),
         }],
         theme: None,
@@ -480,6 +488,7 @@ fn save_to_overwrites_existing_file() {
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/b")],
                 pane_commands: vec![],
+                pane_scrollback_stale: vec![],
                 layout: leaf(0),
             },
             SavedTab {
@@ -487,6 +496,7 @@ fn save_to_overwrites_existing_file() {
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/c")],
                 pane_commands: vec![],
+                pane_scrollback_stale: vec![],
                 layout: leaf(0),
             },
         ],
@@ -511,6 +521,7 @@ fn roundtrip_with_empty_cwd() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("")],
             pane_commands: vec![],
+            pane_scrollback_stale: vec![],
             layout: leaf(0),
         }],
         theme: None,
@@ -532,6 +543,7 @@ fn roundtrip_active_tab_out_of_bounds_preserved() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
             pane_commands: vec![],
+            pane_scrollback_stale: vec![],
             layout: leaf(0),
         }],
         theme: None,
@@ -617,6 +629,7 @@ fn tab_with_commands(cwds: usize, commands: &[&str]) -> SavedTab {
         active_pane: 0,
         pane_cwds: (0..cwds).map(|_| PathBuf::from("/tmp")).collect(),
         pane_commands: commands.iter().map(|c| c.to_string()).collect(),
+        pane_scrollback_stale: vec![],
         layout: leaf(0),
     }
 }
@@ -733,4 +746,93 @@ fn fewer_commands_than_panes_leaves_the_rest_as_plain_shells() {
         vec![(10, "a")]
     );
     assert!(commands_to_run(&[], 2, &[(0, 10), (1, 11)]).is_empty());
+}
+
+// ── periodic save: stale scrollback flags and serialized writes ──────────────
+
+fn two_pane_session(stale: Vec<bool>) -> SavedSession {
+    SavedSession {
+        active_tab: 0,
+        tabs: vec![SavedTab {
+            name: None,
+            active_pane: 0,
+            pane_cwds: vec![PathBuf::from("/tmp"), PathBuf::from("/var")],
+            pane_commands: vec![],
+            pane_scrollback_stale: stale,
+            layout: split(SavedSplitDir::H, 0.5, leaf(0), leaf(1)),
+        }],
+        theme: None,
+        window_state: None,
+    }
+}
+
+#[test]
+fn stale_scrollback_is_left_out_of_the_file_when_no_pane_is_flagged() {
+    for flags in [vec![], vec![false, false]] {
+        let toml = serialize(&two_pane_session(flags)).expect("serialize");
+        assert!(!toml.contains("pane_scrollback_stale"), "{toml}");
+    }
+}
+
+#[test]
+fn stale_scrollback_flags_round_trip() {
+    let toml = serialize(&two_pane_session(vec![false, true])).expect("serialize");
+    assert!(toml.contains("pane_scrollback_stale"), "{toml}");
+    let back: SavedSession = toml::from_str(&toml).expect("deserialize");
+    assert_eq!(back.tabs[0].pane_scrollback_stale, vec![false, true]);
+    assert!(matches!(back.tabs[0].layout, SavedNode::Split { .. }));
+}
+
+#[test]
+fn session_file_without_stale_flags_loads_with_all_scrollback_current() {
+    let toml = r#"
+active_tab = 0
+
+[[tabs]]
+active_pane = 0
+pane_cwds = ["/tmp"]
+
+[tabs.layout]
+type = "Leaf"
+slot = 0
+"#;
+    let back: SavedSession = toml::from_str(toml).expect("deserialize");
+    assert!(back.tabs[0].pane_scrollback_stale.is_empty());
+    assert!(!autosave::scrollback_is_stale(
+        &back.tabs[0].pane_scrollback_stale,
+        0
+    ));
+}
+
+#[test]
+fn serialize_matches_what_save_to_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.toml");
+    let session = two_pane_session(vec![true, false]);
+    save_to(&path, &session).expect("save");
+    let on_disk = std::fs::read_to_string(&path).expect("read");
+    assert_eq!(on_disk, serialize(&session).expect("serialize"));
+}
+
+#[test]
+fn write_serialized_replaces_the_file_and_leaves_no_temp_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nested").join("session.toml");
+    let first = serialize(&two_pane_session(vec![])).expect("serialize");
+    write_serialized(&path, &first).expect("first write");
+    let second = serialize(&two_pane_session(vec![true, true])).expect("serialize");
+    write_serialized(&path, &second).expect("second write");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), second);
+    assert!(!path.with_extension("toml.tmp").exists());
+    assert!(load_from(&path).is_some(), "the written file loads back");
+}
+
+#[test]
+fn identical_snapshots_serialize_identically() {
+    // The periodic save compares serialized content to skip a no-op write.
+    let a = serialize(&two_pane_session(vec![false, true])).expect("serialize");
+    let b = serialize(&two_pane_session(vec![false, true])).expect("serialize");
+    assert_eq!(a, b);
+    let c = serialize(&two_pane_session(vec![true, true])).expect("serialize");
+    assert_ne!(a, c);
 }
