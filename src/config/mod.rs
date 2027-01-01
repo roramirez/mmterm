@@ -153,6 +153,9 @@ fn default_opacity() -> f32 {
 fn default_cursor_style() -> String {
     "block".into()
 }
+fn default_paste_confirm_lines() -> usize {
+    0
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WindowConfig {
@@ -168,6 +171,8 @@ pub struct WindowConfig {
     pub opacity: f32,
     #[serde(default = "default_cursor_style")]
     pub cursor_style: String,
+    #[serde(default = "default_paste_confirm_lines")]
+    pub paste_confirm_lines: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

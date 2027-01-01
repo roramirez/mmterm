@@ -35,6 +35,7 @@ const F_SHELL_INTEGRATION: usize = 39;
 const F_DESKTOP_NOTIFICATIONS: usize = 40;
 const F_OPACITY: usize = 41;
 const F_CURSOR_STYLE: usize = 42;
+const F_PASTE_CONFIRM: usize = 43;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -315,6 +316,14 @@ impl ConfigPanel {
             hint: "← / → to cycle: block, beam, underline",
             value: cfg.window.cursor_style.clone(),
             kind: FieldKind::Select(vec!["block".into(), "beam".into(), "underline".into()]),
+            section: None,
+        });
+
+        fields.push(Field {
+            label: "Paste Confirm Lines",
+            hint: "confirm pasting N+ lines (0 = off)",
+            value: cfg.window.paste_confirm_lines.to_string(),
+            kind: FieldKind::UInt,
             section: None,
         });
 
@@ -655,6 +664,9 @@ impl ConfigPanel {
             .parse::<f32>()
             .map_err(|_| "Invalid opacity")?
             .clamp(0.0, 1.0);
+        let paste_confirm_lines = get(F_PASTE_CONFIRM)
+            .parse::<usize>()
+            .map_err(|_| "Invalid paste_confirm_lines")?;
         let shell = {
             let s = get(F_SHELL);
             if s.is_empty() { None } else { Some(s) }
@@ -722,6 +734,7 @@ impl ConfigPanel {
                 detect_urls,
                 opacity,
                 cursor_style,
+                paste_confirm_lines,
             },
             shell: ShellConfig { program: shell },
             terminal: TerminalConfig { scrollback_lines },

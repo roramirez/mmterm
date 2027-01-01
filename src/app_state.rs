@@ -98,6 +98,8 @@ pub struct AppState {
     pub close_tab_pending: bool,
     /// When the wheel over the tab bar last switched tabs (rate limit).
     pub tab_wheel_last: Option<Instant>,
+    /// Raw clipboard text awaiting a multi-line paste confirmation.
+    pub pending_paste: Option<String>,
     pub config: Config,
     pub config_panel: Option<ConfigPanel>,
     pub clipboard: Option<Clipboard>,
@@ -167,6 +169,7 @@ impl AppState {
             quit_pending: false,
             close_tab_pending: false,
             tab_wheel_last: None,
+            pending_paste: None,
             config_panel: None,
             clipboard: Clipboard::new().ok(),
             mouse_pos: None,
@@ -1174,6 +1177,7 @@ impl AppState {
     pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
         self.quit_pending
             || self.close_tab_pending
+            || self.pending_paste.is_some()
             || self.config_panel.is_some()
             || matches!(
                 self.mode(),

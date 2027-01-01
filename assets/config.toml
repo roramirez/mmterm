@@ -14,6 +14,8 @@ detect_urls     = true
 opacity         = 1.0
 # default cursor shape: block | beam | underline
 cursor_style    = "block"
+# Confirm before pasting clipboard content with this many or more lines (0 = off)
+paste_confirm_lines = 0
 
 [shell]
 # program = "/bin/zsh"

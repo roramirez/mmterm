@@ -255,6 +255,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | window | detect_urls | bool | `true` |
 | window | opacity | float | `1.0` |
 | window | cursor_style | string | `"block"` (block, beam, or underline) |
+| window | paste_confirm_lines | uint | `0` |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
 | shell | program | string? | `$SHELL` (started with `-l` as a login shell on macOS) |
 | logging | auto_log | bool | `false` |
@@ -266,6 +267,10 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 make the window transparent while keeping text and UI chrome fully opaque; this
 requires a compositor that supports transparency and the exact result is
 platform-dependent (X11, Wayland, and macOS handle window alpha differently).
+`window.paste_confirm_lines` guards against accidentally executing pasted
+multi-line content: when set to `N > 0`, pasting clipboard text whose newline
+count is `>= N` first shows a confirmation overlay (`[y]` paste, `[n]`/`Esc`
+cancel). The default `0` disables the check, so pastes go through unchanged.
 
 ### Themes
 

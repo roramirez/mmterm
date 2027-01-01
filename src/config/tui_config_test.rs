@@ -10,8 +10,8 @@ fn make_panel() -> ConfigPanel {
 #[test]
 fn from_config_has_correct_field_count() {
     let panel = make_panel();
-    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style = 43
-    assert_eq!(panel.fields.len(), 43);
+    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style + 1 paste-confirm = 44
+    assert_eq!(panel.fields.len(), 44);
 }
 
 #[test]
@@ -307,6 +307,7 @@ fn distinct_config() -> Config {
             detect_urls: true,
             opacity: 0.8,
             cursor_style: "beam".into(),
+            paste_confirm_lines: 7,
         },
         shell: ShellConfig {
             program: Some("/bin/xyzsh".into()),
@@ -379,6 +380,7 @@ fn field_index_sanity() {
         F_DESKTOP_NOTIFICATIONS,
         F_OPACITY,
         F_CURSOR_STYLE,
+        F_PASTE_CONFIRM,
     ];
     occupied.extend((0..16).map(|i| F_PALETTE + i));
     occupied.sort_unstable();
@@ -742,8 +744,8 @@ fn palette_collapsed_by_default() {
 #[test]
 fn visible_indices_hides_palette_body() {
     let panel = make_panel();
-    // 43 total - 15 palette body fields = 28 visible
-    assert_eq!(panel.visible_indices().len(), 28);
+    // 44 total - 15 palette body fields = 29 visible
+    assert_eq!(panel.visible_indices().len(), 29);
 }
 
 #[test]
@@ -752,7 +754,7 @@ fn toggle_on_palette_header_expands() {
     panel.selected = F_PALETTE;
     panel.toggle_collapse();
     assert!(!panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 43);
+    assert_eq!(panel.visible_indices().len(), 44);
 }
 
 #[test]
@@ -762,7 +764,7 @@ fn toggle_twice_restores_collapsed() {
     panel.toggle_collapse();
     panel.toggle_collapse();
     assert!(panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 28);
+    assert_eq!(panel.visible_indices().len(), 29);
 }
 
 #[test]
@@ -808,10 +810,10 @@ fn move_up_skips_collapsed_palette() {
 #[test]
 fn move_down_at_last_visible_clamps() {
     let mut panel = make_panel();
-    // F_CURSOR_STYLE is the last field and is always visible
-    panel.selected = F_CURSOR_STYLE;
+    // F_PASTE_CONFIRM is the last field and is always visible
+    panel.selected = F_PASTE_CONFIRM;
     panel.handle_down();
-    assert_eq!(panel.selected, F_CURSOR_STYLE);
+    assert_eq!(panel.selected, F_PASTE_CONFIRM);
 }
 
 #[test]

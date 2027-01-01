@@ -165,6 +165,7 @@ title           = "mmterm"
 cursor_blink_ms = 500
 opacity         = 1.0             # < 1.0 = transparent background (needs a compositor that supports it)
 cursor_style    = "block"   # default cursor shape: block | beam | underline
+paste_confirm_lines = 0   # confirm before pasting clipboard text with N+ lines (0 = off)
 
 [shell]
 # program = "/bin/zsh"   # defaults to $SHELL; started as a login shell on macOS
