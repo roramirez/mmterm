@@ -86,6 +86,14 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
 - ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
 
+## Alternate Scroll (implemented)
+
+- `input::mouse::wheel_target(WheelContext) -> WheelTarget` (`Report` / `CursorKeys` / `Viewport`) decides what a wheel movement over a pane does; pure
+- `CursorKeys` when the pane is in the alternate screen, `mouse_mode == 0`, `Grid.alternate_scroll` (DEC `?1007`, default on, restored by RIS), Insert mode and no Shift
+- `input::mouse::encode_alt_scroll(lines, rows, application_cursor_keys)` builds the bytes: `ALT_SCROLL_KEYS_PER_LINE` (1) Up/Down key per line, capped at `rows` per event
+- `App::active_wheel_state()` (in `src/input/mouse_ops.rs`) snapshots the grid into `WheelState`; `App::handle_mouse_wheel` dispatches
+- trackpad pixel deltas go through `ScrollAccumulator` first, so keys are sent per whole line covered
+
 ## Pane Zoom (implemented)
 
 - `TabState.zoomed: bool` — session-only flag, never persisted

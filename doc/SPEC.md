@@ -88,6 +88,14 @@ vim-style modal input, split panes, and multi-tab sessions.
 - Focus reporting (`?1004h/l`): sends `\e[I` on focus-in and `\e[O` on focus-out
   to the active pane; fires on OS window focus events, tab switches, and pane
   switches — neovim uses this to trigger `autoread` and `FocusGained` hooks.
+- Alternate scroll (`?1007h/l`, on by default): in the alternate screen, when
+  the program did not enable mouse reporting, each line of wheel movement is
+  sent as one cursor Up/Down key (`\e[A`/`\e[B`, or `\eOA`/`\eOB` with
+  application cursor keys), at most one screenful per wheel event — so the
+  wheel scrolls `less`, `man` and pagers. Only in Insert mode; Shift+wheel and
+  `?1007l` keep the wheel on mmterm's own view. Mouse reporting
+  (`?1000`/`?1002`/`?1003`) takes precedence. Reported by DECRQM; RIS turns it
+  back on.
 - DECAWM (`?7h/l`): autowrap mode toggle; when disabled, characters written at
   the right margin overwrite the last cell and the cursor stays at the margin
   instead of advancing to the next line.
