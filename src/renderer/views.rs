@@ -122,6 +122,9 @@ pub fn collect_pane_views<'a>(
 }
 
 pub fn build_tab_titles(state: &AppState) -> Vec<(String, bool, bool)> {
+    let home = dirs_next::home_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
     state
         .tabs
         .iter()
@@ -133,6 +136,21 @@ pub fn build_tab_titles(state: &AppState) -> Vec<(String, bool, bool)> {
                 .get(&tab.active)
                 .and_then(|e| e.pane.grid_read().and_then(|g| g.osc_title.clone()))
                 .filter(|t| !t.starts_with('/') && !t.starts_with('~'));
+            // Without a name or a process title, fall back to the folder the
+            // shell is in: the directory it reported (OSC 7), else the one the
+            // OS reports for the shell process.
+            let title = osc_title.or_else(|| {
+                if tab.name.is_some() {
+                    return None;
+                }
+                let entry = tab.panes.get(&tab.active)?;
+                let cwd = entry
+                    .pane
+                    .grid_read()
+                    .and_then(|g| g.cwd.clone())
+                    .or_else(|| entry.pty.cwd().map(|p| p.to_string_lossy().into_owned()))?;
+                tabs::cwd_tab_name(&cwd, &home)
+            });
             let rename_buf = if is_active {
                 if let InputMode::RenameTab { buf } = state.mode() {
                     Some(buf.as_str())
@@ -145,7 +163,7 @@ pub fn build_tab_titles(state: &AppState) -> Vec<(String, bool, bool)> {
             let label = tabs::tab_label(
                 i,
                 tab.name.as_deref(),
-                osc_title.as_deref(),
+                title.as_deref(),
                 is_active,
                 rename_buf,
             );

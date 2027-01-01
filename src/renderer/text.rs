@@ -116,6 +116,9 @@ pub struct Renderer {
     /// Pixel rect [x, y, w, h] of the update badge drawn last frame, or None.
     /// Set by draw_status_bar; read by the app for click hit-testing.
     pub update_badge_rect: Option<[u32; 4]>,
+    /// Where the tab bar drew its tabs and chevrons last frame. Set by
+    /// draw_tab_bar; read by the app for click hit-testing.
+    pub tab_bar_layout: crate::ui::tabs::TabBarLayout,
     /// Current display scale. Set by render_ops::redraw() and handle_scale_changed()
     /// before any draw so all chrome math derives physical px from this value.
     pub scale: crate::dpi::Scale,
@@ -150,6 +153,7 @@ impl Renderer {
             font_px,
             glyphs,
             update_badge_rect: None,
+            tab_bar_layout: Default::default(),
             scale: crate::dpi::Scale::new(1.0),
         }
     }
@@ -576,7 +580,9 @@ impl Renderer {
             .iter()
             .map(|(label, _, _)| crate::ui::tabs::display_cols(label) as u32 * cw + 12)
             .collect();
+        let mut layout = crate::ui::tabs::TabBarLayout::default();
         if widths.is_empty() {
+            self.tab_bar_layout = layout;
             return;
         }
         let active_idx = tabs.iter().position(|(_, a, _)| *a).unwrap_or(0);
@@ -602,6 +608,7 @@ impl Renderer {
                 false,
                 inactive_text,
             );
+            layout.left_chevron = Some((cursor_x, cursor_x + chevron_w));
             cursor_x += chevron_w;
         }
 
@@ -616,11 +623,13 @@ impl Renderer {
                 has_activity: *has_activity,
             };
             self.draw_tab_badge(buf, width, &badge, fp, theme);
+            layout.tabs.push((i, cursor_x, cursor_x + widths[i]));
             cursor_x += widths[i] + 2;
         }
 
         if window.right_chevron {
             let chevron_x = width.saturating_sub(MARGIN + chevron_w);
+            layout.right_chevron = Some((chevron_x, chevron_x + chevron_w));
             self.draw_str(
                 buf,
                 width,
@@ -633,6 +642,7 @@ impl Renderer {
                 inactive_text,
             );
         }
+        self.tab_bar_layout = layout;
     }
 
     fn draw_tab_badge(
