@@ -500,6 +500,11 @@ writing a file.
 
 ## Key Bindings Reference
 
+On macOS a native menu bar (mmterm, Shell, Edit, View, Window) lists the main
+commands. Shortcuts shown in Shell, Edit and View are labels: the key press is
+handled by the keyboard handler, so it behaves the same with or without the
+menu. Choosing an item with the mouse runs the same action, except while a
+dialog or prompt is open (only Quit runs then).
 macOS editing keys (Insert mode, sent as line-editor keys): `Cmd+←` → `Ctrl-A`,
 `Cmd+→` → `Ctrl-E`, `Cmd+Backspace` → `Ctrl-U`, `Option+←` → `ESC b`,
 `Option+→` → `ESC f`. `Cmd+K` clears the scrollback in any mode. On other
