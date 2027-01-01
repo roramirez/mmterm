@@ -23,6 +23,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/config/mod.rs` | `Config`, `*Config` structs — TOML load/save |
 | `src/config/tui_config.rs` | `ConfigPanel`, `Field` — in-process config editor |
 | `src/session/mod.rs` | `SavedSession`, `SavedTab`, `SavedNode` — session persistence save/load |
+| `src/shutdown.rs` | Unix only: pure decisions for termination signals — `on_signal`, `on_tick`, `ShutdownAction`, `FORCE_EXIT_AFTER` |
 | `src/theme/mod.rs` | `ResolvedTheme`, `load_theme()`, `install_bundled_themes()` |
 | `src/theme/themes/*.toml` | 10 bundled theme files embedded via `include_str!` |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
@@ -113,6 +114,7 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
 - **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset
+- **Termination signals (Unix)** — `spawn_signal_watcher` (`src/main.rs`) handles SIGTERM/SIGHUP/SIGINT on its own thread: the first raises `App.shutdown_requested` and wakes the loop, and `user_event` calls `save_session_on_shutdown()` and exits. The thread then polls every `shutdown::POLL_INTERVAL`: the same signal again (or a different one after `SIGNAL_BURST_WINDOW`), or `FORCE_EXIT_AFTER` elapsed, calls `force_exit(signo)` — re-raise with the default disposition, `_exit(128 + signo)` as fallback; it must never log, lock or run destructors
 
 ## OSC 8 Hyperlinks (implemented)
 

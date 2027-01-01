@@ -19,6 +19,8 @@ mod restore;
 mod scaling;
 mod search;
 mod session;
+#[cfg(unix)]
+mod shutdown;
 mod terminal;
 mod theme;
 mod ui;
@@ -243,13 +245,20 @@ impl App {
 
 /// Spawn a background thread that watches for unattended-termination signals
 /// (SIGTERM from `systemd`/reboot, SIGHUP from session teardown, SIGINT from
-/// `kill`/Ctrl-C). On any of them it raises `flag` and nudges the event loop
-/// awake via `proxy`, so `user_event` saves the session and exits promptly
-/// instead of the process dying with no chance to persist state.
+/// `kill`/Ctrl-C).
+///
+/// The first signal raises `flag` and nudges the event loop awake via `proxy`,
+/// so `user_event` saves the session and exits instead of the process dying
+/// with no chance to persist state. From then on the thread also guards
+/// against a main thread that never gets there: a second signal, or
+/// `shutdown::FORCE_EXIT_AFTER` without the process having exited, terminates
+/// it from this thread (see `shutdown` for the exact rules).
 #[cfg(unix)]
 fn spawn_signal_watcher(flag: Arc<AtomicBool>, proxy: EventLoopProxy<()>) {
+    use shutdown::ShutdownAction;
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     use std::sync::atomic::Ordering;
+    use std::time::Instant;
 
     let mut signals = match signal_hook::iterator::Signals::new([SIGTERM, SIGHUP, SIGINT]) {
         Ok(s) => s,
@@ -259,12 +268,50 @@ fn spawn_signal_watcher(flag: Arc<AtomicBool>, proxy: EventLoopProxy<()>) {
         }
     };
     std::thread::spawn(move || {
-        for _ in &mut signals {
-            flag.store(true, Ordering::Release);
-            // Wake a parked event loop; the main thread does the actual save.
-            let _ = proxy.send_event(());
+        // The signal that started the shutdown and when it arrived.
+        let mut first: Option<(i32, Instant)> = None;
+        loop {
+            // Idle: block until a signal arrives. Shutting down: poll, so the
+            // deadline below is checked even if no further signal comes.
+            let batch: Vec<i32> = if first.is_some() {
+                signals.pending().collect()
+            } else {
+                signals.wait().collect()
+            };
+            for signo in batch {
+                let in_progress = first.map(|(s, at)| (s, at.elapsed()));
+                match shutdown::on_signal(in_progress, signo) {
+                    ShutdownAction::SaveAndExit => {
+                        first = Some((signo, Instant::now()));
+                        flag.store(true, Ordering::Release);
+                        // Wake a parked event loop; the main thread does the actual save.
+                        let _ = proxy.send_event(());
+                    }
+                    ShutdownAction::ForceExit => force_exit(signo),
+                    ShutdownAction::Wait => {}
+                }
+            }
+            if let Some((signo, at)) = first {
+                if shutdown::on_tick(at.elapsed()) == ShutdownAction::ForceExit {
+                    force_exit(signo);
+                }
+                std::thread::sleep(shutdown::POLL_INTERVAL);
+            }
         }
     });
+}
+
+/// Terminate the process from the signal-watcher thread without involving the
+/// main thread: restore the default disposition of `signo` and re-raise it, so
+/// the parent sees a process killed by that signal. If that fails, `_exit`
+/// with the matching `128 + signo` status.
+///
+/// Nothing here may block on state the main thread could be holding: no
+/// destructors, no `atexit` hooks, no logging (the logger locks stderr).
+#[cfg(unix)]
+fn force_exit(signo: i32) -> ! {
+    let _ = signal_hook::low_level::emulate_default_handler(signo);
+    signal_hook::low_level::exit(shutdown::forced_exit_status(signo))
 }
 
 fn init_logging(log_path: Option<&str>) {

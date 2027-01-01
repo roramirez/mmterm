@@ -399,6 +399,27 @@ right = "%pwd  %date{%Y-%m-%d %H:%M}"
 - `q` / `Q` / `n` / `Enter` — exits without saving.
 - `Esc` — cancels the quit and returns to normal input.
 
+#### Termination signals (Unix)
+
+`SIGTERM`, `SIGHUP` and `SIGINT` are treated as an unattended quit:
+
+- The first signal saves the session (if `general.restore_session = true`)
+  without showing the dialog, then exits normally.
+- The same signal sent again while that is still in progress terminates the
+  process immediately, without waiting for the save. A *different* signal
+  within 500 ms of the first is taken as part of the same request (a session
+  teardown often sends `SIGHUP` and `SIGTERM` together); after 500 ms it
+  terminates the process too.
+- If the process has not exited 5 seconds after the first signal, it is
+  terminated anyway, so a logout or system shutdown is never held up.
+
+A forced termination ends the process as killed by that signal (a shell
+reports status `128 + signal number`: 143 for `SIGTERM`, 129 for `SIGHUP`,
+130 for `SIGINT`). Session and scrollback files are each replaced atomically,
+so an interrupted save never leaves a truncated file: the files keep either
+their previous or their new content, and at most a stray `*.tmp` file stays
+next to them.
+
 #### Named scopes
 
 `--scope <name>` (also `--scope=<name>` / `-s <name>`) routes save/load to a
