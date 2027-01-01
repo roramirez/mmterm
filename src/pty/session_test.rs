@@ -1,7 +1,7 @@
 use crossbeam_channel::unbounded;
 use std::time::{Duration, Instant};
 
-use super::{PtySession, ReadOutcome, classify_read};
+use super::{PtySession, ReadOutcome, classify_read, login_flag, path_from_c_buffer};
 
 /// Regression: the reader loop must distinguish a clean EOF (`Ok(0)`) from a
 /// genuine I/O error (`Err(_)`). The previous `Ok(0) | Err(_) => break` arm
@@ -160,4 +160,126 @@ fn no_zombie_after_child_exits() {
 
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// The shell's working directory must be readable on every supported platform:
+/// new panes inherit it and session restore saves it. macOS has no `/proc`, so
+/// it used to come back `None` there and every pane reopened in `$HOME`.
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn cwd_reports_the_directory_the_shell_started_in() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let expected = dir.path().canonicalize().expect("canonicalize");
+    let (tx, _rx) = unbounded();
+    let session =
+        PtySession::spawn_with_shell(80, 24, tx, "/bin/sh", Some(&expected), Box::new(|| {}))
+            .expect("spawn failed");
+
+    // The child chdirs between fork and exec, so poll briefly.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let cwd = session.cwd().and_then(|p| p.canonicalize().ok());
+        if cwd.as_deref() == Some(expected.as_path()) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "cwd() returned {cwd:?}, expected {expected:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn cwd_is_none_for_a_process_that_does_not_exist() {
+    // No process has this PID; neither backend can resolve it.
+    assert_eq!(super::process_cwd(u32::MAX), None);
+}
+
+#[test]
+fn path_from_c_buffer_stops_at_the_first_nul() {
+    let mut buf = [0u8; 32];
+    buf[..4].copy_from_slice(b"/tmp");
+    buf[10] = b'x'; // stale bytes after the terminator must be ignored
+    assert_eq!(
+        path_from_c_buffer(&buf),
+        Some(std::path::PathBuf::from("/tmp"))
+    );
+}
+
+#[test]
+fn path_from_c_buffer_rejects_an_empty_path() {
+    assert_eq!(path_from_c_buffer(&[0u8; 16]), None);
+}
+
+#[test]
+fn path_from_c_buffer_accepts_a_buffer_without_terminator() {
+    assert_eq!(
+        path_from_c_buffer(b"/a/b"),
+        Some(std::path::PathBuf::from("/a/b"))
+    );
+}
+
+// ── Login shell ──────────────────────────────────────────────────────────────
+
+#[test]
+fn login_flag_is_added_for_known_shells() {
+    for shell in [
+        "/bin/zsh",
+        "/bin/bash",
+        "/bin/sh",
+        "/opt/homebrew/bin/fish",
+        "/usr/local/bin/nu",
+        "zsh",
+    ] {
+        assert_eq!(login_flag(shell, true), Some("-l"), "{shell}");
+    }
+}
+
+#[test]
+fn login_flag_is_skipped_when_login_shells_are_off() {
+    assert_eq!(login_flag("/bin/zsh", false), None);
+    assert_eq!(login_flag("/bin/bash", false), None);
+}
+
+#[test]
+fn login_flag_is_skipped_for_programs_that_may_reject_it() {
+    // Not shells, or shells with no `-l`: passing the flag could make them exit.
+    for program in [
+        "/usr/bin/true",
+        "/usr/bin/python3",
+        "/usr/local/bin/elvish",
+        "",
+        "/",
+    ] {
+        assert_eq!(login_flag(program, true), None, "{program:?}");
+    }
+    // Only the file name counts, not a directory that happens to match.
+    assert_eq!(login_flag("/opt/zsh/bin/htop", true), None);
+}
+
+/// End to end on macOS: the spawned shell must report itself as a login shell.
+#[test]
+#[cfg(target_os = "macos")]
+fn shell_starts_as_a_login_shell_on_macos() {
+    let (tx, rx) = unbounded::<Vec<u8>>();
+    let mut session = PtySession::spawn_with_shell(80, 24, tx, "/bin/bash", None, Box::new(|| {}))
+        .expect("spawn failed");
+    // The quotes keep the marker out of the echoed command line.
+    session
+        .write_input(b"shopt -q login_shell && echo \"is-\"login || echo \"not-\"login\n")
+        .expect("write failed");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seen = String::new();
+    while Instant::now() < deadline {
+        if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) {
+            seen.push_str(&String::from_utf8_lossy(&chunk));
+        }
+        if seen.contains("is-login") {
+            return;
+        }
+        assert!(!seen.contains("not-login"), "shell is not a login shell");
+    }
+    panic!("no answer from the shell; output so far: {seen:?}");
 }

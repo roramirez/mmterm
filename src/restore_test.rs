@@ -9,9 +9,9 @@ use super::App;
 fn make_event_loop() -> Option<winit::event_loop::EventLoop<()>> {
     #[cfg(target_os = "linux")]
     {
-        use winit::event_loop::EventLoopBuilder;
+        use winit::event_loop::EventLoop;
         use winit::platform::x11::EventLoopBuilderExtX11;
-        EventLoopBuilder::new().with_any_thread(true).build().ok()
+        EventLoop::builder().with_any_thread(true).build().ok()
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -32,6 +32,7 @@ fn one_pane_tab(cwd: std::path::PathBuf) -> SavedTab {
         name: Some("t".into()),
         active_pane: 0,
         pane_cwds: vec![cwd],
+        pane_commands: vec![],
         layout: SavedNode::Leaf { slot: 0 },
     }
 }
@@ -104,4 +105,22 @@ fn restore_session_empty_tabs_is_noop() {
     // Nothing to restore: returns false and leaves the app with no tabs.
     assert!(!app.restore_session(saved, 800, 600));
     assert!(app.state.tabs.is_empty());
+}
+
+#[test]
+fn saving_a_session_writes_back_the_command_a_pane_was_restored_with() {
+    let Some(mut app) = make_app() else {
+        return; // no display — skip
+    };
+    let mut tab = one_pane_tab(std::env::temp_dir());
+    tab.pane_commands = vec!["true".into()];
+    let saved = SavedSession {
+        active_tab: 0,
+        tabs: vec![tab],
+        theme: None,
+        window_state: None,
+    };
+    assert!(app.restore_session(saved, 800, 600));
+    let again = app.build_saved_session();
+    assert_eq!(again.tabs[0].pane_commands, vec!["true".to_string()]);
 }

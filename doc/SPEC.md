@@ -129,7 +129,7 @@ vim-style modal input, split panes, and multi-tab sessions.
 - Auto-split: `Ctrl+W a` — splits along the longest dimension (H if wider, V if taller).
 - Focus navigation: `Ctrl+W h/j/k/l` or arrow keys.
 - Cycle focus: `Ctrl+W w`.
-- Close pane: `Ctrl+W q` (closes tab when last pane).
+- Close pane: `Ctrl+W q` (closes tab when last pane; on the last pane of the last tab it goes through the `Ctrl+Q` quit flow).
 - 50/50 initial split ratio; separator is 1 px wide.
 - Resize by dragging the separator (4 px click margin); cursor changes to `ColResize`/`RowResize` on hover.
 - Keyboard resize: `Ctrl+Shift+←/→` (horizontal) and `Ctrl+Shift+↑/↓` (vertical) move the nearest separator by 5% per keypress.
@@ -161,9 +161,37 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 ### Tabs
 - `Ctrl+T` — new tab.
 - `Ctrl+PageUp` / `Ctrl+PageDown` — previous / next tab.
-- `Ctrl+Shift+W` — close active tab.
+- `Ctrl+Tab` — the tab that was in front before the current one; pressing it again comes back.
+- A new tab opens right after the active one.
+- `Ctrl+Shift+W` — close active tab. A tab with several panes shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
 - Tab bar drawn at the top (22 px). Active tab is visually highlighted.
+- A tab shows its position, followed by its name (`2: vim`). The name is, in order: the one set with `Ctrl+Shift+R`, the title set by the running program (OSC 0/2, unless it is a path), or the folder of the active pane's working directory (`~` for the home directory). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.
+
+A tab that is not in front shows a marker for what happened in it since it
+was last looked at; switching to the tab clears it:
+
+| Marker | Meaning |
+|---|---|
+| Red square, top-right | The tab produced output |
+| Yellow square, top-right | The bell rang |
+| Red line along the bottom | A command finished with a non-zero exit code (needs `general.shell_integration` and a shell that emits OSC 133) |
+
+When several apply, the bell wins, then the failed command.
+
+Mouse on the tab bar:
+
+| Gesture | Effect |
+|---|---|
+| Click a tab | Switch to it |
+| Double-click a tab | Rename it |
+| Middle-click a tab | Close it (same confirmation as `Ctrl+Shift+W`) |
+| Click `‹` / `›` | Previous / next tab |
+| Double-click the empty part of the bar | New tab |
+| Wheel over the bar | Previous / next tab |
+
+Presses on the bar are not sent to the running program and do not start a
+selection or paste. They are ignored while a dialog or a text prompt is open.
 
 ### Font Size (per-tab, session-only)
 - `Ctrl++` or `Ctrl+=` — increase font size by 1 px.
@@ -206,7 +234,8 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `AppState.search_history: Vec<String>` populated from disk at startup via `history::load_search_history()`.
 
 ### Configuration
-- TOML file at `$XDG_CONFIG_HOME/mmterm/config.toml`
+- TOML file at `$XDG_CONFIG_HOME/mmterm/config.toml` on Linux and
+  `~/Library/Application Support/mmterm/config.toml` on macOS (`dirs_next::config_dir()`)
   (created with defaults on first run).
 - Sections: `[font]`, `[window]`, `[shell]`, `[terminal]`, `[logging]`,
   `[status_bar]`, `[colors]`, `[theme]`.
@@ -222,12 +251,18 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 | window | cursor_blink_ms | uint | `500` |
 | window | inactive_dim | float | `0.55` |
 | window | detect_urls | bool | `true` |
+| window | opacity | float | `1.0` |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
-| shell | program | string? | `$SHELL` |
+| shell | program | string? | `$SHELL` (started with `-l` as a login shell on macOS) |
 | logging | auto_log | bool | `false` |
 | logging | log_dir | string | `""` (→ `~/.mmterm`) |
 | status_bar | right | string | `""` |
 | theme | name | string | `"default"` |
+
+`window.opacity` sets the alpha of the terminal background. Values below `1.0`
+make the window transparent while keeping text and UI chrome fully opaque; this
+requires a compositor that supports transparency and the exact result is
+platform-dependent (X11, Wayland, and macOS handle window alpha differently).
 
 ### Themes
 
@@ -395,7 +430,8 @@ mmterm                   # opens with global config theme, unchanged
 | `active_tab` | Index of the focused tab |
 | Per tab: `name` | Tab name set by the user (if any) |
 | Per tab: `active_pane` | DFS-order index of the focused pane |
-| Per tab: `pane_cwds` | Working directory of each pane (via `/proc/<pid>/cwd`) |
+| Per tab: `pane_cwds` | Working directory of each pane (via `/proc/<pid>/cwd` on Linux, `proc_pidinfo` on macOS) |
+| Per tab: `pane_commands` | Command each pane runs on restore (optional; only present when written by hand, see below) |
 | Per tab: `layout` | Full binary split tree with `dir` (`H`/`V`) and `ratio` per node |
 | `theme` | Active theme name for this scope (optional; absent = use global config) |
 
@@ -409,6 +445,41 @@ mmterm                   # opens with global config theme, unchanged
 On launch, if the session file exists and `restore_session = true`, each saved
 tab is recreated: panes are spawned in DFS leaf order with their saved CWDs,
 and the split tree is reconstructed with the original ratios.
+
+#### Startup commands per pane
+
+A session file can say which command each pane runs when it is restored, so a
+scope opens with its tools already running. mmterm never fills this in by
+itself: add `pane_commands` to a tab by hand (or from a script), next to
+`pane_cwds` and **before** the `[tabs.layout]` table:
+
+```toml
+[[tabs]]
+name = "dev"
+active_pane = 0
+pane_cwds = ["/home/me/app", "/home/me/app", "/home/me/app"]
+pane_commands = ["nvim .", "", "cargo watch -x test"]
+
+[tabs.layout]
+# …
+```
+
+- Entries follow the same order as `pane_cwds` (DFS leaf order of the layout).
+- An empty string, or a missing entry when the list is shorter than
+  `pane_cwds`, leaves that pane as a plain shell. Extra entries are ignored.
+- The command is typed into the pane's shell followed by Enter, after the
+  saved screen is restored — so it runs in the pane's working directory, with
+  the shell's aliases and environment, and the shell stays when it ends.
+- Saving the session again keeps the commands of the panes that were restored
+  with one. Panes opened afterwards have none; a closed pane loses its own.
+- It only takes effect when the session is restored, that is with
+  `general.restore_session = true`.
+- If some pane of a tab fails to start, the saved layout is dropped and only
+  the one pane left on screen runs its command; a pane that replaces a tab
+  whose panes all failed runs nothing.
+
+> **Security:** a session file with `pane_commands` runs commands on launch.
+> Do not use a session file from someone else without reading it first.
 
 - CWD no longer exists → falls back to `$HOME`.
 - File missing or corrupt → silently falls back to a blank tab.
@@ -479,6 +550,16 @@ writing a file.
 
 ## Key Bindings Reference
 
+On macOS a native menu bar (mmterm, Shell, Edit, View, Window) lists the main
+commands. Shortcuts shown in Shell, Edit and View are labels: the key press is
+handled by the keyboard handler, so it behaves the same with or without the
+menu. Choosing an item with the mouse runs the same action, except while a
+dialog or prompt is open (only Quit runs then).
+macOS editing keys (Insert mode, sent as line-editor keys): `Cmd+←` → `Ctrl-A`,
+`Cmd+→` → `Ctrl-E`, `Cmd+Backspace` → `Ctrl-U`, `Option+←` → `ESC b`,
+`Option+→` → `ESC f`. `Cmd+K` clears the scrollback in any mode. On other
+platforms `Alt+←/→` send the plain arrow.
+
 ### Global (all modes)
 
 | Binding | Action |
@@ -487,12 +568,13 @@ writing a file.
 | `Ctrl+Enter` | Toggle borderless fullscreen |
 | `Ctrl+T` | New tab |
 | `Ctrl+PageUp` | Previous tab |
+| `Ctrl+Tab` | Last used tab |
 | `Ctrl+PageDown` | Next tab |
 | `Ctrl+Shift+PageUp` | Move tab left |
 | `Ctrl+Shift+PageDown` | Move tab right |
-| `Ctrl+Shift+W` | Close tab |
-| `Ctrl+Shift+R` | Rename tab |
-| `Alt+1`..`Alt+9` | Jump to tab by position (1-indexed) |
+| `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
+| `Ctrl+Shift+R` | Rename tab — `Enter` saves, `Esc` cancels, `Ctrl+V` pastes |
+| `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position (1-indexed) |
 | `Ctrl++` / `Ctrl+=` | Increase font size (active tab) |
 | `Ctrl+-` | Decrease font size (active tab) |
 | `Ctrl+0` | Reset font size (active tab) |
@@ -564,7 +646,7 @@ actions shift the anchor coordinates so the selected content stays stable.
 | `g` / `G` | Top / bottom of viewport |
 | `v` | Set selection anchor at cursor (activates highlight) |
 | `o` | Swap anchor and cursor (extend from either end) |
-| `y` / `Ctrl+C` | Copy selection to clipboard, return to Insert mode |
+| `y` / `Ctrl+C` | Copy selection to clipboard, return to Insert mode (`Ctrl+C` copies only with an active selection; otherwise it sends SIGINT) |
 | `Y` | Yank (copy) the entire line at the cursor, return to Insert mode |
 | `q` / `Escape` | Exit to Insert mode |
 

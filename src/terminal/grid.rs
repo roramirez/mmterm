@@ -231,6 +231,9 @@ pub struct Grid {
     pub shell_state: ShellState,
     // Last command exit code from OSC 133 ; D ; <code>
     pub last_exit_code: Option<i32>,
+    /// Exit code of a command that just finished (OSC 133 D), waiting to be
+    /// reported to the main thread. Taken by the parser thread after each batch.
+    pub pending_command_exit: Option<i32>,
     // OSC 777 pending desktop notification (title, body); drained once by the parser thread
     pub pending_notification: Option<(String, String)>,
     // Last graphic character written; used by REP (CSI Ps b) to repeat it
@@ -300,6 +303,7 @@ impl Grid {
             images: Vec::new(),
             shell_state: ShellState::Unknown,
             last_exit_code: None,
+            pending_command_exit: None,
             pending_notification: None,
             last_printed: None,
         }
@@ -1045,6 +1049,7 @@ impl Grid {
         self.focus_report = false;
         self.shell_state = ShellState::Unknown;
         self.last_exit_code = None;
+        self.pending_command_exit = None;
         self.pending_notification = None;
     }
 }
