@@ -200,6 +200,52 @@ fn tags_resolve_to_the_matching_command() {
 }
 
 #[test]
+fn close_several_tabs_items_sit_next_to_close_tab_in_the_shell_menu() {
+    let bar = menu_bar();
+    let shell = bar.iter().find(|m| m.title == "Shell").expect("Shell menu");
+    let titles: Vec<&str> = shell
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Command { title, .. } => Some(*title),
+            _ => None,
+        })
+        .collect();
+    let close_tab = titles
+        .iter()
+        .position(|t| *t == "Close Tab")
+        .expect("Close Tab");
+    assert_eq!(
+        titles[close_tab + 1..],
+        ["Close Other Tabs", "Close Tabs to the Right"]
+    );
+    assert!(matches!(
+        action_for_tag(tag_of("Close Other Tabs")),
+        Some(Action::CloseOtherTabs)
+    ));
+    assert!(matches!(
+        action_for_tag(tag_of("Close Tabs to the Right")),
+        Some(Action::CloseTabsRight)
+    ));
+    // Neither has a key binding, so neither may show one.
+    for (_, title, key, _) in commands() {
+        if title == "Close Other Tabs" || title == "Close Tabs to the Right" {
+            assert!(key.is_empty(), "{title} shows a shortcut");
+        }
+    }
+}
+
+#[test]
+fn close_several_tabs_is_held_back_like_any_other_command() {
+    for action in [Action::CloseOtherTabs, Action::CloseTabsRight] {
+        assert!(command_allowed(&action, &insert(), false));
+        assert!(command_allowed(&action, &visual(), false));
+        assert!(!command_allowed(&action, &insert(), true));
+        assert!(!command_allowed(&action, &InputMode::QuitSave, false));
+    }
+}
+
+#[test]
 fn every_command_has_a_tag_and_nothing_lies_past_the_last_one() {
     let count = commands().len();
     assert!(count > 0);

@@ -662,3 +662,83 @@ fn new_tab_opens_right_after_the_active_one() {
     assert_eq!(new_tab_index(1, 4), 2); // in the middle, not at the end
     assert_eq!(new_tab_index(3, 4), 4); // after the last one
 }
+
+// ── closing several tabs ──────────────────────────────────────────────────────
+
+#[test]
+fn close_others_targets_every_tab_but_the_active_one() {
+    use CloseTabsScope::Others;
+    assert_eq!(close_tabs_targets(Others, 0, 4), vec![1, 2, 3]);
+    assert_eq!(close_tabs_targets(Others, 2, 4), vec![0, 1, 3]);
+    assert_eq!(close_tabs_targets(Others, 3, 4), vec![0, 1, 2]);
+}
+
+#[test]
+fn close_right_targets_only_higher_indices() {
+    use CloseTabsScope::Right;
+    assert_eq!(close_tabs_targets(Right, 0, 4), vec![1, 2, 3]);
+    assert_eq!(close_tabs_targets(Right, 2, 4), vec![3]);
+}
+
+#[test]
+fn close_tabs_has_no_target_when_there_is_nothing_to_close() {
+    use CloseTabsScope::{Others, Right};
+    // A single tab.
+    assert!(close_tabs_targets(Others, 0, 1).is_empty());
+    assert!(close_tabs_targets(Right, 0, 1).is_empty());
+    // The active tab is the rightmost one.
+    assert!(close_tabs_targets(Right, 3, 4).is_empty());
+    // No tabs, or an index that is out of range.
+    assert!(close_tabs_targets(Others, 0, 0).is_empty());
+    assert!(close_tabs_targets(Right, 0, 0).is_empty());
+    assert!(close_tabs_targets(Others, 7, 3).is_empty());
+    assert!(close_tabs_targets(Right, 7, 3).is_empty());
+}
+
+#[test]
+fn close_tabs_never_targets_the_active_tab() {
+    for scope in [CloseTabsScope::Others, CloseTabsScope::Right] {
+        for count in 0..6 {
+            for active in 0..count {
+                let targets = close_tabs_targets(scope, active, count);
+                assert!(!targets.contains(&active), "{scope:?} {active}/{count}");
+                assert!(targets.iter().all(|&i| i < count));
+                assert!(targets.windows(2).all(|w| w[0] < w[1]));
+            }
+        }
+    }
+}
+
+#[test]
+fn close_tabs_asks_unless_it_is_one_single_pane_tab() {
+    assert!(!close_tabs_needs_confirm(1, 1));
+    assert!(!close_tabs_needs_confirm(1, 0));
+    assert!(!close_tabs_needs_confirm(0, 0));
+    // One tab with several panes.
+    assert!(close_tabs_needs_confirm(1, 2));
+    // Several tabs, even with one pane each.
+    assert!(close_tabs_needs_confirm(2, 2));
+    assert!(close_tabs_needs_confirm(3, 7));
+    assert!(close_tabs_needs_confirm(2, 0));
+}
+
+#[test]
+fn active_tab_index_after_closing_several_tabs() {
+    assert_eq!(active_after_close_tabs(CloseTabsScope::Others, 3), 0);
+    assert_eq!(active_after_close_tabs(CloseTabsScope::Others, 0), 0);
+    assert_eq!(active_after_close_tabs(CloseTabsScope::Right, 3), 3);
+}
+
+#[test]
+fn last_tab_is_forgotten_when_it_was_closed() {
+    use CloseTabsScope::{Others, Right};
+    assert_eq!(last_tab_after_close_tabs(Some(1), Others, 2), None);
+    assert_eq!(last_tab_after_close_tabs(None, Others, 2), None);
+    // To the right of the active tab: closed.
+    assert_eq!(last_tab_after_close_tabs(Some(3), Right, 2), None);
+    // To its left: it stays, at the same index.
+    assert_eq!(last_tab_after_close_tabs(Some(0), Right, 2), Some(0));
+    assert_eq!(last_tab_after_close_tabs(None, Right, 2), None);
+    // Never the active tab itself.
+    assert_eq!(last_tab_after_close_tabs(Some(2), Right, 2), None);
+}

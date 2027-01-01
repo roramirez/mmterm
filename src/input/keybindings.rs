@@ -36,6 +36,10 @@ pub enum Action {
     MoveTabLeft,
     MoveTabRight,
     CloseTab,
+    /// Close every tab except the active one.
+    CloseOtherTabs,
+    /// Close every tab to the right of the active one.
+    CloseTabsRight,
     RenameTab,
     IncreaseFontSize,
     DecreaseFontSize,

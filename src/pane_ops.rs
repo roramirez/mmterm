@@ -221,6 +221,7 @@ impl App {
         // The tab list is changing under an open close-tab dialog: dismiss it
         // rather than let a later `y` close a tab the user was not asked about.
         self.state.close_tab_pending = false;
+        self.state.close_tabs_pending = None;
         if self.state.tabs.len() == 1 {
             event_loop.exit();
             return;

@@ -70,13 +70,18 @@ pub enum AppEffect {
     NewTab,
     ClosePane,
     CloseTab,
+    /// Close several tabs at once; the active tab stays.
+    CloseTabs(crate::ui::tabs::CloseTabsScope),
     SplitPane(SplitDir),
     AutoSplitPane,
     ChangeFontSize(f32),
     ToggleLog,
     SendToPty(Vec<u8>),
     Paste,
-    ResizePane { split_h: bool, delta: f32 },
+    ResizePane {
+        split_h: bool,
+        delta: f32,
+    },
     RotatePanes(bool),
     SaveSessionAndQuit,
     ScreenshotOpen,
@@ -96,6 +101,9 @@ pub struct AppState {
     pub quit_pending: bool,
     /// The "close this tab and its panes?" dialog is open for the active tab.
     pub close_tab_pending: bool,
+    /// The "close these tabs?" dialog is open for the given set of tabs,
+    /// relative to the active tab.
+    pub close_tabs_pending: Option<crate::ui::tabs::CloseTabsScope>,
     /// When the wheel over the tab bar last switched tabs (rate limit).
     pub tab_wheel_last: Option<Instant>,
     /// Raw clipboard text awaiting a multi-line paste confirmation.
@@ -168,6 +176,7 @@ impl AppState {
             ctrl_w_pending: false,
             quit_pending: false,
             close_tab_pending: false,
+            close_tabs_pending: None,
             tab_wheel_last: None,
             pending_paste: None,
             config_panel: None,
@@ -838,6 +847,8 @@ impl AppState {
                 vec![AppEffect::Redraw]
             }
             Action::CloseTab => self.do_close_tab(),
+            Action::CloseOtherTabs => self.do_close_tabs(crate::ui::tabs::CloseTabsScope::Others),
+            Action::CloseTabsRight => self.do_close_tabs(crate::ui::tabs::CloseTabsScope::Right),
             Action::RenameTab => {
                 self.do_rename_tab();
                 vec![AppEffect::Redraw]
@@ -1117,6 +1128,7 @@ impl AppState {
         // Quit supersedes an open close-tab dialog (it can arrive from the
         // menu bar while that dialog is up); never show both at once.
         self.close_tab_pending = false;
+        self.close_tabs_pending = None;
         if self.config.general.restore_session {
             self.tab_mut().mode = crate::input::InputMode::QuitSave;
             return vec![AppEffect::Redraw];
@@ -1148,6 +1160,69 @@ impl AppState {
         }
     }
 
+    /// How many tabs, and how many panes in them, `scope` would close now.
+    pub(crate) fn close_tabs_counts(
+        &self,
+        scope: crate::ui::tabs::CloseTabsScope,
+    ) -> (usize, usize) {
+        let targets = crate::ui::tabs::close_tabs_targets(scope, self.active_tab, self.tabs.len());
+        let panes = targets
+            .iter()
+            .filter_map(|&i| self.tabs.get(i))
+            .map(|t| t.panes.len())
+            .sum();
+        (targets.len(), panes)
+    }
+
+    /// Close the tabs of `scope`, keeping the active one. Nothing happens
+    /// when no tab qualifies; one single-pane tab closes right away; anything
+    /// more asks once for the whole set.
+    fn do_close_tabs(&mut self, scope: crate::ui::tabs::CloseTabsScope) -> Vec<AppEffect> {
+        let (tab_count, pane_count) = self.close_tabs_counts(scope);
+        if tab_count == 0 {
+            return vec![];
+        }
+        if crate::ui::tabs::close_tabs_needs_confirm(tab_count, pane_count) {
+            self.close_tabs_pending = Some(scope);
+            vec![AppEffect::Redraw]
+        } else {
+            vec![AppEffect::CloseTabs(scope)]
+        }
+    }
+
+    /// Answer the close-several-tabs dialog with a key press: `y` closes
+    /// them, any other key cancels.
+    pub(crate) fn resolve_close_tabs_confirm(&mut self, key: &Key) -> Vec<AppEffect> {
+        let Some(scope) = self.close_tabs_pending.take() else {
+            return vec![];
+        };
+        if matches!(key, Key::Character(s) if s.eq_ignore_ascii_case("y")) {
+            vec![AppEffect::CloseTabs(scope)]
+        } else {
+            vec![AppEffect::Redraw]
+        }
+    }
+
+    /// Remove the tabs of `scope` as the tab list stands now. The active tab
+    /// is never removed, so at least one tab is always left and the tab in
+    /// front does not change; only its index and the "last used tab" do.
+    pub(crate) fn close_tabs(&mut self, scope: crate::ui::tabs::CloseTabsScope) {
+        use crate::ui::tabs;
+        self.close_tab_pending = false;
+        self.close_tabs_pending = None;
+        let active = self.active_tab;
+        let targets = tabs::close_tabs_targets(scope, active, self.tabs.len());
+        if targets.is_empty() {
+            return;
+        }
+        // Highest index first, so the ones still to go keep their index.
+        for &i in targets.iter().rev() {
+            self.tabs.remove(i);
+        }
+        self.last_tab = tabs::last_tab_after_close_tabs(self.last_tab, scope, active);
+        self.active_tab = tabs::active_after_close_tabs(scope, active);
+    }
+
     /// Close the active pane. Closing the only pane of the only tab would quit
     /// the app, so it goes through the quit flow instead.
     fn do_close_pane(&mut self) -> Vec<AppEffect> {
@@ -1177,6 +1252,7 @@ impl AppState {
     pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
         self.quit_pending
             || self.close_tab_pending
+            || self.close_tabs_pending.is_some()
             || self.pending_paste.is_some()
             || self.config_panel.is_some()
             || matches!(

@@ -103,6 +103,14 @@ fn close_tab_confirm_title(pane_count: usize) -> String {
     format!("Close tab? Its {pane_count} panes will close.")
 }
 
+/// First line of the dialog shown before closing `tab_count` tabs that hold
+/// `pane_count` panes in total.
+fn close_tabs_confirm_title(tab_count: usize, pane_count: usize) -> String {
+    let tabs = if tab_count == 1 { "tab" } else { "tabs" };
+    let panes = if pane_count == 1 { "pane" } else { "panes" };
+    format!("Close {tab_count} {tabs}? {pane_count} {panes} will close.")
+}
+
 fn collapse_indicator(is_collapsed: bool) -> &'static str {
     if is_collapsed { "[+]" } else { "[-]" }
 }
@@ -833,6 +841,31 @@ impl Renderer {
     ) {
         dim_buffer(buf);
         let title = close_tab_confirm_title(pane_count);
+        let lines = [title.as_str(), "[y] Yes   [n / Esc] Cancel"];
+        let fg = [color_u32(theme.foreground), color_u32(theme.palette[8])];
+        self.draw_confirm_dialog(
+            buf,
+            bw,
+            bh,
+            &lines,
+            &fg,
+            color_u32(theme.background),
+            color_u32(theme.palette[1]),
+        );
+    }
+
+    /// Confirmation shown before closing several tabs at once.
+    pub fn draw_close_tabs_confirm(
+        &mut self,
+        buf: &mut [u32],
+        bw: u32,
+        bh: u32,
+        tab_count: usize,
+        pane_count: usize,
+        theme: &ResolvedTheme,
+    ) {
+        dim_buffer(buf);
+        let title = close_tabs_confirm_title(tab_count, pane_count);
         let lines = [title.as_str(), "[y] Yes   [n / Esc] Cancel"];
         let fg = [color_u32(theme.foreground), color_u32(theme.palette[8])];
         self.draw_confirm_dialog(

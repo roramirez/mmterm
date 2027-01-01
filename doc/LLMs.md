@@ -86,6 +86,15 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
 - ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
 
+## Closing Several Tabs (implemented)
+
+- `Action::CloseOtherTabs` / `Action::CloseTabsRight` — command palette and macOS Shell menu only, no key binding
+- `ui::tabs::CloseTabsScope` (`Others` / `Right`) is relative to the active tab, which is never closed; pure helpers in `src/ui/tabs.rs`: `close_tabs_targets`, `close_tabs_needs_confirm`, `active_after_close_tabs`, `last_tab_after_close_tabs`
+- `AppState::do_close_tabs(scope)`: no target → no effect; one tab with at most one pane → `AppEffect::CloseTabs(scope)`; otherwise sets `AppState.close_tabs_pending: Option<CloseTabsScope>` (one dialog for the whole set)
+- dialog: `draw_close_tabs_confirm` (tab and pane counts from `AppState::close_tabs_counts`, recomputed every frame); keys go to `AppState::resolve_close_tabs_confirm` from `try_dispatch_overlay_key` (`y` closes, anything else cancels)
+- `AppState::close_tabs(scope)` removes the tabs and fixes `active_tab` / `last_tab`; it never goes through `App::close_tab_at`, so it cannot exit the app
+- `close_tabs_pending` counts as an open dialog everywhere `close_tab_pending` does (`tab_bar_mouse_blocked`, menu commands, `do_quit`, `close_tab_at`)
+
 ## Pane Zoom (implemented)
 
 - `TabState.zoomed: bool` — session-only flag, never persisted
@@ -198,7 +207,7 @@ pub enum Action {
     SplitH, SplitV,
     FocusLeft, FocusRight, FocusUp, FocusDown, FocusNext, ClosePane,
     CtrlWPrefix, OpenConfig,
-    NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
+    NewTab, NextTab, PrevTab, LastTab, CloseTab, CloseOtherTabs, CloseTabsRight, RenameTab,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
     VisualAnchor, VisualSwapAnchor,

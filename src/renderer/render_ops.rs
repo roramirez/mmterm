@@ -69,6 +69,10 @@ pub(super) fn draw_overlays(
             .map_or(0, |t| t.panes.len());
         renderer.draw_close_tab_confirm(pixels, w, h, pane_count, &state.theme);
     }
+    if let Some(scope) = state.close_tabs_pending {
+        let (tab_count, pane_count) = state.close_tabs_counts(scope);
+        renderer.draw_close_tabs_confirm(pixels, w, h, tab_count, pane_count, &state.theme);
+    }
     if let Some(text) = &state.pending_paste {
         let lines = text.matches('\n').count() + 1;
         renderer.draw_paste_confirm(pixels, w, h, lines, &state.theme);
