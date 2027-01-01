@@ -38,7 +38,7 @@ pub(super) fn draw_overlays(
     if let InputMode::CommandPalette { query, selected } = state.mode() {
         let tab_labels: Vec<String> = super::views::build_tab_titles(state)
             .into_iter()
-            .map(|(label, _, _)| label)
+            .map(|(label, _, _, _)| label)
             .collect();
         let rows: Vec<(String, String)> = command_palette::items(query, &tab_labels)
             .into_iter()

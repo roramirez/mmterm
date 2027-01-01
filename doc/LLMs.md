@@ -86,6 +86,15 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
 - ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
 
+## Tab Colour (implemented)
+
+- `TabState.color: Option<u8>` — ANSI palette index; per-tab state, saved in the session file, never in the config
+- `ui::tabs::TAB_COLORS = [1, 2, 3, 4, 5, 6]`; `next_tab_color(current)` walks none → each colour → none (a value outside the list → none); `valid_tab_color` keeps `0..16` only
+- `Action::CycleTabColor` / `Action::ClearTabColor` act on the active tab in `AppState::dispatch_action`; reachable from the command palette and the macOS Shell menu, no key
+- `TabTitle = (label, is_active, TabMark, Option<u8>)` carries the colour from `build_tab_titles` to `draw_tab_bar`
+- `draw_tab_badge` fills a bar on the badge's left edge (`TAB_COLOR_BAR` logical px, capped at `TAB_COLOR_BAR_MAX` physical px) with `theme.palette[color]`, before the label and the marker
+- `SavedTab.color` (optional, before `layout`); `restore_session` passes it through `valid_tab_color`
+
 ## Pane Zoom (implemented)
 
 - `TabState.zoomed: bool` — session-only flag, never persisted
@@ -110,7 +119,7 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `--list-scopes` prints sorted scope names (`*.toml` stems from `sessions/` dir) and exits — implemented via `session::list_scopes()` / `list_scopes_in(dir)` and `list_scopes_requested()` in `main.rs`
 - **Per-scope theme** — `SavedSession.theme: Option<String>` stores the theme name for the scope; `build_saved_session()` always populates it from `state.config.theme.name`; `restore_session()` applies it via `load_theme()` and `reseed_pane_palettes()` if present
 - **Theme isolation in `apply_config()`** — when `self.scope.is_some()`, the global `config.toml` is saved with the *old* theme name (scope theme must not bleed globally); the scope session file is immediately updated with the new theme via an eager `session::save_to()` call
-- What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
+- What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `color` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
 - **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset
 
@@ -142,6 +151,7 @@ struct TabState {
     metrics: FontMetrics,       // session-only, NOT saved to config
     name: Option<String>,
     zoomed: bool,               // session-only, NOT saved to config
+    color: Option<u8>,          // tab colour (ANSI palette index); saved in the session file only
     has_activity / has_bell / has_failed: bool, // unseen events on an inactive tab; cleared in redraw()
     bell_flash_start: Option<Instant>,   // set on BEL; drives fade intensity
     bell_flash_until: Option<Instant>,   // expiry for next_bell_wakeup scheduling
@@ -199,6 +209,7 @@ pub enum Action {
     FocusLeft, FocusRight, FocusUp, FocusDown, FocusNext, ClosePane,
     CtrlWPrefix, OpenConfig,
     NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
+    CycleTabColor, ClearTabColor,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
     VisualAnchor, VisualSwapAnchor,
@@ -330,6 +341,7 @@ Color sources in the renderer:
 - Scrollbar thumb (scrolled / live): `theme.palette[4]` / `theme.scrollbar`
 - Hyperlink underline: `theme.palette[4]`
 - Tab markers (`ui::tabs::TabMark`, inactive tabs only): activity square and failed-command line `theme.palette[1]`, bell square `theme.palette[3]`; REC badge `theme.palette[1]`
+- Tab colour bar (left edge of the badge, active and inactive tabs): `theme.palette[tab.color]`, one of indices 1–6 when set from the UI
 
 Adding a new theme-driven color: add the field to `ResolvedTheme`,
 add it to `ThemeFile` (optional), provide a palette-derived default in

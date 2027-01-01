@@ -662,3 +662,44 @@ fn new_tab_opens_right_after_the_active_one() {
     assert_eq!(new_tab_index(1, 4), 2); // in the middle, not at the end
     assert_eq!(new_tab_index(3, 4), 4); // after the last one
 }
+
+// ── tab colour ────────────────────────────────────────────────────────────────
+
+#[test]
+fn tab_colour_cycle_walks_every_colour_and_ends_without_one() {
+    let mut seen = Vec::new();
+    let mut color = None;
+    loop {
+        color = next_tab_color(color);
+        match color {
+            Some(c) => seen.push(c),
+            None => break,
+        }
+        assert!(seen.len() <= TAB_COLORS.len(), "the cycle must end");
+    }
+    assert_eq!(seen, TAB_COLORS);
+    // And it starts over from the first colour.
+    assert_eq!(next_tab_color(None), Some(TAB_COLORS[0]));
+}
+
+#[test]
+fn tab_colours_are_the_six_plain_ansi_colours() {
+    assert_eq!(TAB_COLORS, [1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn a_colour_outside_the_cycle_is_cleared_by_the_next_step() {
+    assert_eq!(next_tab_color(Some(0)), None);
+    assert_eq!(next_tab_color(Some(9)), None);
+    assert_eq!(next_tab_color(Some(200)), None);
+}
+
+#[test]
+fn only_palette_indices_are_valid_tab_colours() {
+    assert_eq!(valid_tab_color(None), None);
+    assert_eq!(valid_tab_color(Some(0)), Some(0));
+    assert_eq!(valid_tab_color(Some(4)), Some(4));
+    assert_eq!(valid_tab_color(Some(15)), Some(15));
+    assert_eq!(valid_tab_color(Some(16)), None);
+    assert_eq!(valid_tab_color(Some(255)), None);
+}

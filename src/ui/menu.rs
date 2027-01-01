@@ -113,6 +113,8 @@ pub(crate) fn menu_bar() -> Vec<Menu> {
             items: vec![
                 command("New Tab", "t", false, || Action::NewTab),
                 command("Rename Tab…", "r", true, || Action::RenameTab),
+                command("Cycle Tab Color", "", false, || Action::CycleTabColor),
+                command("Clear Tab Color", "", false, || Action::ClearTabColor),
                 command("Next Tab", PAGE_DOWN, false, || Action::NextTab),
                 command("Previous Tab", PAGE_UP, false, || Action::PrevTab),
                 Item::Separator,

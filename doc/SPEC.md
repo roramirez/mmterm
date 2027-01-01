@@ -116,7 +116,7 @@ vim-style modal input, split panes, and multi-tab sessions.
 - `↑` / `↓` — navigate between matched entries.
 - `Enter` — execute the selected action and close the palette.
 - `Esc` — close without executing; returns to Insert mode.
-- Each row shows the human-readable label on the left and the keyboard shortcut on the right.
+- Each row shows the human-readable label on the left and the keyboard shortcut on the right (blank for an action without one).
 - Every open tab is listed after the matching actions as `Tab N: name` (the same text as the tab bar, `Tab N` for a tab without a name), with `Alt+N` / `Cmd+N` as its shortcut for the first nine. Typing a tab's name or `tab 3` filters to it and `Enter` switches to that tab.
 - The counter on the query row shows matched rows over all rows (actions plus open tabs).
 - The filter resets the selection to the first entry on every keystroke.
@@ -180,6 +180,22 @@ was last looked at; switching to the tab clears it:
 | Red line along the bottom | A command finished with a non-zero exit code (needs `general.shell_integration` and a shell that emits OSC 133) |
 
 When several apply, the bell wins, then the failed command.
+
+Tab colour — a tab can be given a colour to tell it apart from the others:
+
+- `Cycle Tab Color` (command palette, or the Shell menu on macOS) gives the
+  active tab the next colour: none → red → green → yellow → blue → magenta →
+  cyan → none. `Clear Tab Color` removes it in one step. Neither has a
+  keyboard shortcut.
+- The colour is drawn as a narrow bar down the left edge of the tab, on the
+  active tab and on the others alike. It does not replace the markers above:
+  the squares sit at the opposite end, and the failed-command line crosses
+  only the foot of the bar.
+- Colours are ANSI palette entries 1–6 of the active theme, so they change
+  with the theme.
+- The colour belongs to the tab: it stays with it when the tab is moved, and
+  it is saved in the session file (`color`, see Session Persistence). It is
+  not a config option.
 
 Mouse on the tab bar:
 
@@ -440,6 +456,7 @@ mmterm                   # opens with global config theme, unchanged
 | Per tab: `active_pane` | DFS-order index of the focused pane |
 | Per tab: `pane_cwds` | Working directory of each pane (via `/proc/<pid>/cwd` on Linux, `proc_pidinfo` on macOS) |
 | Per tab: `pane_commands` | Command each pane runs on restore (optional; only present when written by hand, see below) |
+| Per tab: `color` | Tab colour as an ANSI palette index, `0`–`15` (optional; absent = no colour, any other value is ignored on restore) |
 | Per tab: `layout` | Full binary split tree with `dir` (`H`/`V`) and `ratio` per node |
 | `theme` | Active theme name for this scope (optional; absent = use global config) |
 

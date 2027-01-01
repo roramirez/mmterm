@@ -104,6 +104,13 @@ pub(super) const TAB_MARK_DOT: u32 = 7;
 /// Thickness of the failed-command line under a tab, in logical pixels.
 pub(super) const TAB_MARK_LINE: u32 = 3;
 
+/// Width of the colour bar on the left edge of a coloured tab, in logical
+/// pixels.
+pub(super) const TAB_COLOR_BAR: u32 = 2;
+/// The colour bar never gets wider than this many physical pixels, so it
+/// stays clear of the label, whose left padding does not scale.
+pub(super) const TAB_COLOR_BAR_MAX: u32 = 4;
+
 /// One tab's geometry and content, passed to `draw_tab_badge`.
 struct TabBadge<'a> {
     x: u32,
@@ -112,6 +119,8 @@ struct TabBadge<'a> {
     label: &'a str,
     is_active: bool,
     mark: crate::ui::tabs::TabMark,
+    /// ANSI palette index of the tab's colour, if it has one.
+    color: Option<u8>,
 }
 
 pub struct Renderer {
@@ -594,14 +603,14 @@ impl Renderer {
         // Natural width of every tab (same formula as the draw loop below).
         let widths: Vec<u32> = tabs
             .iter()
-            .map(|(label, _, _)| crate::ui::tabs::display_cols(label) as u32 * cw + 12)
+            .map(|(label, _, _, _)| crate::ui::tabs::display_cols(label) as u32 * cw + 12)
             .collect();
         let mut layout = crate::ui::tabs::TabBarLayout::default();
         if widths.is_empty() {
             self.tab_bar_layout = layout;
             return;
         }
-        let active_idx = tabs.iter().position(|(_, a, _)| *a).unwrap_or(0);
+        let active_idx = tabs.iter().position(|(_, a, _, _)| *a).unwrap_or(0);
 
         // Scroll the strip (whole-tab granularity) so the active tab stays
         // visible. The left margin starts at x=4; reserve a symmetric right
@@ -629,7 +638,7 @@ impl Renderer {
         }
 
         for i in window.first..=window.last {
-            let (label, is_active, mark) = &tabs[i];
+            let (label, is_active, mark, color) = &tabs[i];
             let badge = TabBadge {
                 x: cursor_x,
                 w: widths[i],
@@ -637,6 +646,7 @@ impl Renderer {
                 label,
                 is_active: *is_active,
                 mark: *mark,
+                color: *color,
             };
             self.draw_tab_badge(buf, width, &badge, fp, theme);
             layout.tabs.push((i, cursor_x, cursor_x + widths[i]));
@@ -680,6 +690,29 @@ impl Renderer {
 
         // Badge fill
         fill_rect(buf, width, badge.x, 2, badge.w, badge.bar_h - 4, badge_bg);
+
+        // Tab colour: a bar down the left edge of the badge, on active and
+        // inactive tabs alike. It sits in the label's left padding, away from
+        // the markers (top-right square, bottom line).
+        if let Some(c) = badge
+            .color
+            .and_then(|i| theme.palette.get(usize::from(i)).copied())
+        {
+            let bar_w = self
+                .scale
+                .chrome(TAB_COLOR_BAR)
+                .min(TAB_COLOR_BAR_MAX)
+                .min(badge.w);
+            fill_rect(
+                buf,
+                width,
+                badge.x,
+                2,
+                bar_w,
+                badge.bar_h.saturating_sub(4),
+                color_u32(c),
+            );
+        }
 
         // Label, vertically centred on its cap height inside the badge
         // (`draw_str` puts the top of a capital at `y`).

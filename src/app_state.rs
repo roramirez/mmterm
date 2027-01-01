@@ -53,6 +53,9 @@ pub struct TabState {
     pub bell_flash_until: Option<Instant>,
     pub bell_cooldown_until: Option<Instant>,
     pub passthrough: bool,
+    /// Colour shown on the tab in the tab bar: an ANSI palette index, so it
+    /// follows the theme. Kept in the session file, never in the config.
+    pub color: Option<u8>,
     /// Per-tab input mode (Normal/Insert/Visual/…). Session-only, never persisted.
     pub mode: InputMode,
 }
@@ -842,6 +845,15 @@ impl AppState {
                 self.do_rename_tab();
                 vec![AppEffect::Redraw]
             }
+            Action::CycleTabColor => {
+                let tab = self.tab_mut();
+                tab.color = crate::ui::tabs::next_tab_color(tab.color);
+                vec![AppEffect::Redraw]
+            }
+            Action::ClearTabColor => {
+                self.tab_mut().color = None;
+                vec![AppEffect::Redraw]
+            }
 
             // ── Search ───────────────────────────────────────────────────────
             Action::SearchOpen => {
@@ -1210,6 +1222,7 @@ impl AppState {
             bell_flash_until: None,
             bell_cooldown_until: None,
             passthrough: false,
+            color: None,
             mode: InputMode::Insert,
         });
         self.active_tab = self.tabs.len() - 1;

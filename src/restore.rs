@@ -53,6 +53,7 @@ impl App {
                     active_pane: active_slot,
                     pane_cwds,
                     pane_commands,
+                    color: tab.color,
                     layout: node,
                 }
             })
@@ -116,6 +117,7 @@ impl App {
                 bell_flash_until: None,
                 bell_cooldown_until: None,
                 passthrough: false,
+                color: crate::ui::tabs::valid_tab_color(tab_sess.color),
                 mode: InputMode::Insert,
             });
             let rect = [0, tab_h, win_w, win_h.saturating_sub(tab_h + status_h)];

@@ -37,6 +37,11 @@ pub struct SavedTab {
     /// Written by hand or by a script; mmterm only carries it through a save.
     #[serde(default, skip_serializing_if = "no_pane_commands")]
     pub pane_commands: Vec<String>,
+    /// Colour of the tab in the tab bar, as an ANSI palette index (0–15).
+    /// Left out for a tab without one. Must stay before `layout`: TOML
+    /// writes plain values ahead of tables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<u8>,
     pub layout: SavedNode,
 }
 

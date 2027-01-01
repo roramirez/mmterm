@@ -146,6 +146,7 @@ fn roundtrip_single_pane() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
             pane_commands: vec![],
+            color: None,
             layout: leaf(0),
         }],
         theme: None,
@@ -168,6 +169,7 @@ fn roundtrip_h_split() {
             active_pane: 1,
             pane_cwds: vec![PathBuf::from("/home"), PathBuf::from("/tmp")],
             pane_commands: vec![],
+            color: None,
             layout: split(SavedSplitDir::H, 0.6, leaf(0), leaf(1)),
         }],
         theme: None,
@@ -207,6 +209,7 @@ fn roundtrip_three_pane_tree() {
                 PathBuf::from("/c"),
             ],
             pane_commands: vec![],
+            color: None,
             layout,
         }],
         theme: None,
@@ -233,6 +236,7 @@ fn roundtrip_multiple_tabs() {
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/a")],
                 pane_commands: vec![],
+                color: None,
                 layout: leaf(0),
             },
             SavedTab {
@@ -240,6 +244,7 @@ fn roundtrip_multiple_tabs() {
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/b"), PathBuf::from("/c")],
                 pane_commands: vec![],
+                color: None,
                 layout: split(SavedSplitDir::V, 0.4, leaf(0), leaf(1)),
             },
         ],
@@ -281,6 +286,7 @@ fn simple_session() -> SavedSession {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
             pane_commands: vec![],
+            color: None,
             layout: leaf(0),
         }],
         theme: None,
@@ -299,6 +305,7 @@ fn theme_field_roundtrips_through_toml() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
             pane_commands: vec![],
+            color: None,
             layout: leaf(0),
         }],
         theme: Some("ereader".into()),
@@ -465,6 +472,7 @@ fn save_to_overwrites_existing_file() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/a")],
             pane_commands: vec![],
+            color: None,
             layout: leaf(0),
         }],
         theme: None,
@@ -480,6 +488,7 @@ fn save_to_overwrites_existing_file() {
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/b")],
                 pane_commands: vec![],
+                color: None,
                 layout: leaf(0),
             },
             SavedTab {
@@ -487,6 +496,7 @@ fn save_to_overwrites_existing_file() {
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/c")],
                 pane_commands: vec![],
+                color: None,
                 layout: leaf(0),
             },
         ],
@@ -511,6 +521,7 @@ fn roundtrip_with_empty_cwd() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("")],
             pane_commands: vec![],
+            color: None,
             layout: leaf(0),
         }],
         theme: None,
@@ -532,6 +543,7 @@ fn roundtrip_active_tab_out_of_bounds_preserved() {
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
             pane_commands: vec![],
+            color: None,
             layout: leaf(0),
         }],
         theme: None,
@@ -617,6 +629,7 @@ fn tab_with_commands(cwds: usize, commands: &[&str]) -> SavedTab {
         active_pane: 0,
         pane_cwds: (0..cwds).map(|_| PathBuf::from("/tmp")).collect(),
         pane_commands: commands.iter().map(|c| c.to_string()).collect(),
+        color: None,
         layout: leaf(0),
     }
 }
@@ -733,4 +746,99 @@ fn fewer_commands_than_panes_leaves_the_rest_as_plain_shells() {
         vec![(10, "a")]
     );
     assert!(commands_to_run(&[], 2, &[(0, 10), (1, 11)]).is_empty());
+}
+
+// ── tab colour ────────────────────────────────────────────────────────────────
+
+fn coloured_tab(color: Option<u8>) -> SavedTab {
+    SavedTab {
+        name: Some("work".into()),
+        active_pane: 0,
+        pane_cwds: vec![PathBuf::from("/tmp"), PathBuf::from("/home")],
+        pane_commands: vec![],
+        color,
+        layout: split(SavedSplitDir::H, 0.5, leaf(0), leaf(1)),
+    }
+}
+
+#[test]
+fn tab_colour_roundtrips_per_tab() {
+    let session = SavedSession {
+        active_tab: 0,
+        tabs: vec![
+            coloured_tab(Some(4)),
+            coloured_tab(None),
+            coloured_tab(Some(1)),
+        ],
+        theme: None,
+        window_state: None,
+    };
+    let toml = toml::to_string_pretty(&session).expect("serialize");
+    let back: SavedSession = toml::from_str(&toml).expect("deserialize");
+    let colors: Vec<Option<u8>> = back.tabs.iter().map(|t| t.color).collect();
+    assert_eq!(colors, [Some(4), None, Some(1)]);
+    // The layout after it still loads: the colour is written before the table.
+    assert!(matches!(back.tabs[0].layout, SavedNode::Split { .. }));
+}
+
+#[test]
+fn a_tab_without_a_colour_writes_no_colour_key() {
+    let session = SavedSession {
+        active_tab: 0,
+        tabs: vec![coloured_tab(None)],
+        theme: None,
+        window_state: None,
+    };
+    let toml = toml::to_string_pretty(&session).expect("serialize");
+    assert!(!toml.contains("color"), "{toml}");
+}
+
+#[test]
+fn a_session_file_without_a_tab_colour_still_loads() {
+    let toml = r#"
+active_tab = 0
+
+[[tabs]]
+active_pane = 0
+pane_cwds = ["/tmp"]
+
+[tabs.layout]
+type = "Leaf"
+slot = 0
+"#;
+    let session: SavedSession = toml::from_str(toml).expect("deserialize");
+    assert_eq!(session.tabs[0].color, None);
+}
+
+#[test]
+fn a_tab_colour_written_by_hand_is_read() {
+    let toml = r#"
+active_tab = 0
+
+[[tabs]]
+active_pane = 0
+pane_cwds = ["/tmp"]
+color = 2
+
+[tabs.layout]
+type = "Leaf"
+slot = 0
+"#;
+    let session: SavedSession = toml::from_str(toml).expect("deserialize");
+    assert_eq!(session.tabs[0].color, Some(2));
+}
+
+#[test]
+fn a_tab_colour_out_of_range_loads_and_is_dropped_on_restore() {
+    let session = SavedSession {
+        active_tab: 0,
+        tabs: vec![coloured_tab(Some(200))],
+        theme: None,
+        window_state: None,
+    };
+    let toml = toml::to_string_pretty(&session).expect("serialize");
+    let back: SavedSession = toml::from_str(&toml).expect("deserialize");
+    // The file is read as written; the restore keeps palette indices only.
+    assert_eq!(back.tabs[0].color, Some(200));
+    assert_eq!(crate::ui::tabs::valid_tab_color(back.tabs[0].color), None);
 }
