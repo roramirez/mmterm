@@ -2,7 +2,7 @@ use arboard::Clipboard;
 use crossbeam_channel::Receiver;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::config::Config;
 use crate::config::tui_config::ConfigPanel;
@@ -28,6 +28,9 @@ pub struct PaneEntry {
     /// clears the Option. Avoids blocking the event loop on grid.write().
     pub pending_resize: Arc<Mutex<Option<(usize, usize)>>>,
     pub(crate) _parser_thread: std::thread::JoinHandle<()>,
+    /// Command this pane ran when it was restored from a session file. Kept so
+    /// that saving the session again writes it back; panes opened by hand have none.
+    pub session_command: Option<String>,
     /// Per-pane density-independent font size. Physical px = scale.px(logical_font_size).
     /// Mutated by Ctrl±/reset; re-derived (not persisted) on ScaleFactorChanged.
     pub logical_font_size: Logical,
@@ -42,6 +45,10 @@ pub struct TabState {
     pub name: Option<String>,
     pub zoomed: bool,
     pub has_activity: bool,
+    /// The bell rang while the tab was not in front. Cleared on focus.
+    pub has_bell: bool,
+    /// A command failed while the tab was not in front. Cleared on focus.
+    pub has_failed: bool,
     pub bell_flash_start: Option<Instant>,
     pub bell_flash_until: Option<Instant>,
     pub bell_cooldown_until: Option<Instant>,
@@ -80,11 +87,17 @@ pub enum AppEffect {
 pub struct AppState {
     pub tabs: Vec<TabState>,
     pub active_tab: usize,
+    /// The tab that was in front before the active one, for `Action::LastTab`.
+    pub last_tab: Option<usize>,
     pub next_pane_id: usize,
     pub cursor_blink: bool,
     pub blink_last: Instant,
     pub ctrl_w_pending: bool,
     pub quit_pending: bool,
+    /// The "close this tab and its panes?" dialog is open for the active tab.
+    pub close_tab_pending: bool,
+    /// When the wheel over the tab bar last switched tabs (rate limit).
+    pub tab_wheel_last: Option<Instant>,
     /// Raw clipboard text awaiting a multi-line paste confirmation.
     pub pending_paste: Option<String>,
     pub config: Config,
@@ -92,13 +105,19 @@ pub struct AppState {
     pub clipboard: Option<Clipboard>,
     pub mouse_pos: Option<(f64, f64)>,
     pub mouse_selecting: bool,
-    /// Time and pixel position of the last left-button press, for double-click
-    /// detection (word selection).
-    pub last_click: Option<(Instant, f64, f64)>,
+    /// Set while a left-button press started with Shift held: mouse reporting is
+    /// bypassed for the whole press-drag-release so the click selects text or
+    /// opens a link locally instead of reaching the application.
+    pub mouse_bypass_reporting: bool,
+    /// Time, pixel position, and running click count of the last left-button
+    /// press, for multi-click detection (double-click word / triple-click line).
+    pub last_click: Option<(Instant, f64, f64, u8)>,
     pub search_matches: Vec<(usize, usize, usize)>,
     pub search_current: usize,
     pub search_history: Vec<String>,
     pub search_before_history: String,
+    /// When true, scrollback search matching ignores case (toggled with Alt+C).
+    pub search_case_insensitive: bool,
     pub hovered_url: Option<String>,
     pub swallow_next_tab: bool,
     pub theme: ResolvedTheme,
@@ -113,25 +132,55 @@ pub struct AppState {
 static DEFAULT_MODE: InputMode = InputMode::Insert;
 
 impl AppState {
+    /// Record a left-button press and return its running click count within the
+    /// double/triple-click window (400 ms, 4 px of the previous press). Returns
+    /// 1 for an isolated click, 2 for a double, 3 for a triple; a 4th rapid
+    /// click cycles back to 1 (a fresh single). A press outside the window
+    /// resets the count to 1.
+    pub fn click_count(&mut self, mx: f64, my: f64) -> u8 {
+        let now = Instant::now();
+        let count = match self.last_click {
+            Some((t, x, y, c))
+                if now.duration_since(t) < Duration::from_millis(400)
+                    && (x - mx).abs() < 4.0
+                    && (y - my).abs() < 4.0 =>
+            {
+                if c >= 3 {
+                    1
+                } else {
+                    c + 1
+                }
+            }
+            _ => 1,
+        };
+        self.last_click = Some((now, mx, my, count));
+        count
+    }
+
     pub fn new(config: Config, theme: ResolvedTheme) -> Self {
         Self {
             tabs: Vec::new(),
             active_tab: 0,
+            last_tab: None,
             next_pane_id: 0,
             cursor_blink: true,
             blink_last: Instant::now(),
             ctrl_w_pending: false,
             quit_pending: false,
+            close_tab_pending: false,
+            tab_wheel_last: None,
             pending_paste: None,
             config_panel: None,
             clipboard: Clipboard::new().ok(),
             mouse_pos: None,
             mouse_selecting: false,
+            mouse_bypass_reporting: false,
             last_click: None,
             search_matches: Vec::new(),
             search_current: 0,
             search_history: Vec::new(),
             search_before_history: String::new(),
+            search_case_insensitive: false,
             hovered_url: None,
             swallow_next_tab: false,
             theme,
@@ -168,20 +217,42 @@ impl AppState {
         }
     }
 
-    pub fn next_tab(&mut self) {
-        self.active_tab = crate::ui::tabs::next_tab_index(self.active_tab, self.tabs.len());
+    /// Bring the tab at `idx` to the front, remembering the one it replaces
+    /// as the last used tab. No-op when it is already in front or out of range.
+    pub fn set_active_tab(&mut self, idx: usize) {
+        if idx >= self.tabs.len() || idx == self.active_tab {
+            return;
+        }
+        self.last_tab = Some(self.active_tab);
+        self.active_tab = idx;
         self.on_active_tab_changed();
     }
 
+    pub fn next_tab(&mut self) {
+        self.set_active_tab(crate::ui::tabs::next_tab_index(
+            self.active_tab,
+            self.tabs.len(),
+        ));
+    }
+
     pub fn prev_tab(&mut self) {
-        self.active_tab = crate::ui::tabs::prev_tab_index(self.active_tab, self.tabs.len());
-        self.on_active_tab_changed();
+        self.set_active_tab(crate::ui::tabs::prev_tab_index(
+            self.active_tab,
+            self.tabs.len(),
+        ));
+    }
+
+    /// Switch to the last used tab; pressing it again comes back.
+    pub fn go_to_last_tab(&mut self) {
+        if let Some(idx) = self.last_tab {
+            self.set_active_tab(idx);
+        }
     }
 
     /// Called whenever the *focused* tab changes (not on tab reordering). The
     /// global `search_matches`/`search_current` describe only the active tab's
     /// grid, so drop them; recompute if the newly-focused tab is in Search mode.
-    fn on_active_tab_changed(&mut self) {
+    pub(crate) fn on_active_tab_changed(&mut self) {
         self.search_matches.clear();
         self.search_current = 0;
         if matches!(self.mode(), InputMode::Search { .. }) {
@@ -193,6 +264,8 @@ impl AppState {
         let new = crate::ui::tabs::move_tab_index(self.active_tab, self.tabs.len(), true);
         if new != self.active_tab {
             self.tabs.swap(self.active_tab, new);
+            self.last_tab =
+                crate::ui::tabs::last_tab_after_swap(self.last_tab, self.active_tab, new);
             self.active_tab = new;
         }
     }
@@ -201,6 +274,8 @@ impl AppState {
         let new = crate::ui::tabs::move_tab_index(self.active_tab, self.tabs.len(), false);
         if new != self.active_tab {
             self.tabs.swap(self.active_tab, new);
+            self.last_tab =
+                crate::ui::tabs::last_tab_after_swap(self.last_tab, self.active_tab, new);
             self.active_tab = new;
         }
     }
@@ -247,7 +322,8 @@ impl AppState {
         if let Some(entry) = self.tabs[tab_idx].panes.get(&active)
             && let Some(grid) = entry.pane.grid_read()
         {
-            self.search_matches = crate::search::compute_search_matches(&grid, &query);
+            self.search_matches =
+                crate::search::compute_search_matches(&grid, &query, self.search_case_insensitive);
         }
         if !self.search_matches.is_empty() {
             self.scroll_to_match(0);
@@ -316,6 +392,7 @@ impl AppState {
             cur_col,
             cur_row,
             anchored,
+            linewise,
         } = self.mode().clone()
         else {
             return;
@@ -334,6 +411,7 @@ impl AppState {
             cur_col: nc,
             cur_row: nr,
             anchored,
+            linewise,
         };
     }
 
@@ -360,6 +438,7 @@ impl AppState {
             cur_col,
             cur_row,
             anchored,
+            linewise,
         } = self.mode().clone()
         {
             self.tab_mut().mode = InputMode::Visual {
@@ -368,6 +447,7 @@ impl AppState {
                 cur_col,
                 cur_row: (cur_row + n).min(grid_rows.saturating_sub(1)),
                 anchored,
+                linewise,
             };
         }
     }
@@ -379,6 +459,7 @@ impl AppState {
             cur_col,
             cur_row,
             anchored,
+            linewise,
         } = self.mode().clone()
         {
             self.tab_mut().mode = InputMode::Visual {
@@ -387,6 +468,7 @@ impl AppState {
                 cur_col,
                 cur_row: cur_row.saturating_sub(n),
                 anchored,
+                linewise,
             };
         }
     }
@@ -417,17 +499,17 @@ impl AppState {
             cur_col,
             cur_row,
             anchored: true,
+            linewise,
         } = self.mode().clone()
         {
             let text = self.active_entry().and_then(|entry| {
                 entry.pane.grid_read().map(|g| {
-                    g.selected_text(
-                        start_col,
-                        start_row,
-                        cur_col,
-                        cur_row,
-                        entry.pane.scroll_offset,
-                    )
+                    let (sc, ec) = if linewise {
+                        (0, g.cols.saturating_sub(1))
+                    } else {
+                        (start_col, cur_col)
+                    };
+                    g.selected_text(sc, start_row, ec, cur_row, entry.pane.scroll_offset)
                 })
             });
             if let Some(text) = text {
@@ -459,6 +541,7 @@ impl AppState {
             cur_col,
             cur_row,
             anchored,
+            linewise,
         } = self.mode().clone()
         {
             let grid_rows = self.active_grid_rows();
@@ -468,6 +551,7 @@ impl AppState {
                 cur_col: start_col,
                 cur_row: start_row.min(grid_rows.saturating_sub(1)),
                 anchored,
+                linewise,
             };
         }
     }
@@ -483,8 +567,28 @@ impl AppState {
                 cur_col,
                 cur_row,
                 anchored: true,
+                linewise: false,
             };
         }
+    }
+
+    /// `V` — enter (or switch to) Visual LINE: anchor a whole-row selection at
+    /// the current row.
+    fn set_visual_line_anchor(&mut self) {
+        let (cur_col, row) = match self.mode().clone() {
+            InputMode::Visual {
+                cur_col, cur_row, ..
+            } => (cur_col, cur_row),
+            _ => self.visual_start_pos(),
+        };
+        self.tab_mut().mode = InputMode::Visual {
+            start_col: 0,
+            start_row: row,
+            cur_col,
+            cur_row: row,
+            anchored: true,
+            linewise: true,
+        };
     }
 
     fn dispatch_visual_action(&mut self, action: Action) -> Vec<AppEffect> {
@@ -492,6 +596,7 @@ impl AppState {
             Action::Copy => self.do_visual_copy(),
             Action::VisualSwapAnchor => self.swap_visual_anchor(),
             Action::VisualAnchor => self.set_visual_anchor(),
+            Action::VisualLineAnchor => self.set_visual_line_anchor(),
             Action::VisualWordForward => {
                 self.move_visual_cursor(crate::input::motion::word_forward)
             }
@@ -514,6 +619,7 @@ impl AppState {
             start_row,
             cur_col,
             anchored,
+            linewise,
             ..
         } = self.mode().clone()
         {
@@ -523,6 +629,7 @@ impl AppState {
                 cur_col,
                 cur_row: 0,
                 anchored,
+                linewise,
             };
         }
     }
@@ -537,6 +644,7 @@ impl AppState {
             start_row,
             cur_col,
             anchored,
+            linewise,
             ..
         } = self.mode().clone()
         {
@@ -546,6 +654,7 @@ impl AppState {
                 cur_col,
                 cur_row: grid_rows.saturating_sub(1),
                 anchored,
+                linewise,
             };
         }
     }
@@ -591,8 +700,7 @@ impl AppState {
 
     fn do_go_to_tab(&mut self, idx: usize) -> Vec<AppEffect> {
         if idx < self.tabs.len() {
-            self.active_tab = idx;
-            self.on_active_tab_changed();
+            self.set_active_tab(idx);
             vec![AppEffect::Redraw]
         } else {
             vec![]
@@ -666,6 +774,7 @@ impl AppState {
             Action::Copy
             | Action::VisualSwapAnchor
             | Action::VisualAnchor
+            | Action::VisualLineAnchor
             | Action::VisualWordForward
             | Action::VisualWordBackward
             | Action::VisualWordEnd
@@ -683,7 +792,7 @@ impl AppState {
             Action::SplitH => vec![AppEffect::SplitPane(SplitDir::H)],
             Action::SplitV => vec![AppEffect::SplitPane(SplitDir::V)],
             Action::AutoSplit => vec![AppEffect::AutoSplitPane],
-            Action::ClosePane => vec![AppEffect::ClosePane],
+            Action::ClosePane => self.do_close_pane(),
             Action::FocusLeft => {
                 self.focus_dir(-1, 0);
                 vec![AppEffect::Redraw]
@@ -715,6 +824,10 @@ impl AppState {
                 self.prev_tab();
                 vec![AppEffect::Redraw]
             }
+            Action::LastTab => {
+                self.go_to_last_tab();
+                vec![AppEffect::Redraw]
+            }
             Action::GoToTab(idx) => self.do_go_to_tab(idx),
             Action::MoveTabLeft => {
                 self.move_tab_left();
@@ -724,7 +837,7 @@ impl AppState {
                 self.move_tab_right();
                 vec![AppEffect::Redraw]
             }
-            Action::CloseTab => vec![AppEffect::CloseTab],
+            Action::CloseTab => self.do_close_tab(),
             Action::RenameTab => {
                 self.do_rename_tab();
                 vec![AppEffect::Redraw]
@@ -836,6 +949,7 @@ impl AppState {
                     cur_col: col,
                     cur_row: row,
                     anchored: false,
+                    linewise: false,
                 }
             }
         } else {
@@ -892,13 +1006,28 @@ impl AppState {
                 b.pop();
                 self.tab_mut().mode = InputMode::RenameTab { buf: b };
             }
-            Key::Character(s) => {
-                let mut b = buf;
-                b.push_str(s);
-                self.tab_mut().mode = InputMode::RenameTab { buf: b };
-            }
+            // The space bar arrives as a named key, not as a character.
+            Key::Named(NamedKey::Space) => self.rename_insert_text(" "),
+            Key::Character(s) => self.rename_insert_text(s),
             _ => {}
         }
+    }
+
+    /// Append typed or pasted text to the tab-rename prompt. No-op outside it.
+    pub(crate) fn rename_insert_text(&mut self, text: &str) {
+        if let InputMode::RenameTab { buf } = self.mode() {
+            let mut b = buf.clone();
+            b.push_str(&crate::ui::tabs::rename_input_text(text));
+            self.tab_mut().mode = InputMode::RenameTab { buf: b };
+        }
+    }
+
+    /// Index of the tab that currently holds `pane_id` (pane ids are unique
+    /// across tabs).
+    pub(crate) fn tab_of_pane(&self, pane_id: usize) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|t| t.panes.contains_key(&pane_id))
     }
 
     fn do_search_next(&mut self) {
@@ -985,6 +1114,9 @@ impl AppState {
     }
 
     fn do_quit(&mut self) -> Vec<AppEffect> {
+        // Quit supersedes an open close-tab dialog (it can arrive from the
+        // menu bar while that dialog is up); never show both at once.
+        self.close_tab_pending = false;
         if self.config.general.restore_session {
             self.tab_mut().mode = crate::input::InputMode::QuitSave;
             return vec![AppEffect::Redraw];
@@ -996,6 +1128,66 @@ impl AppState {
         } else {
             vec![AppEffect::Quit]
         }
+    }
+
+    fn active_pane_count(&self) -> usize {
+        self.tabs.get(self.active_tab).map_or(0, |t| t.panes.len())
+    }
+
+    /// Close the active tab. The last tab goes through the quit flow (so the
+    /// session can be saved), and a tab with several panes asks first.
+    fn do_close_tab(&mut self) -> Vec<AppEffect> {
+        use crate::ui::tabs::CloseTabDecision;
+        match crate::ui::tabs::close_tab_decision(self.tabs.len(), self.active_pane_count()) {
+            CloseTabDecision::Quit => self.do_quit(),
+            CloseTabDecision::Confirm => {
+                self.close_tab_pending = true;
+                vec![AppEffect::Redraw]
+            }
+            CloseTabDecision::Close => vec![AppEffect::CloseTab],
+        }
+    }
+
+    /// Close the active pane. Closing the only pane of the only tab would quit
+    /// the app, so it goes through the quit flow instead.
+    fn do_close_pane(&mut self) -> Vec<AppEffect> {
+        if crate::ui::tabs::close_pane_quits(self.tabs.len(), self.active_pane_count()) {
+            self.do_quit()
+        } else {
+            vec![AppEffect::ClosePane]
+        }
+    }
+
+    /// Answer the close-tab dialog with a key press: `y` closes the tab, any
+    /// other key cancels.
+    pub(crate) fn resolve_close_tab_confirm(&mut self, key: &Key) -> Vec<AppEffect> {
+        if !self.close_tab_pending {
+            return vec![];
+        }
+        self.close_tab_pending = false;
+        if matches!(key, Key::Character(s) if s.eq_ignore_ascii_case("y")) {
+            vec![AppEffect::CloseTab]
+        } else {
+            vec![AppEffect::Redraw]
+        }
+    }
+
+    /// Whether the tab bar should ignore the mouse: a dialog, the config
+    /// panel or a text prompt is open and owns the input.
+    pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
+        self.quit_pending
+            || self.close_tab_pending
+            || self.pending_paste.is_some()
+            || self.config_panel.is_some()
+            || matches!(
+                self.mode(),
+                InputMode::RenameTab { .. }
+                    | InputMode::Search { .. }
+                    | InputMode::CommandPalette { .. }
+                    | InputMode::ScreenshotName { .. }
+                    | InputMode::Screenshot { .. }
+                    | InputMode::QuitSave
+            )
     }
 
     // ── Test helpers ─────────────────────────────────────────────────────────
@@ -1012,6 +1204,8 @@ impl AppState {
             name: None,
             zoomed: false,
             has_activity: false,
+            has_bell: false,
+            has_failed: false,
             bell_flash_start: None,
             bell_flash_until: None,
             bell_cooldown_until: None,
@@ -1077,6 +1271,7 @@ impl AppState {
             log_file,
             pending_resize,
             _parser_thread: parser_thread,
+            session_command: None,
             logical_font_size: logical,
             metrics,
         }
@@ -1143,6 +1338,7 @@ impl AppState {
                 log_file,
                 pending_resize,
                 _parser_thread: parser_thread,
+                session_command: None,
                 logical_font_size: Logical(16.0),
                 metrics: crate::renderer::FontMetrics {
                     font_px: 16.0,

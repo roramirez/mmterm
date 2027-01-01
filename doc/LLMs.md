@@ -14,6 +14,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/input/mode.rs` | `InputMode` enum (Insert / Normal / Visual / QuitSave) |
 | `src/pty/session.rs` | `PtySession` — fork PTY, spawn shell, read/write bytes |
 | `src/terminal/grid.rs` | `Grid`, `Cell`, `Color` — VT cell grid + scrollback |
+| `src/terminal/grid_persist.rs` | `impl Grid` — `scrollback_as_text`, `restore_screen`; plain-text save/restore for session persistence |
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
 | `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization |
@@ -27,7 +28,9 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
-| `src/ui/command_palette.rs` | static command palette entries; filter and action dispatch |
+| `src/ui/menu.rs` | macOS menu bar as data: `menu_bar()`, tag → `Action`, `command_allowed`, pending-command queue |
+| `src/macos_menu.rs` | macOS only: builds the `NSMenu` bar from `ui::menu`; item clicks queue a command and wake the loop |
+| `src/ui/command_palette.rs` | static command palette entries plus one row per open tab (`PaletteItem`, `items`); filter and action dispatch |
 | `src/ui/statusbar.rs` | right-side status bar template resolution (`%pwd`, `%date`) |
 | `src/ui/tabs.rs` | tab index arithmetic (next/prev/move/close) |
 | `src/renderer/views.rs` | `collect_pane_views`, `build_tab_titles` — pane view assembly |
@@ -38,10 +41,18 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 
 ## Visual Mode Selection (implemented)
 
-- `InputMode::Visual { start_col, start_row, cur_col, cur_row, anchored: bool }`
+- `InputMode::Visual { start_col, start_row, cur_col, cur_row, anchored: bool, linewise: bool }`
 - `anchored: false` — cursor navigates freely, no selection highlight shown
 - `anchored: true` — selection highlighted from `(start_col, start_row)` to `(cur_col, cur_row)`
-- `v` in Visual mode → `Action::VisualAnchor` → sets `start = cur, anchored = true`
+- `v` in Visual mode → `Action::VisualAnchor` → sets `start = cur, anchored = true, linewise = false`
+- `V` (Normal or Visual) → `Action::VisualLineAnchor` → `set_visual_line_anchor()` sets `start_col = 0, start_row = cur_row, anchored = true, linewise = true`
+- `V` must NOT travel via `Action::SetMode(Visual{..})`: `do_set_mode` discards keybinding-supplied fields on a Normal→Visual transition, silently dropping `linewise`
+- `linewise: true` — the selection spans whole rows; only two computations are linewise-aware:
+  1. `selection_range` in `src/renderer/text.rs` normalizes to `(0, start_row, grid.cols-1, cur_row)` — nothing downstream changes
+  2. `do_visual_copy` passes `sc = 0, ec = grid.cols-1` to `grid.selected_text` (its `row_col_range` already makes interior rows full-width)
+- Every reconstruction of the `Visual` variant (motions, scroll, boundary scroll, swap anchor) must carry `linewise` through unchanged
+- Status bar badge: `V-LINE` when `linewise`, else `VISUAL` (`mode_style` in `src/renderer/draw_fns.rs`)
+- Triple-click (`select_line_at` in `src/input/mouse_ops.rs`) enters `linewise: true`, so the picked line can be extended with `j`/`k`
 - `o` → `Action::VisualSwapAnchor` → swaps start ↔ cur
 - `w`/`b`/`e` → `Action::VisualWordForward/Backward/End` → handled in `main.rs` via `motion::word_*`
 - `y` → `Action::Copy`; `Y` → `Action::VisualYankLine` (copies `cur_row`, exits to Insert)
@@ -66,6 +77,15 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - Match highlight: yellow bg `#f9e2af`; current match: orange bg `#fe640d`; both use dark fg `#11111d`
 - Status bar shows `/query  [current/total]` when in Search mode
 
+## Tab Bar Mouse (implemented)
+
+- `Renderer.tab_bar_layout: ui::tabs::TabBarLayout` — pixel spans of the tabs and overflow chevrons drawn last frame; set by `draw_tab_bar`
+- `TabBarLayout::hit(x) -> TabBarHit` (`Tab(i)` / `ScrollLeft` / `ScrollRight` / `Empty`) and `ui::tabs::tab_bar_click(hit, button, clicks) -> Option<TabBarCommand>` are pure
+- `App::handle_tab_bar_mouse` (in `src/app_event.rs`) runs first in `handle_mouse_input`: a press on the bar is never forwarded to the PTY, never starts a selection and never pastes
+- left click selects, double click renames, middle click closes (through the `CloseTab` confirmation flow), chevrons step, double click on the empty bar opens a tab
+- wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
+- ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
+
 ## Pane Zoom (implemented)
 
 - `TabState.zoomed: bool` — session-only flag, never persisted
@@ -79,7 +99,7 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - Triggered by `Ctrl+Q` (or window close) when `config.general.restore_session = true`
 - `InputMode::QuitSave` — new mode; `renderer.draw_save_session_confirm()` draws a centered dialog (same style as `draw_quit_confirm`) over the dimmed terminal
 - Keys in `QuitSave`: `s`/`S` → `Action::QuitSaveSession` → `AppEffect::SaveSessionAndQuit`; `q`/`n`/`Enter` → `Action::QuitNoSave` → `AppEffect::Quit`; `Esc` → `SetMode(Insert)`
-- `App::build_saved_session()` collects tab names, active panes, CWDs (via `pty.cwd()` → `/proc/<pid>/cwd`), and layout trees
+- `App::build_saved_session()` collects tab names, active panes, CWDs (via `pty.cwd()` → `/proc/<pid>/cwd` on Linux, `proc_pidinfo` on macOS), and layout trees
 - `Layout::to_saved_node()` walks the `Node` tree in DFS order, returns `(SavedNode, Vec<pane_id>)` with serial slot indices for leaves
 - `Layout::from_saved_node(node, slot_to_id, w, h)` reconstructs the tree substituting slot indices with new pane IDs
 - **Named scopes** — `--scope <name>` (also `--scope=<name>` / `-s <name>`) routes save/load to `~/.config/mmterm/sessions/<name>.toml`; omitting the flag uses the default `~/.config/mmterm/session.toml`
@@ -90,7 +110,8 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `--list-scopes` prints sorted scope names (`*.toml` stems from `sessions/` dir) and exits — implemented via `session::list_scopes()` / `list_scopes_in(dir)` and `list_scopes_requested()` in `main.rs`
 - **Per-scope theme** — `SavedSession.theme: Option<String>` stores the theme name for the scope; `build_saved_session()` always populates it from `state.config.theme.name`; `restore_session()` applies it via `load_theme()` and `reseed_pane_palettes()` if present
 - **Theme isolation in `apply_config()`** — when `self.scope.is_some()`, the global `config.toml` is saved with the *old* theme name (scope theme must not bleed globally); the scope session file is immediately updated with the new theme via an eager `session::save_to()` call
-- What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
+- What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
+- **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset
 
 ## OSC 8 Hyperlinks (implemented)
@@ -121,6 +142,7 @@ struct TabState {
     metrics: FontMetrics,       // session-only, NOT saved to config
     name: Option<String>,
     zoomed: bool,               // session-only, NOT saved to config
+    has_activity / has_bell / has_failed: bool, // unseen events on an inactive tab; cleared in redraw()
     bell_flash_start: Option<Instant>,   // set on BEL; drives fade intensity
     bell_flash_until: Option<Instant>,   // expiry for next_bell_wakeup scheduling
     bell_cooldown_until: Option<Instant>, // 500 ms guard against repeated BELs
@@ -176,7 +198,7 @@ pub enum Action {
     SplitH, SplitV,
     FocusLeft, FocusRight, FocusUp, FocusDown, FocusNext, ClosePane,
     CtrlWPrefix, OpenConfig,
-    NewTab, NextTab, PrevTab, CloseTab, RenameTab,
+    NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
     VisualAnchor, VisualSwapAnchor,
@@ -307,7 +329,7 @@ Color sources in the renderer:
 - Mode badges (NORMAL/INSERT/VISUAL/SEARCH): `theme.palette[4/2/5/3]`
 - Scrollbar thumb (scrolled / live): `theme.palette[4]` / `theme.scrollbar`
 - Hyperlink underline: `theme.palette[4]`
-- Activity dot, REC badge: `theme.palette[1]`
+- Tab markers (`ui::tabs::TabMark`, inactive tabs only): activity square and failed-command line `theme.palette[1]`, bell square `theme.palette[3]`; REC badge `theme.palette[1]`
 
 Adding a new theme-driven color: add the field to `ResolvedTheme`,
 add it to `ThemeFile` (optional), provide a palette-derived default in

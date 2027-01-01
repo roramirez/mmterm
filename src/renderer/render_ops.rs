@@ -36,20 +36,38 @@ pub(super) fn draw_overlays(
         renderer.draw_config_panel(pixels, w, h, panel, &state.theme);
     }
     if let InputMode::CommandPalette { query, selected } = state.mode() {
-        let filtered = command_palette::filter(query);
-        let entries: Vec<(&str, &str)> = filtered
-            .iter()
-            .map(|&i| {
-                (
-                    command_palette::entry_label(i),
-                    command_palette::entry_shortcut(i),
-                )
-            })
+        let tab_labels: Vec<String> = super::views::build_tab_titles(state)
+            .into_iter()
+            .map(|(label, _, _)| label)
             .collect();
-        renderer.draw_command_palette(pixels, w, h, query, &entries, *selected, &state.theme);
+        let rows: Vec<(String, String)> = command_palette::items(query, &tab_labels)
+            .into_iter()
+            .map(|item| command_palette::item_text(item, &tab_labels))
+            .collect();
+        let entries: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|(label, shortcut)| (label.as_str(), shortcut.as_str()))
+            .collect();
+        renderer.draw_command_palette(
+            pixels,
+            w,
+            h,
+            query,
+            &entries,
+            command_palette::total_items(tab_labels.len()),
+            *selected,
+            &state.theme,
+        );
     }
     if state.quit_pending {
         renderer.draw_quit_confirm(pixels, w, h, &state.theme);
+    }
+    if state.close_tab_pending {
+        let pane_count = state
+            .tabs
+            .get(state.active_tab)
+            .map_or(0, |t| t.panes.len());
+        renderer.draw_close_tab_confirm(pixels, w, h, pane_count, &state.theme);
     }
     if let Some(text) = &state.pending_paste {
         let lines = text.matches('\n').count() + 1;
@@ -90,10 +108,34 @@ pub(super) fn draw_overlays(
 }
 
 impl App {
+    /// True while the active pane's program holds synchronized output (?2026h)
+    /// and nothing of mmterm's own needs drawing. The hold ends by itself after
+    /// `SYNC_OUTPUT_TIMEOUT`, and never applies while the user is outside Insert
+    /// mode or has a dialog, prompt or panel open — those must stay responsive
+    /// whatever the program in the pane is doing.
+    fn active_grid_synchronized(&self) -> bool {
+        if self.state.tab_bar_mouse_blocked() || !matches!(self.state.mode(), InputMode::Insert) {
+            return false;
+        }
+        let tab = &self.state.tabs[self.state.active_tab];
+        let now = Instant::now();
+        tab.panes
+            .get(&tab.active)
+            .and_then(|e| e.pane.grid_read().map(|g| g.holds_frame(now)))
+            .unwrap_or(false)
+    }
+
     pub(crate) fn redraw(&mut self) {
         // No tabs means startup failed to spawn any pane and an exit is pending;
         // skip the frame rather than indexing an empty `tabs`.
         if self.state.tabs.is_empty() {
+            return;
+        }
+        // Synchronized output (?2026): the running program is mid-update, so skip
+        // the frame entirely — the window keeps the last presented buffer and never
+        // shows a partial screen. The next PTY byte (the ?2026l reset) redraws, and
+        // so does the blink tick once the hold times out.
+        if self.active_grid_synchronized() {
             return;
         }
         if self.state.blink_last.elapsed()
@@ -136,7 +178,13 @@ impl App {
             return;
         }
 
-        self.state.tabs[self.state.active_tab].has_activity = false;
+        {
+            // The active tab is on screen: whatever it had to report is seen.
+            let tab = &mut self.state.tabs[self.state.active_tab];
+            tab.has_activity = false;
+            tab.has_bell = false;
+            tab.has_failed = false;
+        }
 
         let (separators, zoomed, active_id) = {
             let tab = &self.state.tabs[self.state.active_tab];
@@ -241,6 +289,7 @@ impl App {
                 &tab_titles,
                 self.state.search_matches.len(),
                 self.state.search_current,
+                self.state.search_case_insensitive,
                 right_text.as_deref(),
                 pane_title,
                 self.state.config.window.inactive_dim,
@@ -251,6 +300,8 @@ impl App {
                 last_exit_code,
                 &self.state.theme,
                 update_badge.as_ref(),
+                self.state.hovered_url.as_deref(),
+                self.state.config.window.opacity,
             );
 
             // Capture screenshot before overlays; views/guards still alive here.
@@ -299,8 +350,19 @@ impl App {
     pub(crate) fn handle_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_update();
         let exited = self.drain_effects();
-        for (tab_idx, pane_id) in exited {
-            self.close_pane_on_tab(tab_idx, pane_id, event_loop);
+        if !exited.is_empty() {
+            let focused_before = self.state.tabs[self.state.active_tab].active;
+            for (_, pane_id) in exited {
+                self.close_exited_pane(pane_id, event_loop);
+            }
+            // Focus moved because the focused pane is gone: tell the pane that
+            // took its place (the keyboard paths do this in `execute_action`).
+            if let Some(tab) = self.state.tabs.get(self.state.active_tab)
+                && tab.active != focused_before
+            {
+                let (tab_idx, pane_id) = (self.state.active_tab, tab.active);
+                self.send_pane_focus_seq(tab_idx, pane_id, true);
+            }
         }
         self.redraw();
     }

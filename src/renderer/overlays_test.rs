@@ -192,6 +192,7 @@ fn draw_command_palette_empty_entries_does_not_panic() {
         "",
         &[],
         0,
+        0,
         &crate::theme::default_theme(),
     );
 }
@@ -211,6 +212,7 @@ fn draw_command_palette_with_entries_does_not_panic() {
         600,
         "sp",
         &entries,
+        entries.len(),
         0,
         &crate::theme::default_theme(),
     );
@@ -229,6 +231,7 @@ fn draw_command_palette_selected_entry_differs_from_unselected() {
         600,
         "",
         &entries,
+        entries.len(),
         0,
         &crate::theme::default_theme(),
     );
@@ -240,6 +243,7 @@ fn draw_command_palette_selected_entry_differs_from_unselected() {
         600,
         "",
         &entries,
+        entries.len(),
         1,
         &crate::theme::default_theme(),
     );
@@ -431,4 +435,24 @@ fn panel_font_metrics_returns_consistent_values() {
     assert!(fp > 0.0, "fp must be positive");
     assert!(cw > 0, "cw must be positive");
     assert!(row_h > 0, "row_h must be positive");
+}
+
+// ── close-tab confirmation ────────────────────────────────────────────────────
+
+#[test]
+fn close_tab_confirm_title_names_the_pane_count() {
+    assert_eq!(
+        close_tab_confirm_title(3),
+        "Close tab? Its 3 panes will close."
+    );
+}
+
+#[test]
+fn draw_close_tab_confirm_draws_and_dims_background() {
+    let mut r = make_renderer();
+    let theme = crate::theme::default_theme();
+    let mut buf = vec![0xff_80_80_80u32; 800 * 600];
+    r.draw_close_tab_confirm(&mut buf, 800, 600, 2, &theme);
+    assert!(buf.iter().any(|&p| ((p >> 16) & 0xFF) < 0x80));
+    assert!(buf.iter().any(|&p| p != buf[0]));
 }

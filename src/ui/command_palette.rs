@@ -42,6 +42,7 @@ static ENTRIES: &[Entry] = &[
     ("New Tab", "NewTab", "Ctrl+T", || Action::NewTab),
     ("Next Tab", "NextTab", "Ctrl+PgDn", || Action::NextTab),
     ("Previous Tab", "PrevTab", "Ctrl+PgUp", || Action::PrevTab),
+    ("Last Used Tab", "LastTab", "Ctrl+Tab", || Action::LastTab),
     ("Close Tab", "CloseTab", "Ctrl+Shift+W", || Action::CloseTab),
     ("Rename Tab", "RenameTab", "Ctrl+Shift+R", || {
         Action::RenameTab
@@ -127,6 +128,76 @@ pub fn total() -> usize {
     ENTRIES.len()
 }
 
+/// One row of the command palette: a static command or an open tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaletteItem {
+    /// Index into the static command list.
+    Command(usize),
+    /// Index of an open tab; choosing it switches to that tab.
+    Tab(usize),
+}
+
+/// The palette row text for the tab at `index`. `bar_label` is the label the
+/// tab bar shows for it (`" 2: vim "` or `" 2 "`), so both always agree.
+pub fn tab_item_label(bar_label: &str) -> String {
+    format!("Tab {}", bar_label.trim())
+}
+
+/// The shortcut shown next to a tab row: the jump-by-position key for the
+/// first nine tabs, nothing for the rest.
+pub fn tab_item_shortcut(index: usize) -> String {
+    if index >= 9 {
+        return String::new();
+    }
+    let modifier = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Alt"
+    };
+    format!("{modifier}+{}", index + 1)
+}
+
+/// The rows the palette lists for `query`: the matching commands first, then
+/// the open tabs whose row text matches (case-insensitive substring), so
+/// typing a tab's name or `tab 3` jumps to it. `tab_labels` holds the tab-bar
+/// label of every open tab, in order.
+pub fn items(query: &str, tab_labels: &[String]) -> Vec<PaletteItem> {
+    let q = query.to_lowercase();
+    let commands = filter(query).into_iter().map(PaletteItem::Command);
+    let tabs = tab_labels
+        .iter()
+        .enumerate()
+        .filter(|(_, label)| q.is_empty() || tab_item_label(label).to_lowercase().contains(&q))
+        .map(|(i, _)| PaletteItem::Tab(i));
+    commands.chain(tabs).collect()
+}
+
+/// The `(label, shortcut)` text of a palette row.
+pub fn item_text(item: PaletteItem, tab_labels: &[String]) -> (String, String) {
+    match item {
+        PaletteItem::Command(i) => (entry_label(i).to_string(), entry_shortcut(i).to_string()),
+        PaletteItem::Tab(i) => (
+            tab_labels
+                .get(i)
+                .map_or_else(String::new, |l| tab_item_label(l)),
+            tab_item_shortcut(i),
+        ),
+    }
+}
+
+/// The action a palette row runs.
+pub fn item_action(item: PaletteItem) -> Action {
+    match item {
+        PaletteItem::Command(i) => entry_action(i),
+        PaletteItem::Tab(i) => Action::GoToTab(i),
+    }
+}
+
+/// How many rows the palette holds with an empty query.
+pub fn total_items(tab_count: usize) -> usize {
+    total() + tab_count
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,5 +264,77 @@ mod tests {
         for i in 0..total() {
             let _ = entry_action(i);
         }
+    }
+
+    fn labels(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn empty_query_lists_every_command_then_every_tab() {
+        let tabs = labels(&[" 1: vim ", " 2 "]);
+        let all = items("", &tabs);
+        assert_eq!(all.len(), total_items(tabs.len()));
+        assert_eq!(all[0], PaletteItem::Command(0));
+        assert_eq!(all[total()], PaletteItem::Tab(0));
+        assert_eq!(all[total() + 1], PaletteItem::Tab(1));
+    }
+
+    #[test]
+    fn a_tab_name_finds_only_that_tab() {
+        let tabs = labels(&[" 1: vim ", " 2: logs ", " 3 "]);
+        assert_eq!(items("LOGS", &tabs), vec![PaletteItem::Tab(1)]);
+    }
+
+    #[test]
+    fn tab_and_position_finds_the_tab_without_a_name() {
+        let tabs = labels(&[" 1: vim ", " 2: logs ", " 3 "]);
+        assert_eq!(items("tab 3", &tabs), vec![PaletteItem::Tab(2)]);
+    }
+
+    #[test]
+    fn commands_stay_ahead_of_tabs_for_a_shared_query() {
+        let tabs = labels(&[" 1: vim "]);
+        let found = items("tab", &tabs);
+        assert!(matches!(found[0], PaletteItem::Command(_)));
+        assert_eq!(found.last(), Some(&PaletteItem::Tab(0)));
+    }
+
+    #[test]
+    fn a_query_matching_nothing_lists_nothing() {
+        assert!(items("xyznotexist", &labels(&[" 1: vim "])).is_empty());
+    }
+
+    #[test]
+    fn tab_row_text_matches_the_tab_bar() {
+        let tabs = labels(&[" 1: vim ", " 2 "]);
+        let (label, _) = item_text(PaletteItem::Tab(0), &tabs);
+        assert_eq!(label, "Tab 1: vim");
+        assert_eq!(item_text(PaletteItem::Tab(1), &tabs).0, "Tab 2");
+    }
+
+    #[test]
+    fn a_tab_row_for_a_closed_tab_has_no_text() {
+        assert_eq!(item_text(PaletteItem::Tab(5), &labels(&[" 1 "])).0, "");
+    }
+
+    #[test]
+    fn only_the_first_nine_tabs_show_a_shortcut() {
+        assert!(tab_item_shortcut(0).ends_with("+1"));
+        assert!(tab_item_shortcut(8).ends_with("+9"));
+        assert!(tab_item_shortcut(9).is_empty());
+    }
+
+    #[test]
+    fn a_tab_row_switches_to_its_tab_and_a_command_row_runs_the_command() {
+        assert!(matches!(
+            item_action(PaletteItem::Tab(3)),
+            Action::GoToTab(3)
+        ));
+        let new_tab = filter("New Tab")[0];
+        assert!(matches!(
+            item_action(PaletteItem::Command(new_tab)),
+            Action::NewTab
+        ));
     }
 }

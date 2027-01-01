@@ -135,6 +135,44 @@ fn default_detect_urls_value() {
 }
 
 #[test]
+fn default_opacity_value() {
+    assert_eq!(default_opacity(), 1.0);
+    assert_eq!(Config::default().window.opacity, 1.0);
+}
+
+#[test]
+fn opacity_default_applied_when_missing() {
+    let toml = r###"
+[font]
+family = "Mono"
+size = 14.0
+[window]
+width = 800
+height = 600
+title = "t"
+cursor_blink_ms = 500
+[shell]
+[colors]
+background = "#000000"
+foreground = "#ffffff"
+cursor = "#ffffff"
+selection = "#333333"
+palette = []
+"###;
+    let cfg: Config = toml::from_str(toml).expect("parse failed");
+    assert_eq!(cfg.window.opacity, 1.0);
+}
+
+#[test]
+fn opacity_round_trips_through_toml() {
+    let mut cfg = Config::default();
+    cfg.window.opacity = 0.8;
+    let s = toml::to_string_pretty(&cfg).expect("serialize failed");
+    let back: Config = toml::from_str(&s).expect("parse failed");
+    assert_eq!(back.window.opacity, 0.8);
+}
+
+#[test]
 fn detect_urls_default_applied_when_missing() {
     let toml = r###"
 [font]
@@ -158,12 +196,13 @@ palette = []
 }
 
 #[test]
-fn default_paste_confirm_lines_value() {
-    assert_eq!(default_paste_confirm_lines(), 0);
+fn default_cursor_style_value() {
+    assert_eq!(default_cursor_style(), "block");
+    assert_eq!(Config::default().window.cursor_style, "block");
 }
 
 #[test]
-fn paste_confirm_lines_default_applied_when_missing() {
+fn cursor_style_default_applied_when_missing() {
     let toml = r###"
 [font]
 family = "Mono"
@@ -182,16 +221,16 @@ selection = "#333333"
 palette = []
 "###;
     let cfg: Config = toml::from_str(toml).expect("parse failed");
-    assert_eq!(cfg.window.paste_confirm_lines, 0);
+    assert_eq!(cfg.window.cursor_style, "block");
 }
 
 #[test]
-fn paste_confirm_lines_round_trips_through_toml() {
+fn config_roundtrip_preserves_cursor_style() {
     let mut cfg = Config::default();
-    cfg.window.paste_confirm_lines = 4;
-    let s = toml::to_string(&cfg).expect("serialize failed");
-    let back: Config = toml::from_str(&s).expect("parse failed");
-    assert_eq!(back.window.paste_confirm_lines, 4);
+    cfg.window.cursor_style = "beam".into();
+    let s = toml::to_string_pretty(&cfg).expect("serialize failed");
+    let restored: Config = toml::from_str(&s).expect("deserialize failed");
+    assert_eq!(restored.window.cursor_style, "beam");
 }
 
 #[test]
@@ -319,4 +358,41 @@ fn general_update_defaults() {
     assert!(!cfg.general.auto_update_install); // silent self-replace opt-in (off)
     assert!(cfg.general.shell_integration); // OSC 133 prompt/exit badges on by default
     assert!(cfg.general.desktop_notifications); // OSC 777 desktop notifications on by default
+}
+
+#[test]
+fn default_paste_confirm_lines_value() {
+    assert_eq!(default_paste_confirm_lines(), 0);
+}
+
+#[test]
+fn paste_confirm_lines_default_applied_when_missing() {
+    let toml = r###"
+[font]
+family = "Mono"
+size = 14.0
+[window]
+width = 800
+height = 600
+title = "t"
+cursor_blink_ms = 500
+[shell]
+[colors]
+background = "#000000"
+foreground = "#ffffff"
+cursor = "#ffffff"
+selection = "#333333"
+palette = []
+"###;
+    let cfg: Config = toml::from_str(toml).expect("parse failed");
+    assert_eq!(cfg.window.paste_confirm_lines, 0);
+}
+
+#[test]
+fn paste_confirm_lines_round_trips_through_toml() {
+    let mut cfg = Config::default();
+    cfg.window.paste_confirm_lines = 4;
+    let s = toml::to_string(&cfg).expect("serialize failed");
+    let back: Config = toml::from_str(&s).expect("parse failed");
+    assert_eq!(back.window.paste_confirm_lines, 4);
 }

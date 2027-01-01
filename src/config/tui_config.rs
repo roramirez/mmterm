@@ -33,7 +33,9 @@ const F_AUTO_UPDATE_CHECK: usize = 37;
 const F_AUTO_UPDATE_INSTALL: usize = 38;
 const F_SHELL_INTEGRATION: usize = 39;
 const F_DESKTOP_NOTIFICATIONS: usize = 40;
-const F_PASTE_CONFIRM: usize = 41;
+const F_OPACITY: usize = 41;
+const F_CURSOR_STYLE: usize = 42;
+const F_PASTE_CONFIRM: usize = 43;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -302,6 +304,20 @@ impl ConfigPanel {
             kind: FieldKind::Bool,
             section: None,
         });
+        fields.push(Field {
+            label: "Opacity",
+            hint: "0.0–1.0 window background opacity",
+            value: cfg.window.opacity.to_string(),
+            kind: FieldKind::Float,
+            section: None,
+        });
+        fields.push(Field {
+            label: "Cursor Style",
+            hint: "← / → to cycle: block, beam, underline",
+            value: cfg.window.cursor_style.clone(),
+            kind: FieldKind::Select(vec!["block".into(), "beam".into(), "underline".into()]),
+            section: None,
+        });
 
         fields.push(Field {
             label: "Paste Confirm Lines",
@@ -477,16 +493,21 @@ impl ConfigPanel {
         None
     }
 
-    /// Toggle the collapsed state of the section whose header is at `selected`.
-    /// No-op if the selected field is not a section header.
+    /// Toggle the collapsed state of the section the selected field belongs
+    /// to. It works from any field of the section, not only from its first one;
+    /// when the section collapses the selection moves to its header, the only
+    /// row of it left on screen.
     pub fn toggle_collapse(&mut self) {
-        let Some(sec) = self.fields[self.selected].section else {
+        let Some(sec) = self.section_of(self.selected) else {
             return;
         };
         if self.collapsed.contains(sec) {
             self.collapsed.remove(sec);
         } else {
             self.collapsed.insert(sec);
+            if let Some(header) = self.fields.iter().position(|f| f.section == Some(sec)) {
+                self.selected = header;
+            }
         }
         // Clamp selected to remain within the (updated) visible set.
         let vis = self.visible_indices();
@@ -586,7 +607,13 @@ impl ConfigPanel {
         let next = ((cur as i32 + delta).rem_euclid(len as i32)) as usize;
         let name = options[next].clone();
         field.value = name.clone();
-        ConfigAction::PreviewTheme(name)
+        // Only the Theme field triggers a live preview; other Select fields
+        // (e.g. Cursor Style) just update their value.
+        if self.selected == F_THEME_NAME {
+            ConfigAction::PreviewTheme(name)
+        } else {
+            ConfigAction::None
+        }
     }
 
     fn validate(&self, val: &str) -> bool {
@@ -633,6 +660,10 @@ impl ConfigPanel {
         let detect_urls = get(F_DETECT_URLS)
             .parse::<bool>()
             .map_err(|_| "Invalid detect_urls — use true or false")?;
+        let opacity = get(F_OPACITY)
+            .parse::<f32>()
+            .map_err(|_| "Invalid opacity")?
+            .clamp(0.0, 1.0);
         let paste_confirm_lines = get(F_PASTE_CONFIRM)
             .parse::<usize>()
             .map_err(|_| "Invalid paste_confirm_lines")?;
@@ -690,6 +721,8 @@ impl ConfigPanel {
             .parse::<bool>()
             .map_err(|_| "Invalid desktop_notifications — use true or false")?;
 
+        let cursor_style = get(F_CURSOR_STYLE);
+
         Ok(Config {
             font: FontConfig { family, size },
             window: WindowConfig {
@@ -699,6 +732,8 @@ impl ConfigPanel {
                 cursor_blink_ms: blink_ms,
                 inactive_dim,
                 detect_urls,
+                opacity,
+                cursor_style,
                 paste_confirm_lines,
             },
             shell: ShellConfig { program: shell },

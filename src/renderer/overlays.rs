@@ -98,6 +98,11 @@ fn hint_text_y(top: u32, bottom: u32, line_h: u32, bh: u32) -> u32 {
     }
 }
 
+/// First line of the close-tab dialog for a tab holding `pane_count` panes.
+fn close_tab_confirm_title(pane_count: usize) -> String {
+    format!("Close tab? Its {pane_count} panes will close.")
+}
+
 fn collapse_indicator(is_collapsed: bool) -> &'static str {
     if is_collapsed { "[+]" } else { "[-]" }
 }
@@ -413,7 +418,6 @@ impl Renderer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     fn draw_config_panel_row(
         &mut self,
         buf: &mut [u32],
@@ -577,7 +581,8 @@ impl Renderer {
         );
     }
 
-    /// `entries` is a slice of `(label, shortcut)` pairs — e.g. `("Split Vertical", "Ctrl+W s")`.
+    /// `entries` is a slice of `(label, shortcut)` pairs — e.g. `("Split Vertical", "Ctrl+W s")`;
+    /// `total` is how many rows exist before filtering.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_command_palette(
         &mut self,
@@ -586,6 +591,7 @@ impl Renderer {
         bh: u32,
         query: &str,
         entries: &[(&str, &str)],
+        total: usize,
         selected: usize,
         theme: &ResolvedTheme,
     ) {
@@ -621,7 +627,7 @@ impl Renderer {
         );
 
         // Entry count indicator
-        let count_str = format!("{}/{}", entries.len(), crate::ui::command_palette::total());
+        let count_str = format!("{}/{}", entries.len(), total);
         let count_x = px + panel_w - cw * count_str.len() as u32 - pad;
         self.draw_str(buf, bw, bh, count_x, py + 4, &count_str, fp, false, c.dim);
 
@@ -816,6 +822,31 @@ impl Renderer {
         );
     }
 
+    /// Confirmation shown before closing a tab that holds several panes.
+    pub fn draw_close_tab_confirm(
+        &mut self,
+        buf: &mut [u32],
+        bw: u32,
+        bh: u32,
+        pane_count: usize,
+        theme: &ResolvedTheme,
+    ) {
+        dim_buffer(buf);
+        let title = close_tab_confirm_title(pane_count);
+        let lines = [title.as_str(), "[y] Yes   [n / Esc] Cancel"];
+        let fg = [color_u32(theme.foreground), color_u32(theme.palette[8])];
+        self.draw_confirm_dialog(
+            buf,
+            bw,
+            bh,
+            &lines,
+            &fg,
+            color_u32(theme.background),
+            color_u32(theme.palette[1]),
+        );
+    }
+
+    /// Confirmation shown before pasting clipboard text of `lines` lines.
     pub fn draw_paste_confirm(
         &mut self,
         buf: &mut [u32],
