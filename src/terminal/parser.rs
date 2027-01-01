@@ -143,6 +143,7 @@ impl Performer<'_> {
                 for r in (row + 1)..self.grid.rows {
                     self.grid.clear_line(r);
                 }
+                self.forget_erased_prompts(if col == 0 { row } else { row + 1 });
             }
             1 => {
                 self.erase_partial_row(row, 0, col + 1);
@@ -150,8 +151,23 @@ impl Performer<'_> {
                     self.grid.clear_line(r);
                 }
             }
-            2 | 3 => self.grid.clear_screen(),
+            2 | 3 => {
+                self.grid.clear_screen();
+                self.forget_erased_prompts(0);
+            }
             _ => {}
+        }
+    }
+
+    /// The live-grid rows `from_row` and below were erased: the prompts that
+    /// started there are gone. When the shell is at its prompt and the cursor
+    /// sits in the erased area, it is about to redraw that prompt from the
+    /// cursor row (Ctrl-L sends `CSI H CSI 2 J` without a new OSC 133 A), so
+    /// the mark moves there instead of being lost.
+    fn forget_erased_prompts(&mut self, from_row: usize) {
+        let had_mark = self.grid.drop_live_prompt_marks(from_row);
+        if had_mark && self.grid.at_prompt() && self.grid.cursor_row >= from_row {
+            self.grid.mark_prompt_start();
         }
     }
 
@@ -553,6 +569,7 @@ fn osc_shell_integration(grid: &mut Grid, params: &[&[u8]]) {
         b"A" => {
             grid.last_exit_code = None;
             grid.shell_state = ShellState::PromptStart;
+            grid.mark_prompt_start();
         }
         b"B" => grid.shell_state = ShellState::Prompt,
         b"C" => grid.shell_state = ShellState::Running,

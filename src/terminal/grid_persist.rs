@@ -92,6 +92,9 @@ impl Grid {
     fn set_scrollback_rows(&mut self, rows: Vec<(Vec<Cell>, bool)>) {
         self.scrollback.clear();
         self.scrollback_wrapped.clear();
+        // The restored text carries no prompt marks, and the rows any earlier
+        // mark pointed at are replaced.
+        self.prompt_marks.clear();
         for (row, soft_wrap) in rows {
             self.push_scrollback(row, soft_wrap);
         }

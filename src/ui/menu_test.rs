@@ -279,3 +279,34 @@ fn queue_returns_commands_oldest_first_and_empties() {
 fn empty_queue_takes_nothing() {
     assert!(CommandQueue::new().take().is_empty());
 }
+
+#[test]
+fn prompt_jumps_are_in_the_edit_menu_without_a_shortcut() {
+    assert!(matches!(
+        action_for_tag(tag_of("Previous Prompt")),
+        Some(Action::PromptPrev)
+    ));
+    assert!(matches!(
+        action_for_tag(tag_of("Next Prompt")),
+        Some(Action::PromptNext)
+    ));
+    // `[` / `]` are plain Normal-mode keys, not Cmd shortcuts: no label.
+    for (_, title, key, _) in commands() {
+        if title.ends_with("Prompt") {
+            assert!(key.is_empty(), "{title} shows a shortcut");
+        }
+    }
+    let edit = menu_bar()
+        .into_iter()
+        .find(|m| m.title == "Edit")
+        .expect("Edit menu");
+    let titles: Vec<&str> = edit
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Command { title, .. } => Some(*title),
+            _ => None,
+        })
+        .collect();
+    assert!(titles.contains(&"Previous Prompt") && titles.contains(&"Next Prompt"));
+}

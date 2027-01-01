@@ -1506,3 +1506,264 @@ fn decrqm_reports_synchronized_output() {
     p.process(b"\x1b[?2026h\x1b[?2026$p");
     assert_eq!(p.grid.pending_responses, b"\x1b[?2026;1$y");
 }
+
+// ── OSC 133 prompt marks ─────────────────────────────────────────────────────
+
+/// Text of every row a prompt mark points at, oldest first. Checking the text
+/// (not the row number) proves each mark still sits on its prompt line.
+fn marked_rows(g: &Grid) -> Vec<String> {
+    let sb_len = g.scrollback.len();
+    g.prompt_marks
+        .iter()
+        .map(|abs| {
+            let text: String = if abs < sb_len {
+                g.scrollback[abs].iter().map(|c| c.c).collect()
+            } else {
+                (0..g.cols).map(|c| g.cell(c, abs - sb_len).c).collect()
+            };
+            text.trim_end().to_string()
+        })
+        .collect()
+}
+
+/// A prompt (OSC 133 A), the command typed on it, and `lines` lines of output.
+fn run_command(p: &mut TestParser, cmd: &str, lines: usize) {
+    p.process(b"\x1b]133;A\x07");
+    p.process(format!("$ {cmd}\r\n").as_bytes());
+    for i in 0..lines {
+        p.process(format!("{cmd} out {i}\r\n").as_bytes());
+    }
+}
+
+#[test]
+fn osc_133_a_marks_the_cursor_row() {
+    let mut p = make_parser(20, 5);
+    p.process(b"one\r\ntwo\r\n");
+    p.process(b"\x1b]133;A\x07$ ");
+    assert_eq!(p.grid.prompt_marks.iter().collect::<Vec<_>>(), vec![2]);
+    assert_eq!(marked_rows(&p.grid), vec!["$"]);
+}
+
+#[test]
+fn osc_133_b_c_d_do_not_add_marks() {
+    let mut p = make_parser(20, 5);
+    p.process(b"\x1b]133;B\x07\x1b]133;C\x07\x1b]133;D;0\x07");
+    assert!(p.grid.prompt_marks.is_empty());
+}
+
+#[test]
+fn osc_133_a_twice_on_the_same_row_marks_once() {
+    let mut p = make_parser(20, 5);
+    p.process(b"\x1b]133;A\x07\x1b]133;A\x07$ ");
+    assert_eq!(p.grid.prompt_marks.len(), 1);
+}
+
+#[test]
+fn prompt_marks_follow_their_lines_into_scrollback() {
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 6);
+    run_command(&mut p, "second", 6);
+    run_command(&mut p, "third", 1);
+    assert!(p.grid.scrollback.len() > 10);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second", "$ third"]);
+}
+
+#[test]
+fn prompt_marks_shift_and_drop_when_scrollback_evicts() {
+    let mut p = make_parser(20, 5);
+    p.grid.scrollback_max = 8;
+    run_command(&mut p, "first", 4);
+    run_command(&mut p, "second", 4);
+    // "$ first" is still within the 8 scrollback lines + 5 live rows.
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second"]);
+    run_command(&mut p, "third", 4);
+    // Now it has been evicted; the others moved up and still match.
+    assert_eq!(p.grid.scrollback.len(), 8);
+    assert_eq!(marked_rows(&p.grid), vec!["$ second", "$ third"]);
+    run_command(&mut p, "fourth", 20);
+    assert_eq!(marked_rows(&p.grid), Vec::<String>::new());
+}
+
+#[test]
+fn prompt_marks_stay_bounded_with_full_scrollback() {
+    let mut p = make_parser(20, 5);
+    p.grid.scrollback_max = 10;
+    for i in 0..200 {
+        run_command(&mut p, &format!("c{i}"), 0);
+    }
+    // At most one mark per row that still exists.
+    assert!(p.grid.prompt_marks.len() <= 10 + 5);
+    let rows = marked_rows(&p.grid);
+    assert_eq!(rows.last().map(String::as_str), Some("$ c199"));
+    assert!(rows.iter().all(|r| r.starts_with("$ c")));
+}
+
+#[test]
+fn prompt_marks_are_not_recorded_in_alternate_screen() {
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 6);
+    let before = marked_rows(&p.grid);
+    p.process(b"\x1b[?1049h");
+    assert!(p.grid.prompt_marks.is_empty());
+    p.process(b"\x1b]133;A\x07fake prompt\r\n");
+    // Scrolling inside the alternate screen must not disturb the saved marks.
+    for _ in 0..20 {
+        p.process(b"alt line\r\n");
+    }
+    assert!(p.grid.prompt_marks.is_empty());
+    p.process(b"\x1b[?1049l");
+    assert_eq!(marked_rows(&p.grid), before);
+    assert_eq!(before, vec!["$ first"]);
+}
+
+#[test]
+fn erase_display_all_drops_live_marks_and_keeps_scrollback_ones() {
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 6);
+    run_command(&mut p, "second", 1);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second"]);
+    // A program clears the screen while a command runs.
+    p.process(b"\x1b]133;C\x07\x1b[H\x1b[2J");
+    assert_eq!(marked_rows(&p.grid), vec!["$ first"]);
+}
+
+#[test]
+fn erase_display_3_also_drops_live_marks() {
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 1);
+    p.process(b"\x1b]133;C\x07\x1b[H\x1b[3J");
+    assert!(p.grid.prompt_marks.is_empty());
+}
+
+#[test]
+fn clear_screen_at_the_prompt_moves_the_mark_to_the_redrawn_prompt() {
+    // Ctrl-L: the shell clears and redraws its prompt at the top without
+    // sending OSC 133 A again.
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 1);
+    p.process(b"\x1b]133;A\x07$ ");
+    assert_eq!(p.grid.cursor_row, 2);
+    p.process(b"\x1b[H\x1b[2J$ typed");
+    assert_eq!(p.grid.prompt_marks.iter().collect::<Vec<_>>(), vec![0]);
+    assert_eq!(marked_rows(&p.grid), vec!["$ typed"]);
+}
+
+#[test]
+fn erase_below_drops_marks_under_the_cursor_only() {
+    let mut p = make_parser(20, 6);
+    run_command(&mut p, "first", 1);
+    run_command(&mut p, "second", 1);
+    // Cursor to row 2, column 3, while a command runs: rows 3.. are erased.
+    p.process(b"\x1b]133;C\x07\x1b[3;4H\x1b[J");
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ s"]);
+    // From column 0 the cursor row is erased too.
+    p.process(b"\x1b[3;1H\x1b[J");
+    assert_eq!(marked_rows(&p.grid), vec!["$ first"]);
+}
+
+#[test]
+fn erase_below_from_the_prompt_row_keeps_its_mark() {
+    // The line editor redraws the prompt with CR + erase-below.
+    let mut p = make_parser(20, 5);
+    p.process(b"x\r\n\x1b]133;A\x07$ abc");
+    p.process(b"\r\x1b[J$ abd");
+    assert_eq!(marked_rows(&p.grid), vec!["$ abd"]);
+}
+
+#[test]
+fn erase_above_leaves_marks_alone() {
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 1);
+    p.process(b"\x1b[1J");
+    assert_eq!(p.grid.prompt_marks.len(), 1);
+}
+
+#[test]
+fn full_reset_clears_prompt_marks() {
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 8);
+    run_command(&mut p, "second", 1);
+    p.process(b"\x1bc");
+    assert!(p.grid.prompt_marks.is_empty());
+    // Marks recorded afterwards start from the empty scrollback again.
+    p.process(b"\x1b]133;A\x07$ ");
+    assert_eq!(p.grid.prompt_marks.iter().collect::<Vec<_>>(), vec![0]);
+}
+
+#[test]
+fn prompt_marks_follow_reflow_to_a_narrower_grid() {
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 0);
+    p.process(b"a line longer than ten columns\r\n");
+    run_command(&mut p, "second", 0);
+    p.process(b"another long line of output!\r\n");
+    p.process(b"more\r\nand more\r\n");
+    run_command(&mut p, "third", 0);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second", "$ third"]);
+    p.grid.resize(10, 5);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second", "$ third"]);
+}
+
+#[test]
+fn prompt_marks_follow_reflow_to_a_wider_grid() {
+    let mut p = make_parser(10, 5);
+    run_command(&mut p, "first", 0);
+    p.process(b"a line longer than ten columns\r\n");
+    run_command(&mut p, "second", 0);
+    p.process(b"another long line of output!\r\n");
+    p.process(b"more\r\nand more\r\n");
+    run_command(&mut p, "third", 0);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second", "$ third"]);
+    p.grid.resize(40, 5);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second", "$ third"]);
+}
+
+#[test]
+fn prompt_marks_survive_changing_only_the_row_count() {
+    let mut p = make_parser(20, 6);
+    run_command(&mut p, "first", 8);
+    run_command(&mut p, "second", 1);
+    run_command(&mut p, "third", 0);
+    p.grid.resize(20, 3);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second", "$ third"]);
+    p.grid.resize(20, 9);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second", "$ third"]);
+}
+
+#[test]
+fn prompt_marks_dropped_when_reflow_overflows_the_scrollback() {
+    let mut p = make_parser(20, 4);
+    p.grid.scrollback_max = 6;
+    run_command(&mut p, "first", 0);
+    for _ in 0..4 {
+        p.process(b"twenty columns wide!\r\n");
+    }
+    run_command(&mut p, "second", 0);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first", "$ second"]);
+    // At 5 columns every long line takes 4 rows: "$ first" no longer fits.
+    p.grid.resize(5, 4);
+    assert_eq!(p.grid.scrollback.len(), 6);
+    assert!(marked_rows(&p.grid).iter().all(|r| r == "$ sec"));
+    assert!(p.grid.prompt_marks.len() <= 1);
+}
+
+#[test]
+fn prompt_marks_untouched_by_resize_in_alternate_screen() {
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 8);
+    p.process(b"\x1b[?1049h");
+    p.grid.resize(20, 8);
+    p.process(b"\x1b[?1049l");
+    assert_eq!(marked_rows(&p.grid), vec!["$ first"]);
+}
+
+#[test]
+fn prompt_marks_with_a_scroll_region_keep_scrollback_marks_on_resize() {
+    // With a scroll region set the live grid is not reflowed; marks in the
+    // scrollback still follow their text.
+    let mut p = make_parser(20, 5);
+    run_command(&mut p, "first", 8);
+    p.process(b"\x1b[2;4r");
+    p.grid.resize(10, 5);
+    assert_eq!(marked_rows(&p.grid), vec!["$ first"]);
+}

@@ -134,6 +134,9 @@ pub(crate) fn menu_bar() -> Vec<Menu> {
                 Item::Separator,
                 command("Find…", "", false, || Action::SearchOpen),
                 command("Clear Scrollback", "k", true, || Action::ClearScrollback),
+                Item::Separator,
+                command("Previous Prompt", "", false, || Action::PromptPrev),
+                command("Next Prompt", "", false, || Action::PromptNext),
             ],
         },
         Menu {

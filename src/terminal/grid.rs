@@ -1,3 +1,4 @@
+use super::prompt_marks::{PromptMarks, ReflowMap, logical_line_starts};
 use super::sixel::SixelImage;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -166,6 +167,7 @@ struct SavedScreen {
     scrollback_wrapped: VecDeque<bool>,
     row_wrapped: Vec<bool>,
     current_url: Option<Arc<String>>,
+    prompt_marks: PromptMarks,
 }
 
 pub struct Grid {
@@ -258,6 +260,10 @@ pub struct Grid {
     pub pending_notification: Option<(String, String)>,
     // Last graphic character written; used by REP (CSI Ps b) to repeat it
     pub last_printed: Option<char>,
+    /// Rows where a shell prompt started (OSC 133 A), in the absolute row
+    /// space of scrollback search. Primary screen only: while the alternate
+    /// screen is active they are parked with the saved primary screen.
+    pub prompt_marks: PromptMarks,
 }
 
 /// Longest time frames are held for a synchronized update (`?2026`). A program
@@ -352,6 +358,7 @@ impl Grid {
             pending_command_exit: None,
             pending_notification: None,
             last_printed: None,
+            prompt_marks: PromptMarks::default(),
         }
     }
 
@@ -383,6 +390,7 @@ impl Grid {
             scrollback_wrapped: std::mem::take(&mut self.scrollback_wrapped),
             row_wrapped: std::mem::replace(&mut self.row_wrapped, vec![false; self.rows]),
             current_url: self.current_url.take(),
+            prompt_marks: std::mem::take(&mut self.prompt_marks),
         });
         self.cursor_col = 0;
         self.cursor_row = 0;
@@ -433,6 +441,7 @@ impl Grid {
             self.row_wrapped = saved.row_wrapped;
             self.row_wrapped.resize(self.rows, false);
             self.current_url = saved.current_url;
+            self.prompt_marks = saved.prompt_marks;
             self.images.clear();
         }
     }
@@ -505,22 +514,66 @@ impl Grid {
         if self.scrollback.len() > self.scrollback_max {
             self.scrollback.pop_front();
             self.scrollback_wrapped.pop_front();
+            self.prompt_marks.evict(1);
         }
+    }
+
+    /// Remember that a shell prompt starts on the cursor row (OSC 133 A).
+    /// Ignored in the alternate screen, which has no scrollback to jump in.
+    pub fn mark_prompt_start(&mut self) {
+        if self.alternate_saved.is_none() {
+            self.prompt_marks
+                .record(self.scrollback.len() + self.cursor_row);
+        }
+    }
+
+    /// Forget the prompt marks on live-grid rows `from_row` and below, after
+    /// those rows were erased. Returns whether any mark was dropped.
+    pub fn drop_live_prompt_marks(&mut self, from_row: usize) -> bool {
+        self.prompt_marks
+            .truncate_from(self.scrollback.len() + from_row)
+    }
+
+    /// Whether the shell is drawing or showing its prompt (OSC 133 A / B).
+    pub fn at_prompt(&self) -> bool {
+        matches!(
+            self.shell_state,
+            ShellState::PromptStart | ShellState::Prompt
+        )
+    }
+
+    /// Drop the whole scrollback (the live grid is left alone).
+    pub fn clear_scrollback(&mut self) {
+        let dropped = self.scrollback.len();
+        self.scrollback.clear();
+        self.scrollback_wrapped.clear();
+        self.prompt_marks.evict(dropped);
     }
 
     /// Reflow scrollback lines to fit `new_cols`. Returns the signed change in
     /// scrollback line count so callers can adjust their `scroll_offset`.
-    fn reflow_scrollback(&mut self, new_cols: usize) -> isize {
+    fn reflow_scrollback(&mut self, new_cols: usize, mut map: Option<&mut ReflowMap>) -> isize {
         let old_len = self.scrollback.len() as isize;
         let blank = self.blank_cell();
         let default_bg = self.default_bg;
+        let old_starts = match map {
+            Some(_) => logical_line_starts(self.scrollback_wrapped.iter().copied()),
+            None => Vec::new(),
+        };
 
         let rows = self
             .scrollback
             .drain(..)
             .zip(self.scrollback_wrapped.drain(..));
-        for line in Self::join_logical_lines(rows, default_bg) {
-            for (chunk, soft_wrap) in Self::split_logical_line(&line, new_cols, &blank) {
+        for (li, line) in Self::join_logical_lines(rows, default_bg)
+            .iter()
+            .enumerate()
+        {
+            let chunks = Self::split_logical_line(line, new_cols, &blank);
+            if let (Some(map), Some(&old_start)) = (map.as_deref_mut(), old_starts.get(li)) {
+                map.push_line(old_start, chunks.len());
+            }
+            for (chunk, soft_wrap) in chunks {
                 self.push_scrollback(chunk, soft_wrap);
             }
         }
@@ -568,11 +621,21 @@ impl Grid {
         )
     }
 
-    fn reflow_live_grid(&mut self, new_cols: usize, new_rows: usize) -> isize {
+    fn reflow_live_grid(
+        &mut self,
+        new_cols: usize,
+        new_rows: usize,
+        old_sb_len: usize,
+        mut map: Option<&mut ReflowMap>,
+    ) -> isize {
         let old_cols = self.cols;
         let old_rows = self.rows;
         let blank = self.blank_cell();
         let default_bg = self.default_bg;
+        let old_starts = match map {
+            Some(_) => logical_line_starts(self.row_wrapped.iter().copied()),
+            None => Vec::new(),
+        };
 
         let (cursor_ll, cursor_lc) = Self::cursor_logical_pos(
             &self.row_wrapped,
@@ -598,6 +661,9 @@ impl Grid {
         for (li, line) in logical_lines.iter().enumerate() {
             let first_row = new_rows_data.len();
             let chunks = Self::split_logical_line(line, new_cols, &blank);
+            if let (Some(map), Some(&old_start)) = (map.as_deref_mut(), old_starts.get(li)) {
+                map.push_line(old_sb_len + old_start, chunks.len());
+            }
             if li == cursor_ll {
                 new_cursor = Self::reposition_cursor_after_reflow(
                     cursor_lc,
@@ -633,10 +699,19 @@ impl Grid {
     }
 
     pub fn resize(&mut self, cols: usize, rows: usize) -> isize {
+        // Prompt marks follow their text through the reflow. The map is only
+        // built when there is something to move.
+        let old_sb_len = self.scrollback.len();
+        let (old_marks, evicted_before) = self.prompt_marks.begin_reflow();
+        let mut map = (!old_marks.is_empty()).then(|| ReflowMap::new(self.cols, cols));
+
         // Reflow scrollback first (reads self.cols for trimming logic).
         let mut delta = if cols != self.cols {
-            self.reflow_scrollback(cols)
+            self.reflow_scrollback(cols, map.as_mut())
         } else {
+            if let Some(map) = map.as_mut() {
+                map.keep_prefix(old_sb_len);
+            }
             0
         };
 
@@ -647,8 +722,11 @@ impl Grid {
             && self.scroll_top == 0
             && self.alternate_saved.is_none()
         {
-            delta += self.reflow_live_grid(cols, rows);
+            delta += self.reflow_live_grid(cols, rows, old_sb_len, map.as_mut());
             // self.cells, row_wrapped, cursor already updated by reflow_live_grid.
+            if let Some(map) = map.as_mut() {
+                map.set_old_end(old_sb_len + self.rows);
+            }
         } else {
             // Naive resize: copy cells, truncate or extend.
             let blank = self.blank_cell();
@@ -664,6 +742,18 @@ impl Grid {
             self.row_wrapped.resize(rows, false);
             self.cursor_col = self.cursor_col.min(cols.saturating_sub(1));
             self.cursor_row = self.cursor_row.min(rows.saturating_sub(1));
+            // Live rows keep their place; the ones cut off are gone.
+            if let Some(map) = map.as_mut() {
+                for r in 0..copy_rows {
+                    map.push_line(old_sb_len + r, 1);
+                }
+                map.set_old_end(old_sb_len + copy_rows);
+            }
+        }
+
+        if let Some(map) = map {
+            let produced = old_marks.iter().filter_map(|&row| map.map(row));
+            self.prompt_marks.finish_reflow(produced, evicted_before);
         }
 
         self.cols = cols;
@@ -971,6 +1061,7 @@ impl Grid {
         self.cells = vec![self.blank_cell(); self.cols * self.rows];
         self.scrollback.clear();
         self.scrollback_wrapped.clear();
+        self.prompt_marks.clear();
         self.row_wrapped = vec![false; self.rows];
 
         self.cursor_col = 0;
