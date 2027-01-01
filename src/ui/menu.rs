@@ -122,6 +122,10 @@ pub(crate) fn menu_bar() -> Vec<Menu> {
                 Item::Separator,
                 command("Close Pane", "", false, || Action::ClosePane),
                 command("Close Tab", "w", true, || Action::CloseTab),
+                command("Close Other Tabs", "", false, || Action::CloseOtherTabs),
+                command("Close Tabs to the Right", "", false, || {
+                    Action::CloseTabsRight
+                }),
             ],
         },
         Menu {

@@ -146,6 +146,58 @@ pub fn close_tab_decision(tab_count: usize, pane_count: usize) -> CloseTabDecisi
     }
 }
 
+/// Which tabs a "close several tabs" command takes away. The active tab is
+/// never one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseTabsScope {
+    /// Every tab except the active one.
+    Others,
+    /// Every tab to the right of the active one.
+    Right,
+}
+
+/// Indices of the tabs a "close several tabs" command closes, in ascending
+/// order. Empty when there is nothing to close: a single tab, the active tab
+/// already rightmost for [`CloseTabsScope::Right`], or an `active` out of range.
+pub fn close_tabs_targets(scope: CloseTabsScope, active: usize, count: usize) -> Vec<usize> {
+    if active >= count {
+        return Vec::new();
+    }
+    match scope {
+        CloseTabsScope::Others => (0..count).filter(|&i| i != active).collect(),
+        CloseTabsScope::Right => (active + 1..count).collect(),
+    }
+}
+
+/// Whether closing `tab_count` tabs holding `pane_count` panes in total asks
+/// first: always, unless it is one tab with at most one pane (which closes
+/// right away, like closing that tab on its own would).
+pub fn close_tabs_needs_confirm(tab_count: usize, pane_count: usize) -> bool {
+    tab_count > 1 || pane_count > 1
+}
+
+/// Index of the active tab once the tabs of `scope` are gone.
+pub fn active_after_close_tabs(scope: CloseTabsScope, active: usize) -> usize {
+    match scope {
+        CloseTabsScope::Others => 0,
+        CloseTabsScope::Right => active,
+    }
+}
+
+/// The "last used tab" index once the tabs of `scope` are gone: kept only if
+/// that tab survived, which can only be a tab to the left of the active one
+/// when closing to the right.
+pub fn last_tab_after_close_tabs(
+    last: Option<usize>,
+    scope: CloseTabsScope,
+    active: usize,
+) -> Option<usize> {
+    match scope {
+        CloseTabsScope::Others => None,
+        CloseTabsScope::Right => last.filter(|&l| l < active),
+    }
+}
+
 /// Returns `true` when closing the active pane would quit the app: it is the
 /// only pane of the only tab.
 pub fn close_pane_quits(tab_count: usize, pane_count: usize) -> bool {

@@ -2,7 +2,8 @@ use crate::input::keybindings::Action;
 
 type Entry = (&'static str, &'static str, &'static str, fn() -> Action);
 
-/// (human label, internal code, keyboard shortcut, action factory)
+/// (human label, internal code, keyboard shortcut, action factory).
+/// The shortcut is "" for a command that has no key binding.
 static ENTRIES: &[Entry] = &[
     ("Split Horizontal", "SplitH", "Ctrl+W v", || Action::SplitH),
     ("Split Vertical", "SplitV", "Ctrl+W s", || Action::SplitV),
@@ -44,6 +45,12 @@ static ENTRIES: &[Entry] = &[
     ("Previous Tab", "PrevTab", "Ctrl+PgUp", || Action::PrevTab),
     ("Last Used Tab", "LastTab", "Ctrl+Tab", || Action::LastTab),
     ("Close Tab", "CloseTab", "Ctrl+Shift+W", || Action::CloseTab),
+    ("Close Other Tabs", "CloseOtherTabs", "", || {
+        Action::CloseOtherTabs
+    }),
+    ("Close Tabs to the Right", "CloseTabsRight", "", || {
+        Action::CloseTabsRight
+    }),
     ("Rename Tab", "RenameTab", "Ctrl+Shift+R", || {
         Action::RenameTab
     }),
@@ -244,11 +251,37 @@ mod tests {
         assert!(codes.contains(&"CloseTab"));
     }
 
+    /// Commands reachable only from the palette and the menu bar. Every other
+    /// entry must show its key binding.
+    const NO_KEY_BINDING: &[&str] = &["CloseOtherTabs", "CloseTabsRight"];
+
     #[test]
-    fn all_entries_have_shortcut() {
+    fn all_entries_with_a_key_binding_show_it() {
         for i in 0..total() {
-            assert!(!entry_shortcut(i).is_empty(), "entry {} has no shortcut", i);
+            let has_shortcut = !entry_shortcut(i).is_empty();
+            let keyless = NO_KEY_BINDING.contains(&entry_code(i));
+            assert_eq!(
+                has_shortcut,
+                !keyless,
+                "entry {} shortcut {:?}",
+                entry_code(i),
+                entry_shortcut(i)
+            );
         }
+    }
+
+    #[test]
+    fn close_several_tabs_commands_are_listed() {
+        let others = filter("Close Other Tabs");
+        assert_eq!(others.len(), 1);
+        assert!(matches!(entry_action(others[0]), Action::CloseOtherTabs));
+        let right = filter("Close Tabs to the Right");
+        assert_eq!(right.len(), 1);
+        assert!(matches!(entry_action(right[0]), Action::CloseTabsRight));
+        // Both turn up when looking for tab commands.
+        let codes: Vec<&str> = filter("close").iter().map(|&i| entry_code(i)).collect();
+        assert!(codes.contains(&"CloseOtherTabs"));
+        assert!(codes.contains(&"CloseTabsRight"));
     }
 
     #[test]

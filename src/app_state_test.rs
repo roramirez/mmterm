@@ -1750,6 +1750,10 @@ fn tab_bar_mouse_is_blocked_while_a_dialog_or_prompt_is_open() {
     assert!(s.tab_bar_mouse_blocked());
     s.close_tab_pending = false;
 
+    s.close_tabs_pending = Some(CloseTabsScope::Others);
+    assert!(s.tab_bar_mouse_blocked());
+    s.close_tabs_pending = None;
+
     s.dispatch_action(Action::RenameTab);
     assert!(s.tab_bar_mouse_blocked());
     s.tab_mut().mode = InputMode::QuitSave;
@@ -2047,4 +2051,231 @@ fn visual_swap_anchor_preserves_linewise() {
     };
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
+}
+
+// ── Close other tabs / close tabs to the right ────────────────────────────
+
+use crate::ui::tabs::CloseTabsScope;
+
+/// `n` empty tabs named "t0".."t{n-1}", with the tab at `active` in front.
+fn make_named_tabs(n: usize, active: usize) -> AppState {
+    let mut s = make_state_no_restore();
+    for i in 0..n {
+        s.add_empty_tab();
+        s.tabs[i].name = Some(format!("t{i}"));
+    }
+    s.active_tab = active;
+    s
+}
+
+fn tab_names(s: &AppState) -> Vec<&str> {
+    s.tabs.iter().filter_map(|t| t.name.as_deref()).collect()
+}
+
+fn closes_tabs(effects: &[AppEffect]) -> Option<CloseTabsScope> {
+    effects.iter().find_map(|e| match e {
+        AppEffect::CloseTabs(scope) => Some(*scope),
+        _ => None,
+    })
+}
+
+fn never_quits(effects: &[AppEffect]) -> bool {
+    !effects.iter().any(|e| {
+        matches!(
+            e,
+            AppEffect::Quit
+                | AppEffect::QuitPending
+                | AppEffect::SaveSessionAndQuit
+                | AppEffect::CloseTab
+        )
+    })
+}
+
+#[test]
+fn close_other_tabs_with_a_single_tab_does_nothing() {
+    // With and without session restore: it must never reach the quit flow.
+    for mut s in [make_state_with_tabs(1), make_named_tabs(1, 0)] {
+        let effects = s.dispatch_action(Action::CloseOtherTabs);
+        assert!(effects.is_empty());
+        assert!(s.close_tabs_pending.is_none());
+        assert!(!s.quit_pending);
+        assert!(matches!(s.mode(), InputMode::Insert));
+        assert_eq!(s.tabs.len(), 1);
+    }
+}
+
+#[test]
+fn close_tabs_right_with_a_single_tab_does_nothing() {
+    let mut s = make_named_tabs(1, 0);
+    assert!(s.dispatch_action(Action::CloseTabsRight).is_empty());
+    assert!(s.close_tabs_pending.is_none());
+    assert!(!s.quit_pending);
+}
+
+#[test]
+fn close_tabs_right_on_the_rightmost_tab_does_nothing() {
+    let mut s = make_named_tabs(4, 3);
+    assert!(s.dispatch_action(Action::CloseTabsRight).is_empty());
+    assert!(s.close_tabs_pending.is_none());
+    assert_eq!(s.tabs.len(), 4);
+}
+
+#[test]
+fn closing_one_single_pane_tab_needs_no_confirmation() {
+    let mut s = make_named_tabs(2, 0);
+    let effects = s.dispatch_action(Action::CloseOtherTabs);
+    assert_eq!(closes_tabs(&effects), Some(CloseTabsScope::Others));
+    assert!(s.close_tabs_pending.is_none());
+
+    let mut s = make_named_tabs(3, 1);
+    let effects = s.dispatch_action(Action::CloseTabsRight);
+    assert_eq!(closes_tabs(&effects), Some(CloseTabsScope::Right));
+    assert!(s.close_tabs_pending.is_none());
+}
+
+#[test]
+fn closing_several_tabs_asks_once_and_closes_nothing_yet() {
+    let mut s = make_named_tabs(4, 1);
+    let effects = s.dispatch_action(Action::CloseOtherTabs);
+    assert!(closes_tabs(&effects).is_none());
+    assert!(never_quits(&effects));
+    assert_eq!(s.close_tabs_pending, Some(CloseTabsScope::Others));
+    assert_eq!(s.tabs.len(), 4);
+    assert_eq!(s.close_tabs_counts(CloseTabsScope::Others), (3, 0));
+
+    let mut s = make_named_tabs(4, 1);
+    let effects = s.dispatch_action(Action::CloseTabsRight);
+    assert!(closes_tabs(&effects).is_none());
+    assert_eq!(s.close_tabs_pending, Some(CloseTabsScope::Right));
+    assert_eq!(s.close_tabs_counts(CloseTabsScope::Right), (2, 0));
+}
+
+#[test]
+fn close_tabs_confirm_y_closes_them() {
+    for key in ["y", "Y"] {
+        for scope in [CloseTabsScope::Others, CloseTabsScope::Right] {
+            let mut s = make_named_tabs(4, 1);
+            s.close_tabs_pending = Some(scope);
+            let effects = s.resolve_close_tabs_confirm(&close_key(key));
+            assert_eq!(closes_tabs(&effects), Some(scope));
+            assert!(never_quits(&effects));
+            assert!(s.close_tabs_pending.is_none());
+        }
+    }
+}
+
+#[test]
+fn close_tabs_confirm_any_other_key_cancels() {
+    let keys = [
+        close_key("n"),
+        close_key("w"),
+        Key::Named(winit::keyboard::NamedKey::Escape),
+        Key::Named(winit::keyboard::NamedKey::Enter),
+    ];
+    for key in keys {
+        let mut s = make_named_tabs(4, 1);
+        s.close_tabs_pending = Some(CloseTabsScope::Others);
+        let effects = s.resolve_close_tabs_confirm(&key);
+        assert!(closes_tabs(&effects).is_none());
+        assert!(never_quits(&effects));
+        assert!(s.close_tabs_pending.is_none());
+        assert_eq!(s.tabs.len(), 4);
+    }
+}
+
+#[test]
+fn close_tabs_confirm_is_inert_when_no_dialog_is_open() {
+    let mut s = make_named_tabs(4, 1);
+    assert!(s.resolve_close_tabs_confirm(&close_key("y")).is_empty());
+    assert_eq!(s.tabs.len(), 4);
+}
+
+#[test]
+fn close_other_tabs_leaves_only_the_active_tab() {
+    for active in 0..4 {
+        let mut s = make_named_tabs(4, active);
+        s.last_tab = Some((active + 1) % 4);
+        let front = format!("t{active}");
+        s.close_tabs(CloseTabsScope::Others);
+        assert_eq!(tab_names(&s), vec![front.as_str()]);
+        assert_eq!(s.active_tab, 0);
+        assert_eq!(s.last_tab, None);
+    }
+}
+
+#[test]
+fn close_tabs_right_keeps_the_active_tab_and_those_before_it() {
+    let mut s = make_named_tabs(5, 2);
+    s.close_tabs(CloseTabsScope::Right);
+    assert_eq!(tab_names(&s), vec!["t0", "t1", "t2"]);
+    assert_eq!(s.active_tab, 2);
+
+    let mut s = make_named_tabs(5, 0);
+    s.close_tabs(CloseTabsScope::Right);
+    assert_eq!(tab_names(&s), vec!["t0"]);
+    assert_eq!(s.active_tab, 0);
+}
+
+#[test]
+fn close_tabs_right_forgets_a_last_used_tab_that_was_closed() {
+    let mut s = make_named_tabs(5, 2);
+    s.last_tab = Some(4);
+    s.close_tabs(CloseTabsScope::Right);
+    assert_eq!(s.last_tab, None);
+    // Nothing to go back to: the key is a no-op rather than an out-of-range jump.
+    s.dispatch_action(Action::LastTab);
+    assert_eq!(s.active_tab, 2);
+}
+
+#[test]
+fn close_tabs_right_keeps_a_last_used_tab_that_survived() {
+    let mut s = make_named_tabs(5, 2);
+    s.last_tab = Some(0);
+    s.close_tabs(CloseTabsScope::Right);
+    assert_eq!(s.last_tab, Some(0));
+    s.dispatch_action(Action::LastTab);
+    assert_eq!(s.active_tab, 0);
+}
+
+#[test]
+fn close_tabs_with_nothing_to_close_changes_nothing() {
+    let mut s = make_named_tabs(3, 2);
+    s.last_tab = Some(0);
+    s.close_tabs(CloseTabsScope::Right);
+    assert_eq!(tab_names(&s), vec!["t0", "t1", "t2"]);
+    assert_eq!((s.active_tab, s.last_tab), (2, Some(0)));
+
+    let mut s = make_named_tabs(1, 0);
+    s.close_tabs(CloseTabsScope::Others);
+    assert_eq!(s.tabs.len(), 1);
+}
+
+#[test]
+fn closing_tabs_dismisses_both_close_dialogs() {
+    let mut s = make_named_tabs(3, 0);
+    s.close_tab_pending = true;
+    s.close_tabs_pending = Some(CloseTabsScope::Others);
+    s.close_tabs(CloseTabsScope::Others);
+    assert!(!s.close_tab_pending);
+    assert!(s.close_tabs_pending.is_none());
+}
+
+#[test]
+fn quit_dismisses_an_open_close_tabs_dialog() {
+    let mut s = make_named_tabs(3, 0);
+    s.close_tabs_pending = Some(CloseTabsScope::Others);
+    let effects = s.dispatch_action(Action::Quit);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::QuitPending)));
+    assert!(s.close_tabs_pending.is_none());
+}
+
+/// The dialog counts what would close at the time it is drawn, so a tab that
+/// went away while it was open is not counted.
+#[test]
+fn close_tabs_counts_follow_the_current_tab_list() {
+    let mut s = make_named_tabs(4, 0);
+    assert_eq!(s.close_tabs_counts(CloseTabsScope::Others).0, 3);
+    s.tabs.pop();
+    assert_eq!(s.close_tabs_counts(CloseTabsScope::Others).0, 2);
+    assert_eq!(s.close_tabs_counts(CloseTabsScope::Right).0, 2);
 }

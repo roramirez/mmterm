@@ -116,7 +116,7 @@ vim-style modal input, split panes, and multi-tab sessions.
 - `↑` / `↓` — navigate between matched entries.
 - `Enter` — execute the selected action and close the palette.
 - `Esc` — close without executing; returns to Insert mode.
-- Each row shows the human-readable label on the left and the keyboard shortcut on the right.
+- Each row shows the human-readable label on the left and the keyboard shortcut on the right (blank for the commands that have no key binding: Close Other Tabs, Close Tabs to the Right).
 - Every open tab is listed after the matching actions as `Tab N: name` (the same text as the tab bar, `Tab N` for a tab without a name), with `Alt+N` / `Cmd+N` as its shortcut for the first nine. Typing a tab's name or `tab 3` filters to it and `Enter` switches to that tab.
 - The counter on the query row shows matched rows over all rows (actions plus open tabs).
 - The filter resets the selection to the first entry on every keystroke.
@@ -166,6 +166,11 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `Ctrl+Tab` — the tab that was in front before the current one; pressing it again comes back.
 - A new tab opens right after the active one.
 - `Ctrl+Shift+W` — close active tab. A tab with several panes shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
+- **Close Other Tabs** and **Close Tabs to the Right** — in the command palette and the macOS Shell menu; they have no key binding.
+  - Close Other Tabs closes every tab except the active one. Close Tabs to the Right closes every tab after the active one in the bar.
+  - The active tab always stays, so these commands never quit mmterm. With nothing to close (a single tab, or the active tab already rightmost for "to the Right") they do nothing.
+  - One dialog covers the whole set: `Close 3 tabs? 5 panes will close.` with `[y] Yes / [n / Esc] Cancel`; `y` closes, any other key cancels. The only case without a dialog is when exactly one tab with a single pane would close.
+  - The tab in front does not change. The last used tab (`Ctrl+Tab`) is forgotten if it was one of the closed tabs.
 - Tab bar drawn at the top (22 px). Active tab is visually highlighted.
 - A tab shows its position, followed by its name (`2: vim`). The name is, in order: the one set with `Ctrl+Shift+R`, the title set by the running program (OSC 0/2, unless it is a path), or the folder of the active pane's working directory (`~` for the home directory). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.

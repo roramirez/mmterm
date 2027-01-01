@@ -448,6 +448,36 @@ fn close_tab_confirm_title_names_the_pane_count() {
 }
 
 #[test]
+fn close_tabs_confirm_title_names_the_tab_and_pane_counts() {
+    assert_eq!(
+        close_tabs_confirm_title(3, 5),
+        "Close 3 tabs? 5 panes will close."
+    );
+    assert_eq!(
+        close_tabs_confirm_title(2, 2),
+        "Close 2 tabs? 2 panes will close."
+    );
+    assert_eq!(
+        close_tabs_confirm_title(1, 4),
+        "Close 1 tab? 4 panes will close."
+    );
+    assert_eq!(
+        close_tabs_confirm_title(1, 1),
+        "Close 1 tab? 1 pane will close."
+    );
+}
+
+#[test]
+fn draw_close_tabs_confirm_draws_and_dims_background() {
+    let mut r = make_renderer();
+    let theme = crate::theme::default_theme();
+    let mut buf = vec![0xff_80_80_80u32; 800 * 600];
+    r.draw_close_tabs_confirm(&mut buf, 800, 600, 3, 5, &theme);
+    assert!(buf.iter().any(|&p| ((p >> 16) & 0xFF) < 0x80));
+    assert!(buf.iter().any(|&p| p != buf[0]));
+}
+
+#[test]
 fn draw_close_tab_confirm_draws_and_dims_background() {
     let mut r = make_renderer();
     let theme = crate::theme::default_theme();

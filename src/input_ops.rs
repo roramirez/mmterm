@@ -49,7 +49,7 @@ impl App {
     pub(crate) fn apply_effects(
         &mut self,
         effects: Vec<AppEffect>,
-        focus_before: (usize, usize),
+        mut focus_before: (usize, usize),
         event_loop: &ActiveEventLoop,
     ) {
         for effect in effects {
@@ -71,6 +71,16 @@ impl App {
                 AppEffect::NewTab => self.do_new_tab(),
                 AppEffect::ClosePane => self.do_close_pane(event_loop),
                 AppEffect::CloseTab => self.close_tab(event_loop),
+                AppEffect::CloseTabs(scope) => {
+                    let was_active = focus_before.0 == self.state.active_tab;
+                    self.state.close_tabs(scope);
+                    if was_active {
+                        // The same pane keeps the focus; only its tab index
+                        // moved, which is not a focus change to report.
+                        focus_before.0 = self.state.active_tab;
+                    }
+                    self.request_redraw();
+                }
                 AppEffect::SplitPane(dir) => self.do_split(dir),
                 AppEffect::AutoSplitPane => self.do_auto_split(),
                 AppEffect::ChangeFontSize(delta) => self.change_font_size(delta),
@@ -110,6 +120,7 @@ impl App {
             };
             let dialog_open = self.state.quit_pending
                 || self.state.close_tab_pending
+                || self.state.close_tabs_pending.is_some()
                 || self.state.pending_paste.is_some()
                 || self.state.config_panel.is_some();
             if crate::ui::menu::command_allowed(&action, self.state.mode(), dialog_open) {
