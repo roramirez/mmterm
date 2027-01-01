@@ -106,7 +106,7 @@ struct TabBadge<'a> {
     bar_h: u32,
     label: &'a str,
     is_active: bool,
-    has_activity: bool,
+    mark: crate::ui::tabs::TabMark,
 }
 
 pub struct Renderer {
@@ -178,7 +178,7 @@ impl Renderer {
         separators: &[[u32; 4]],
         mode: &InputMode,
         passthrough: bool,
-        tab_titles: &[(String, bool, bool)],
+        tab_titles: &[crate::ui::tabs::TabTitle],
         search_total: usize,
         search_current: usize,
         right_text: Option<&str>,
@@ -556,7 +556,7 @@ impl Renderer {
         &mut self,
         buf: &mut [u32],
         width: u32,
-        tabs: &[(String, bool, bool)],
+        tabs: &[crate::ui::tabs::TabTitle],
         theme: &ResolvedTheme,
     ) {
         let tab_h = self.scale.chrome(TAB_BAR_H);
@@ -613,14 +613,14 @@ impl Renderer {
         }
 
         for i in window.first..=window.last {
-            let (label, is_active, has_activity) = &tabs[i];
+            let (label, is_active, mark) = &tabs[i];
             let badge = TabBadge {
                 x: cursor_x,
                 w: widths[i],
                 bar_h: tab_h,
                 label,
                 is_active: *is_active,
-                has_activity: *has_activity,
+                mark: *mark,
             };
             self.draw_tab_badge(buf, width, &badge, fp, theme);
             layout.tabs.push((i, cursor_x, cursor_x + widths[i]));
@@ -682,12 +682,33 @@ impl Renderer {
             text_color,
         );
 
-        // Activity dot: small filled square in the top-right corner of the badge
-        if badge.has_activity && !badge.is_active {
-            const DOT: u32 = 4;
-            let dot_color = color_u32(theme.palette[1]); // red/pink
-            let dot_x = badge.x + badge.w.saturating_sub(DOT + 3);
-            fill_rect(buf, width, dot_x, 4, DOT, DOT, dot_color);
+        // Marker for an inactive tab, by what happened in it.
+        use crate::ui::tabs::TabMark;
+        const DOT: u32 = 4;
+        let dot_x = badge.x + badge.w.saturating_sub(DOT + 3);
+        match badge.mark {
+            TabMark::None => {}
+            // Output: small red square in the top-right corner.
+            TabMark::Activity => {
+                fill_rect(buf, width, dot_x, 4, DOT, DOT, color_u32(theme.palette[1]));
+            }
+            // Bell: the same square in yellow.
+            TabMark::Bell => {
+                fill_rect(buf, width, dot_x, 4, DOT, DOT, color_u32(theme.palette[3]));
+            }
+            // Failed command: a red line along the bottom of the badge.
+            TabMark::Failed => {
+                let y = (badge.bar_h.saturating_sub(4)).max(2);
+                fill_rect(
+                    buf,
+                    width,
+                    badge.x,
+                    y,
+                    badge.w,
+                    2,
+                    color_u32(theme.palette[1]),
+                );
+            }
         }
     }
 

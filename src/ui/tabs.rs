@@ -184,6 +184,41 @@ pub fn cwd_tab_name(cwd: &str, home: &str) -> Option<String> {
     trimmed.rsplit('/').next().map(str::to_string)
 }
 
+/// The marker drawn on a tab that is not in front, for something that
+/// happened in it since it was last looked at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TabMark {
+    #[default]
+    None,
+    /// The tab produced output.
+    Activity,
+    /// A command finished with a non-zero exit code (needs shell integration).
+    Failed,
+    /// The terminal bell rang.
+    Bell,
+}
+
+/// One tab as the tab bar draws it: label, whether it is the active tab, and
+/// its marker.
+pub type TabTitle = (String, bool, TabMark);
+
+/// Picks the marker for a tab. The active tab never has one — what it would
+/// report is already on screen. Otherwise the most specific event wins: a
+/// bell asks for attention, a failed command says more than plain output.
+pub fn tab_mark(is_active: bool, bell: bool, failed: bool, activity: bool) -> TabMark {
+    if is_active {
+        TabMark::None
+    } else if bell {
+        TabMark::Bell
+    } else if failed {
+        TabMark::Failed
+    } else if activity {
+        TabMark::Activity
+    } else {
+        TabMark::None
+    }
+}
+
 /// Builds the display label for a tab entry in the tab bar.
 ///
 /// `rename_buf` — `Some(buf)` when the tab is being renamed (overrides all other names).

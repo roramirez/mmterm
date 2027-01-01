@@ -121,7 +121,7 @@ pub fn collect_pane_views<'a>(
     }
 }
 
-pub fn build_tab_titles(state: &AppState) -> Vec<(String, bool, bool)> {
+pub fn build_tab_titles(state: &AppState) -> Vec<tabs::TabTitle> {
     let home = dirs_next::home_dir()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -167,7 +167,8 @@ pub fn build_tab_titles(state: &AppState) -> Vec<(String, bool, bool)> {
                 is_active,
                 rename_buf,
             );
-            (label, is_active, tab.has_activity)
+            let mark = tabs::tab_mark(is_active, tab.has_bell, tab.has_failed, tab.has_activity);
+            (label, is_active, mark)
         })
         .collect()
 }

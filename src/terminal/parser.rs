@@ -534,6 +534,9 @@ fn osc_shell_integration(grid: &mut Grid, params: &[&[u8]]) {
                 .and_then(|s| s.parse::<i32>().ok());
             grid.shell_state = ShellState::Finished;
             grid.last_exit_code = code;
+            if code.is_some() {
+                grid.pending_command_exit = code;
+            }
         }
         _ => {}
     }

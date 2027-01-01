@@ -166,6 +166,17 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - A tab shows its position, followed by its name (`2: vim`). The name is, in order: the one set with `Ctrl+Shift+R`, the title set by the running program (OSC 0/2, unless it is a path), or the folder of the active pane's working directory (`~` for the home directory). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.
 
+A tab that is not in front shows a marker for what happened in it since it
+was last looked at; switching to the tab clears it:
+
+| Marker | Meaning |
+|---|---|
+| Red square, top-right | The tab produced output |
+| Yellow square, top-right | The bell rang |
+| Red line along the bottom | A command finished with a non-zero exit code (needs `general.shell_integration` and a shell that emits OSC 133) |
+
+When several apply, the bell wins, then the failed command.
+
 Mouse on the tab bar:
 
 | Gesture | Effect |
