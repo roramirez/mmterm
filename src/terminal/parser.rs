@@ -93,7 +93,9 @@ impl Performer<'_> {
             ('h' | 'l', 1004) => self.grid.focus_report = on,
             ('h' | 'l', 1006) => self.grid.mouse_sgr = on,
             ('h' | 'l', 2004) => self.grid.bracketed_paste = on,
-            ('h' | 'l', 2026) => self.grid.synchronized_output = on,
+            ('h' | 'l', 2026) => self
+                .grid
+                .set_synchronized_output(on, std::time::Instant::now()),
             ('h', 1049) => self.grid.enter_alternate_screen(),
             ('l', 1049) => self.grid.exit_alternate_screen(),
             _ => {}

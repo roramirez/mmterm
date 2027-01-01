@@ -1061,3 +1061,37 @@ fn reset_clears_shell_integration_state() {
     assert_eq!(g.shell_state, ShellState::Unknown);
     assert_eq!(g.last_exit_code, None);
 }
+
+// ── synchronized output hold ──────────────────────────────────────────────────
+
+#[test]
+fn frames_are_held_only_until_the_sync_timeout() {
+    use std::time::{Duration, Instant};
+    let mut g = make_grid(10, 5);
+    let t0 = Instant::now();
+    assert!(!g.holds_frame(t0));
+
+    g.set_synchronized_output(true, t0);
+    assert!(g.holds_frame(t0));
+    assert!(g.holds_frame(t0 + SYNC_OUTPUT_TIMEOUT - Duration::from_millis(1)));
+    // Never reset (crashed program, `cat` of a capture): the hold expires.
+    assert!(!g.holds_frame(t0 + SYNC_OUTPUT_TIMEOUT));
+    assert!(g.synchronized_output);
+
+    g.set_synchronized_output(false, t0 + Duration::from_millis(5));
+    assert!(!g.holds_frame(t0 + Duration::from_millis(5)));
+}
+
+#[test]
+fn repeating_the_sync_request_does_not_extend_the_hold() {
+    use std::time::{Duration, Instant};
+    let mut g = make_grid(10, 5);
+    let t0 = Instant::now();
+    g.set_synchronized_output(true, t0);
+    g.set_synchronized_output(true, t0 + Duration::from_millis(900));
+    assert!(!g.holds_frame(t0 + SYNC_OUTPUT_TIMEOUT));
+    // A new update after a reset starts a fresh hold.
+    g.set_synchronized_output(false, t0 + SYNC_OUTPUT_TIMEOUT);
+    g.set_synchronized_output(true, t0 + SYNC_OUTPUT_TIMEOUT);
+    assert!(g.holds_frame(t0 + SYNC_OUTPUT_TIMEOUT + Duration::from_millis(10)));
+}
