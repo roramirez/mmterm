@@ -93,7 +93,7 @@ libc = "0.2"
 
 # Unix signal handling for auto-saving the session on unattended termination
 [target.'cfg(unix)'.dependencies]
-signal-hook = "0.3"
+signal-hook = "0.4"
 
 [dev-dependencies]
 tempfile = "3"
