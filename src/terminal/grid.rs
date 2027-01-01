@@ -197,6 +197,10 @@ pub struct Grid {
     pub cursor_shape: CursorShape,
     // Bracketed paste mode (?2004)
     pub bracketed_paste: bool,
+    // Synchronized output (?2026): while true, the renderer skips presenting frames
+    pub synchronized_output: bool,
+    // When the current synchronized update began; bounds how long frames are held
+    pub synchronized_since: Option<std::time::Instant>,
     // Mouse reporting mode: 0=off, 1000=click, 1002=button-motion, 1003=any-motion
     pub mouse_mode: u16,
     // SGR extended mouse encoding (?1006)
@@ -240,7 +244,30 @@ pub struct Grid {
     pub last_printed: Option<char>,
 }
 
+/// Longest time frames are held for a synchronized update (`?2026`). A program
+/// that sets the mode and never resets it (it crashed, or its output was only
+/// printed with `cat`) must not freeze the window.
+pub const SYNC_OUTPUT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1000);
+
 impl Grid {
+    /// Turn synchronized output (`?2026`) on or off. Turning it on again while
+    /// it is already on does not restart the clock, so a program cannot hold
+    /// the screen forever by repeating the request.
+    pub fn set_synchronized_output(&mut self, on: bool, now: std::time::Instant) {
+        self.synchronized_output = on;
+        self.synchronized_since = match (on, self.synchronized_since) {
+            (false, _) => None,
+            (true, Some(since)) => Some(since),
+            (true, None) => Some(now),
+        };
+    }
+
+    /// Whether frames should still be held at `now` for a synchronized update:
+    /// the mode is on and it has not been on for longer than the timeout.
+    pub fn holds_frame(&self, now: std::time::Instant) -> bool {
+        self.synchronized_since
+            .is_some_and(|since| now.saturating_duration_since(since) < SYNC_OUTPUT_TIMEOUT)
+    }
     pub fn with_colors(
         cols: usize,
         rows: usize,
@@ -286,6 +313,8 @@ impl Grid {
             cursor_visible: true,
             cursor_shape: CursorShape::Block,
             bracketed_paste: false,
+            synchronized_output: false,
+            synchronized_since: None,
             mouse_mode: 0,
             mouse_sgr: false,
             alternate_saved: None,
@@ -940,6 +969,7 @@ impl Grid {
         self.cursor_visible = true;
         self.cursor_shape = CursorShape::Block;
         self.bracketed_paste = false;
+        self.set_synchronized_output(false, std::time::Instant::now());
         self.mouse_mode = 0;
         self.mouse_sgr = false;
         self.application_cursor_keys = false;
