@@ -26,6 +26,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
 
 ### Fixed
+- collapse a config panel section with Space from any of its fields, not only from the first one
 - re-wrap restored session text to the window width; lines saved in a narrower window no longer stay cut after resizing or maximizing, and lines wider than the window are wrapped instead of truncated
 - type spaces in the command palette query; the space bar did nothing, so `new tab` could not be typed
 - a middle click on the tab bar no longer pastes the clipboard into the active pane
