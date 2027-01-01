@@ -141,6 +141,7 @@ struct SavedCursor {
     overline: bool,
     reverse: bool,
     blink: bool,
+    origin_mode: bool,
 }
 
 struct SavedScreen {
@@ -166,6 +167,7 @@ struct SavedScreen {
     scrollback_wrapped: VecDeque<bool>,
     row_wrapped: Vec<bool>,
     current_url: Option<Arc<String>>,
+    origin_mode: bool,
 }
 
 pub struct Grid {
@@ -258,6 +260,31 @@ pub struct Grid {
     pub pending_notification: Option<(String, String)>,
     // Last graphic character written; used by REP (CSI Ps b) to repeat it
     pub last_printed: Option<char>,
+    // Tab stops, one flag per column (HTS / TBC / HT / CHT / CBT). Always
+    // `cols` long; defaults to a stop every `TAB_WIDTH` columns.
+    tab_stops: Vec<bool>,
+    // SCOSC/SCORC saved cursor position (CSI s / CSI u): (col, row). Position
+    // only, and separate from the DECSC/DECRC slot.
+    scosc: Option<(usize, usize)>,
+    // DECOM (?6): cursor addressing is relative to the scroll region and the
+    // cursor cannot be addressed outside of it.
+    pub origin_mode: bool,
+    // DECSCNM (?5): the renderer swaps the default foreground and background.
+    pub reverse_video: bool,
+    // The theme's ANSI palette: what OSC 104 and RIS reset `palette` to after a
+    // program changed entries with OSC 4.
+    theme_palette: [Color; 16],
+}
+
+/// Distance between the default tab stops.
+const TAB_WIDTH: usize = 8;
+
+fn is_default_tab_stop(col: usize) -> bool {
+    col.is_multiple_of(TAB_WIDTH)
+}
+
+fn default_tab_stops(cols: usize) -> Vec<bool> {
+    (0..cols).map(is_default_tab_stop).collect()
 }
 
 /// Longest time frames are held for a synchronized update (`?2026`). A program
@@ -352,7 +379,131 @@ impl Grid {
             pending_command_exit: None,
             pending_notification: None,
             last_printed: None,
+            tab_stops: default_tab_stops(cols),
+            scosc: None,
+            origin_mode: false,
+            reverse_video: false,
+            theme_palette: palette,
         }
+    }
+
+    /// Replace the ANSI palette with the theme's, which also becomes what
+    /// OSC 104 and RIS reset to. Entries a program changed with OSC 4 are lost.
+    pub fn set_theme_palette(&mut self, palette: [Color; 16]) {
+        self.palette = palette;
+        self.theme_palette = palette;
+    }
+
+    /// OSC 104 with an index: reset one palette entry to the theme's.
+    pub fn reset_palette_entry(&mut self, index: usize) {
+        if let (Some(slot), Some(theme)) =
+            (self.palette.get_mut(index), self.theme_palette.get(index))
+        {
+            *slot = *theme;
+        }
+    }
+
+    /// OSC 104 without an index: reset the whole palette to the theme's.
+    pub fn reset_palette(&mut self) {
+        self.palette = self.theme_palette;
+    }
+
+    /// HTS (`ESC H`): set a tab stop at the cursor column.
+    pub fn set_tab_stop(&mut self) {
+        if let Some(stop) = self.tab_stops.get_mut(self.cursor_col) {
+            *stop = true;
+        }
+    }
+
+    /// TBC (`CSI g` / `CSI 0 g`): clear the tab stop at the cursor column.
+    pub fn clear_tab_stop(&mut self) {
+        if let Some(stop) = self.tab_stops.get_mut(self.cursor_col) {
+            *stop = false;
+        }
+    }
+
+    /// TBC (`CSI 3 g`): clear every tab stop.
+    pub fn clear_all_tab_stops(&mut self) {
+        self.tab_stops.fill(false);
+    }
+
+    pub fn has_tab_stop(&self, col: usize) -> bool {
+        self.tab_stops.get(col).copied().unwrap_or(false)
+    }
+
+    /// HT / CHT: move the cursor forward `n` tab stops, stopping at the last
+    /// column when there are no more stops.
+    pub fn tab_forward(&mut self, n: usize) {
+        let max = self.max_col();
+        let mut col = self.cursor_col.min(max);
+        for _ in 0..n {
+            if col >= max {
+                break;
+            }
+            col = (col + 1..max)
+                .find(|&c| self.has_tab_stop(c))
+                .unwrap_or(max);
+        }
+        self.cursor_col = col;
+    }
+
+    /// CBT: move the cursor backward `n` tab stops, stopping at the first
+    /// column when there are no more stops.
+    pub fn tab_backward(&mut self, n: usize) {
+        let mut col = self.cursor_col.min(self.max_col());
+        for _ in 0..n {
+            if col == 0 {
+                break;
+            }
+            col = (1..col).rev().find(|&c| self.has_tab_stop(c)).unwrap_or(0);
+        }
+        self.cursor_col = col;
+    }
+
+    /// SCOSC (`CSI s`): remember the cursor position, and nothing else.
+    pub fn save_cursor_position(&mut self) {
+        self.scosc = Some((self.cursor_col, self.cursor_row));
+    }
+
+    /// SCORC (`CSI u`): go back to the position saved by SCOSC, if any.
+    pub fn restore_cursor_position(&mut self) {
+        if let Some((col, row)) = self.scosc {
+            self.cursor_col = col.min(self.max_col());
+            self.cursor_row = row.min(self.max_row());
+        }
+    }
+
+    /// First and last row the cursor can be addressed to: the scroll region in
+    /// origin mode, the whole screen otherwise.
+    fn addressable_rows(&self) -> (usize, usize) {
+        if self.origin_mode {
+            let bottom = self.scroll_bottom.min(self.max_row());
+            (self.scroll_top.min(bottom), bottom)
+        } else {
+            (0, self.max_row())
+        }
+    }
+
+    /// Move the cursor to a 0-based row as addressed by CUP / HVP / VPA:
+    /// relative to the scroll region and confined to it in origin mode.
+    pub fn set_cursor_row_addressed(&mut self, row: usize) {
+        let (top, bottom) = self.addressable_rows();
+        self.cursor_row = top.saturating_add(row).min(bottom);
+    }
+
+    /// The cursor row as reported by CPR: relative to the scroll region in
+    /// origin mode.
+    pub fn reported_cursor_row(&self) -> usize {
+        let (top, _) = self.addressable_rows();
+        self.cursor_row.saturating_sub(top)
+    }
+
+    /// DECOM (`?6`): set or reset origin mode. Either way the cursor goes to
+    /// the new home position.
+    pub fn set_origin_mode(&mut self, on: bool) {
+        self.origin_mode = on;
+        self.cursor_col = 0;
+        self.set_cursor_row_addressed(0);
     }
 
     pub fn enter_alternate_screen(&mut self) {
@@ -383,7 +534,9 @@ impl Grid {
             scrollback_wrapped: std::mem::take(&mut self.scrollback_wrapped),
             row_wrapped: std::mem::replace(&mut self.row_wrapped, vec![false; self.rows]),
             current_url: self.current_url.take(),
+            origin_mode: self.origin_mode,
         });
+        self.origin_mode = false;
         self.cursor_col = 0;
         self.cursor_row = 0;
         self.cursor_visible = true;
@@ -433,6 +586,7 @@ impl Grid {
             self.row_wrapped = saved.row_wrapped;
             self.row_wrapped.resize(self.rows, false);
             self.current_url = saved.current_url;
+            self.origin_mode = saved.origin_mode;
             self.images.clear();
         }
     }
@@ -665,6 +819,13 @@ impl Grid {
             self.cursor_col = self.cursor_col.min(cols.saturating_sub(1));
             self.cursor_row = self.cursor_row.min(rows.saturating_sub(1));
         }
+
+        // Columns that already existed keep their stops; new ones get the
+        // default stops.
+        let old_cols = self.tab_stops.len();
+        self.tab_stops.truncate(cols);
+        self.tab_stops
+            .extend((old_cols..cols).map(is_default_tab_stop));
 
         self.cols = cols;
         self.rows = rows;
@@ -943,6 +1104,7 @@ impl Grid {
             overline: self.overline,
             reverse: self.reverse,
             blink: self.blink,
+            origin_mode: self.origin_mode,
         });
     }
 
@@ -960,6 +1122,7 @@ impl Grid {
             self.overline = s.overline;
             self.reverse = s.reverse;
             self.blink = s.blink;
+            self.origin_mode = s.origin_mode;
         }
     }
 
@@ -996,6 +1159,11 @@ impl Grid {
         self.last_exit_code = None;
         self.pending_command_exit = None;
         self.pending_notification = None;
+        self.tab_stops = default_tab_stops(self.cols);
+        self.scosc = None;
+        self.origin_mode = false;
+        self.reverse_video = false;
+        self.palette = self.theme_palette;
     }
 }
 

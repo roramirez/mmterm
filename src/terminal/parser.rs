@@ -52,6 +52,12 @@ fn cursor_shape_from_param(p0: u16) -> CursorShape {
     }
 }
 
+/// True for a CSI sequence with no private marker, no intermediates and no
+/// parameters. vte reports an omitted parameter as a single `0`.
+fn is_bare_csi(ps: &[u16], intermediates: &[u8]) -> bool {
+    intermediates.is_empty() && ps.len() <= 1 && ps.first().copied().unwrap_or(0) == 0
+}
+
 fn sgr_should_reset(ps: &[u16]) -> bool {
     ps.is_empty() || (ps.len() == 1 && ps[0] == 0)
 }
@@ -95,6 +101,8 @@ impl Performer<'_> {
         let on = action == 'h';
         match (action, p0) {
             ('h' | 'l', 1) => self.grid.application_cursor_keys = on,
+            ('h' | 'l', 5) => self.grid.reverse_video = on,
+            ('h' | 'l', 6) => self.grid.set_origin_mode(on),
             ('h' | 'l', 7) => self.grid.autowrap = on,
             ('h' | 'l', 25) => self.grid.cursor_visible = on,
             ('h' | 'l', 1000 | 1002 | 1003) => self.grid.mouse_mode = if on { p0 } else { 0 },
@@ -115,6 +123,8 @@ impl Performer<'_> {
         let g = &self.grid;
         let set = match mode {
             1 => g.application_cursor_keys,
+            5 => g.reverse_video,
+            6 => g.origin_mode,
             7 => g.autowrap,
             25 => g.cursor_visible,
             1000 | 1002 | 1003 => g.mouse_mode == mode,
@@ -307,11 +317,8 @@ impl Perform for Performer<'_> {
                 self.grid.cursor_col -= 1;
             }
             0x07 => self.grid.bell_pending = true,
-            0x09 => {
-                // tab: advance to next 8-column boundary
-                let next = (self.grid.cursor_col / 8 + 1) * 8;
-                self.grid.cursor_col = next.min(self.grid.max_col());
-            }
+            // HT: advance to the next tab stop
+            0x09 => self.grid.tab_forward(1),
             _ => {}
         }
     }
@@ -342,7 +349,8 @@ impl Perform for Performer<'_> {
             'D' => self.grid.cursor_col = self.grid.cursor_col.saturating_sub(param_or_one(p0)),
             // Cursor position (row;col, 1-indexed)
             'H' | 'f' => {
-                self.grid.cursor_row = (p0.saturating_sub(1) as usize).min(self.grid.max_row());
+                self.grid
+                    .set_cursor_row_addressed(p0.saturating_sub(1) as usize);
                 self.grid.cursor_col = (p1.saturating_sub(1) as usize).min(self.grid.max_col());
             }
             'J' => self.handle_erase_display(p0),
@@ -360,12 +368,14 @@ impl Perform for Performer<'_> {
             // CHA: cursor horizontal absolute (1-indexed)
             'G' => self.grid.cursor_col = (p0.saturating_sub(1) as usize).min(self.grid.max_col()),
             // VPA: vertical position absolute (1-indexed)
-            'd' => self.grid.cursor_row = (p0.saturating_sub(1) as usize).min(self.grid.max_row()),
+            'd' => self
+                .grid
+                .set_cursor_row_addressed(p0.saturating_sub(1) as usize),
             // DSR: respond with cursor position (CSI 6 n → CSI row;col R)
             'n' if p0 == 6 => {
                 let resp = format!(
                     "\x1b[{};{}R",
-                    self.grid.cursor_row + 1,
+                    self.grid.reported_cursor_row() + 1,
                     self.grid.cursor_col + 1
                 );
                 self.grid
@@ -383,18 +393,40 @@ impl Perform for Performer<'_> {
                     cursor_shape_from_param(p0)
                 };
             }
+            // XTVERSION (CSI > q / CSI > 0 q): reply DCS > | name version ST
+            'q' if intermediates == b">" && p0 == 0 => {
+                let resp = format!("\x1bP>|mmterm {}\x1b\\", env!("MMTERM_VERSION"));
+                self.grid
+                    .pending_responses
+                    .extend_from_slice(resp.as_bytes());
+            }
             // Set scroll region
             'r' => self.handle_scroll_region(p0, p1),
+            // TBC: clear the tab stop at the cursor (0, default) or all of them (3)
+            'g' if intermediates.is_empty() => match p0 {
+                0 => self.grid.clear_tab_stop(),
+                3 => self.grid.clear_all_tab_stops(),
+                _ => {}
+            },
+            // CHT / CBT: forward / backward Ps tab stops (default 1)
+            'I' if intermediates.is_empty() => self.grid.tab_forward(param_or_one(p0)),
+            'Z' if intermediates.is_empty() => self.grid.tab_backward(param_or_one(p0)),
+            // SCOSC / SCORC: save / restore the cursor position. Only the bare
+            // form: `CSI Pl ; Pr s` is DECSLRM, and `CSI > u`, `CSI < u`,
+            // `CSI = u` and `CSI Ps u` belong to the kitty keyboard protocol.
+            's' if is_bare_csi(&ps, intermediates) => self.grid.save_cursor_position(),
+            'u' if is_bare_csi(&ps, intermediates) => self.grid.restore_cursor_position(),
             _ => {}
         }
     }
 
-    fn osc_dispatch(&mut self, params: &[&[u8]], _bell_terminated: bool) {
+    fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool) {
         osc_set_title(self.grid, params);
         osc_set_cwd(self.grid, params);
         osc_set_hyperlink(self.grid, params);
         osc_clipboard(self.grid, params);
         osc_color_query(self.grid, params);
+        osc_palette(self.grid, params, bell_terminated);
         osc_shell_integration(self.grid, params);
         osc_notification(self.grid, params);
     }
@@ -454,6 +486,8 @@ impl Perform for Performer<'_> {
                 // DECRC: restore cursor position and SGR attributes
                 self.grid.restore_cursor();
             }
+            // HTS: set a tab stop at the cursor column
+            ([], b'H') => self.grid.set_tab_stop(),
             ([], b'c') => {
                 // RIS: Full Reset — clear all state as if freshly opened
                 self.grid.reset();
@@ -582,11 +616,93 @@ fn osc_color_query(grid: &mut Grid, params: &[&[u8]]) {
         b"11" => (11, grid.default_bg),
         _ => return,
     };
-    let resp = format!(
-        "\x1b]{};rgb:{:02x}{:02x}/{:02x}{:02x}/{:02x}{:02x}\x1b\\",
-        n, color.r, color.r, color.g, color.g, color.b, color.b,
-    );
+    let resp = format!("\x1b]{};{}\x1b\\", n, xterm_rgb_spec(color));
     grid.pending_responses.extend_from_slice(resp.as_bytes());
+}
+
+/// A color in the 16-bit `rgb:RRRR/GGGG/BBBB` form xterm uses in its replies.
+fn xterm_rgb_spec(c: Color) -> String {
+    format!(
+        "rgb:{:02x}{:02x}/{:02x}{:02x}/{:02x}{:02x}",
+        c.r, c.r, c.g, c.g, c.b, c.b
+    )
+}
+
+/// One `rgb:` component: 1 to 4 hex digits, scaled to 8 bits.
+fn parse_rgb_component(s: &str) -> Option<u8> {
+    if s.is_empty() || s.len() > 4 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let v = u32::from_str_radix(s, 16).ok()?;
+    let max = (1u32 << (4 * s.len())) - 1;
+    Some(((v * 255 + max / 2) / max) as u8)
+}
+
+/// Parse an OSC color spec: `#RRGGBB` or `rgb:R/G/B` with 1 to 4 hex digits
+/// per component (`rgb:RR/GG/BB`, and the `rgb:RRRR/GGGG/BBBB` of the replies).
+/// Color names and the other XParseColor forms are not supported.
+fn parse_color_spec(spec: &str) -> Option<Color> {
+    if let Some(hex) = spec.strip_prefix('#') {
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let v = u32::from_str_radix(hex, 16).ok()?;
+        return Some(Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8));
+    }
+    let mut parts = spec.strip_prefix("rgb:")?.split('/');
+    let r = parse_rgb_component(parts.next()?)?;
+    let g = parse_rgb_component(parts.next()?)?;
+    let b = parse_rgb_component(parts.next()?)?;
+    parts.next().is_none().then_some(Color::rgb(r, g, b))
+}
+
+fn parse_color_index(raw: &[u8]) -> Option<u8> {
+    std::str::from_utf8(raw).ok()?.parse::<u8>().ok()
+}
+
+/// OSC 4 (query or change palette entries) and OSC 104 (reset them).
+///
+/// `OSC 4 ; c ; spec [; c ; spec ...]`: a `?` spec is answered with
+/// `OSC 4 ; c ; rgb:RRRR/GGGG/BBBB` for any of the 256 colors, ended with the
+/// terminator the query used, as xterm does; any other spec sets entry `c`.
+/// Only the 16 ANSI colors can be changed: the rest of the 256-color table is
+/// computed, not stored.
+///
+/// `OSC 104 [; c ...]`: reset the given entries, or all of them when none is
+/// given, to the theme's colors.
+fn osc_palette(grid: &mut Grid, params: &[&[u8]], bell_terminated: bool) {
+    match params {
+        [b"4", pairs @ ..] => {
+            for [raw_index, spec] in pairs.as_chunks::<2>().0 {
+                let Some(index) = parse_color_index(raw_index) else {
+                    continue;
+                };
+                if *spec == b"?" {
+                    let color = color256(index, &grid.palette);
+                    let end = if bell_terminated { "\x07" } else { "\x1b\\" };
+                    let resp = format!("\x1b]4;{};{}{}", index, xterm_rgb_spec(color), end);
+                    grid.pending_responses.extend_from_slice(resp.as_bytes());
+                } else if let Some(color) =
+                    std::str::from_utf8(spec).ok().and_then(parse_color_spec)
+                    && let Some(slot) = grid.palette.get_mut(index as usize)
+                {
+                    *slot = color;
+                }
+            }
+        }
+        [b"104", indices @ ..] => {
+            if indices.iter().all(|i| i.is_empty()) {
+                grid.reset_palette();
+                return;
+            }
+            for raw in indices {
+                if let Some(index) = parse_color_index(raw) {
+                    grid.reset_palette_entry(index as usize);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn osc_notification(grid: &mut Grid, params: &[&[u8]]) {

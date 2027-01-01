@@ -272,6 +272,14 @@ grid.enter_alternate_screen()
 grid.exit_alternate_screen()
 grid.selected_text(sc, sr, ec, er) -> String
 grid.palette[n]                   // ANSI color 0–15 — never hardcode RGB
+grid.set_theme_palette(p)         // theme palette; what OSC 104 / RIS reset to (never assign `palette` for a theme)
+grid.reset_palette() / reset_palette_entry(i)       // OSC 104
+grid.tab_forward(n) / tab_backward(n)               // HT, CHT / CBT
+grid.set_tab_stop() / clear_tab_stop() / clear_all_tab_stops() / has_tab_stop(col)
+grid.save_cursor_position() / restore_cursor_position()  // SCOSC / SCORC (position only)
+grid.set_origin_mode(on)          // DECOM ?6 — homes the cursor
+grid.set_cursor_row_addressed(r)  // CUP / HVP / VPA row: honours origin mode
+grid.origin_mode, grid.reverse_video  // DECOM ?6, DECSCNM ?5 (renderer swaps default fg/bg)
 grid.cols, grid.rows
 ```
 

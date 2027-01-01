@@ -2003,3 +2003,146 @@ fn mode_style_reports_v_line_for_linewise_visual() {
     assert_eq!(linewise_label, "V-LINE");
     assert_eq!(charwise_color, linewise_color);
 }
+
+// ── Reverse video (DECSCNM, ?5) ─────────────────────────────────────────────
+
+#[test]
+fn default_colors_are_only_present_in_reverse_video() {
+    let mut grid = make_grid(4, 2);
+    assert!(super::DefaultColors::reversed(&grid).is_none());
+    grid.reverse_video = true;
+    let d = super::DefaultColors::reversed(&grid).expect("reverse video is set");
+    assert_eq!((d.fg, d.bg), (Color::WHITE, Color::BLACK));
+}
+
+#[test]
+fn default_colors_swap_only_the_defaults() {
+    let d = super::DefaultColors {
+        fg: Color::WHITE,
+        bg: Color::BLACK,
+    };
+    assert_eq!(d.swap(Color::WHITE), Color::BLACK);
+    assert_eq!(d.swap(Color::BLACK), Color::WHITE);
+    let red = Color::rgb(200, 0, 0);
+    assert_eq!(d.swap(red), red);
+}
+
+fn resolve_plain(cell: &crate::terminal::grid::Cell, grid: &Grid) -> (u32, Color) {
+    let screen_bg = if grid.reverse_video {
+        grid.default_fg
+    } else {
+        grid.default_bg
+    };
+    super::resolve_cell_colors(
+        cell,
+        false,
+        false,
+        false,
+        false,
+        CursorShape::Block,
+        grid.cursor_color,
+        grid.selection_color,
+        &default_theme(),
+        super::BgAlpha {
+            alpha: 0xFF,
+            default_bg: screen_bg,
+        },
+        super::DefaultColors::reversed(grid),
+    )
+}
+
+#[test]
+fn reverse_video_swaps_a_default_cell() {
+    let mut grid = make_grid(4, 2);
+    grid.write_char('a');
+    let cell = grid.cell(0, 0).clone();
+    assert_eq!(
+        resolve_plain(&cell, &grid),
+        (color_u32(Color::BLACK), Color::WHITE)
+    );
+    grid.reverse_video = true;
+    assert_eq!(
+        resolve_plain(&cell, &grid),
+        (color_u32(Color::WHITE), Color::BLACK)
+    );
+}
+
+#[test]
+fn reverse_video_keeps_explicit_colors_and_composes_with_sgr_reverse() {
+    let mut grid = make_grid(4, 2);
+    grid.reverse_video = true;
+    grid.write_char('a');
+    let red = Color::rgb(200, 0, 0);
+    // Explicit foreground on the default background: only the background swaps.
+    let mut cell = grid.cell(0, 0).clone();
+    cell.fg = red;
+    assert_eq!(resolve_plain(&cell, &grid), (color_u32(Color::WHITE), red));
+    // SGR 7 on a default cell cancels the screen-wide swap.
+    let mut cell = grid.cell(0, 0).clone();
+    cell.reverse = true;
+    assert_eq!(
+        resolve_plain(&cell, &grid),
+        (color_u32(Color::BLACK), Color::WHITE)
+    );
+}
+
+#[test]
+fn draw_in_reverse_video_paints_the_screen_with_the_default_foreground() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
+    let mut grid = make_grid(cols, rows);
+    grid.write_char(' ');
+    grid.cell_mut(1, 0).bg = Color::rgb(0xAA, 0xBB, 0xCC);
+
+    let mut pixels = Vec::new();
+    for reverse in [false, true] {
+        grid.reverse_video = reverse;
+        let pane = make_pane(&grid, &m);
+        let mut buf = vec![0u32; 800 * 600];
+        let theme = default_theme();
+        r.draw(
+            &mut buf,
+            800,
+            600,
+            &[pane],
+            &[],
+            &InputMode::Insert,
+            false,
+            &[("t".to_string(), true, TabMark::None)],
+            0,
+            0,
+            false,
+            None,
+            None,
+            0.55,
+            None,
+            false,
+            false,
+            ShellState::Unknown,
+            None,
+            &theme,
+            None,
+            None,
+            0.8,
+        );
+        // Gutter pixel (inside the pane padding), cell (0,0) and cell (1,0).
+        pixels.push((
+            buf[23 * 800 + 1],
+            buf[26 * 800 + 4],
+            buf[26 * 800 + 4 + m.cell_width as usize],
+        ));
+    }
+    let alpha = ((0.8f32 * 255.0) as u8 as u32) << 24;
+    let normal_bg = alpha | (color_u32(Color::BLACK) & 0x00FF_FFFF);
+    let reversed_bg = alpha | (color_u32(Color::WHITE) & 0x00FF_FFFF);
+    assert_eq!(pixels[0].0, normal_bg);
+    assert_eq!(pixels[0].1, normal_bg);
+    // Reversed: gutter and default cells take the default foreground, and the
+    // screen background stays translucent.
+    assert_eq!(pixels[1].0, reversed_bg);
+    assert_eq!(pixels[1].1, reversed_bg);
+    // The cell with an explicit background is the same either way.
+    assert_eq!(pixels[0].2, pixels[1].2);
+    assert_eq!(pixels[1].2 & 0x00FF_FFFF, 0x00AA_BBCC);
+}

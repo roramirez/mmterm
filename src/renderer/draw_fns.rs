@@ -247,6 +247,34 @@ impl BgAlpha {
     }
 }
 
+/// The default colors of a pane whose screen is in reverse video (DECSCNM,
+/// `?5`): every cell swaps them, while colors a program chose explicitly stay.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DefaultColors {
+    pub fg: Color,
+    pub bg: Color,
+}
+
+impl DefaultColors {
+    /// `Some` only while the grid is in reverse video.
+    pub(super) fn reversed(grid: &crate::terminal::grid::Grid) -> Option<Self> {
+        grid.reverse_video.then_some(Self {
+            fg: grid.default_fg,
+            bg: grid.default_bg,
+        })
+    }
+
+    pub(super) fn swap(&self, c: Color) -> Color {
+        if c == self.fg {
+            self.bg
+        } else if c == self.bg {
+            self.fg
+        } else {
+            c
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_cell_colors(
     cell: &Cell,
@@ -259,11 +287,16 @@ pub(super) fn resolve_cell_colors(
     selection_color: Color,
     theme: &ResolvedTheme,
     bg_alpha: BgAlpha,
+    screen_reverse: Option<DefaultColors>,
 ) -> (u32, Color) {
+    let (cell_fg, cell_bg) = match screen_reverse {
+        Some(d) => (d.swap(cell.fg), d.swap(cell.bg)),
+        None => (cell.fg, cell.bg),
+    };
     let (fg, bg) = if cell.reverse {
-        (cell.bg, cell.fg)
+        (cell_bg, cell_fg)
     } else {
-        (cell.fg, cell.bg)
+        (cell_fg, cell_bg)
     };
     let fg = if cell.dim {
         Color::rgb(

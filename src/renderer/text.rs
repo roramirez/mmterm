@@ -273,9 +273,17 @@ impl Renderer {
         bg_alpha: u8,
     ) {
         let grid = pane.grid;
+        // In reverse video (DECSCNM) the screen background is the default
+        // foreground: that is the color gutters take and the one that stays
+        // translucent.
+        let screen_bg = if grid.reverse_video {
+            grid.default_fg
+        } else {
+            grid.default_bg
+        };
         let bg_alpha = BgAlpha {
             alpha: bg_alpha,
-            default_bg: grid.default_bg,
+            default_bg: screen_bg,
         };
 
         // Pre-fill gutter pixels so they match the pane background.
@@ -283,7 +291,7 @@ impl Renderer {
             buf,
             buf_width,
             pane.rect,
-            color_u32_with_alpha(grid.default_bg, bg_alpha.alpha),
+            color_u32_with_alpha(screen_bg, bg_alpha.alpha),
         );
 
         let selection_range = if pane.is_active {
@@ -439,6 +447,7 @@ impl Renderer {
         let cell_y = ry + pad + row as u32 * m.cell_height;
         let base_x = rx + pad;
         let cursor_color_u32 = color_u32(grid.cursor_color);
+        let screen_reverse = DefaultColors::reversed(grid);
 
         let mut col = 0usize;
         while col < grid.cols {
@@ -480,6 +489,7 @@ impl Renderer {
                 grid.selection_color,
                 theme,
                 bg_alpha,
+                screen_reverse,
             );
 
             self.draw_cell(

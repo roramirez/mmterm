@@ -1126,3 +1126,217 @@ fn cursor_shape_from_str_maps_all_variants() {
     assert_eq!(cursor_shape_from_str("nonsense"), CursorShape::Block);
     assert_eq!(cursor_shape_from_str(""), CursorShape::Block);
 }
+
+// ── Tab stops ───────────────────────────────────────────────────────────────
+
+#[test]
+fn default_tab_stops_are_every_8_columns() {
+    let g = make_grid(30, 5);
+    let stops: Vec<usize> = (0..30).filter(|&c| g.has_tab_stop(c)).collect();
+    assert_eq!(stops, vec![0, 8, 16, 24]);
+    assert!(!g.has_tab_stop(30));
+}
+
+#[test]
+fn tab_forward_and_backward_walk_the_stops() {
+    let mut g = make_grid(30, 5);
+    g.tab_forward(1);
+    assert_eq!(g.cursor_col, 8);
+    g.tab_forward(2);
+    assert_eq!(g.cursor_col, 24);
+    g.tab_forward(1);
+    assert_eq!(g.cursor_col, 29);
+    g.tab_backward(1);
+    assert_eq!(g.cursor_col, 24);
+    g.tab_backward(9);
+    assert_eq!(g.cursor_col, 0);
+    // Zero stops is no movement.
+    g.tab_forward(0);
+    g.tab_backward(0);
+    assert_eq!(g.cursor_col, 0);
+}
+
+#[test]
+fn tab_from_the_pending_wrap_column_stays_on_screen() {
+    let mut g = make_grid(4, 2);
+    for c in "abcd".chars() {
+        g.write_char(c);
+    }
+    // After writing the last column the cursor sits one past it.
+    assert_eq!(g.cursor_col, 4);
+    g.tab_forward(1);
+    assert_eq!(g.cursor_col, 3);
+    g.cursor_col = 4;
+    g.tab_backward(1);
+    assert_eq!(g.cursor_col, 0);
+}
+
+#[test]
+fn set_and_clear_tab_stop_at_the_cursor() {
+    let mut g = make_grid(30, 5);
+    g.cursor_col = 3;
+    g.set_tab_stop();
+    assert!(g.has_tab_stop(3));
+    g.clear_tab_stop();
+    assert!(!g.has_tab_stop(3));
+    g.clear_all_tab_stops();
+    assert!((0..30).all(|c| !g.has_tab_stop(c)));
+    // A cursor past the last column (pending wrap) is ignored.
+    g.cursor_col = 30;
+    g.set_tab_stop();
+    g.clear_tab_stop();
+    assert!((0..30).all(|c| !g.has_tab_stop(c)));
+}
+
+#[test]
+fn resize_keeps_existing_stops_and_adds_default_ones() {
+    let mut g = make_grid(20, 5);
+    g.cursor_col = 8;
+    g.clear_tab_stop();
+    g.cursor_col = 3;
+    g.set_tab_stop();
+    g.resize(40, 5);
+    let stops: Vec<usize> = (0..40).filter(|&c| g.has_tab_stop(c)).collect();
+    // Column 8 stays cleared, column 3 stays set, the new columns get defaults.
+    assert_eq!(stops, vec![0, 3, 16, 24, 32]);
+}
+
+#[test]
+fn shrinking_drops_stops_and_growing_back_restores_defaults() {
+    let mut g = make_grid(40, 5);
+    g.clear_all_tab_stops();
+    g.resize(10, 5);
+    assert!((0..10).all(|c| !g.has_tab_stop(c)));
+    assert!(!g.has_tab_stop(16));
+    g.resize(40, 5);
+    let stops: Vec<usize> = (0..40).filter(|&c| g.has_tab_stop(c)).collect();
+    assert_eq!(stops, vec![16, 24, 32]);
+}
+
+#[test]
+fn reset_restores_default_tab_stops() {
+    let mut g = make_grid(20, 5);
+    g.clear_all_tab_stops();
+    g.reset();
+    assert!(g.has_tab_stop(8) && g.has_tab_stop(16));
+}
+
+// ── SCOSC / SCORC ───────────────────────────────────────────────────────────
+
+#[test]
+fn save_and_restore_cursor_position_leaves_attributes_alone() {
+    let mut g = make_grid(20, 10);
+    g.cursor_col = 5;
+    g.cursor_row = 6;
+    g.save_cursor_position();
+    g.bold = true;
+    g.cursor_col = 0;
+    g.cursor_row = 0;
+    g.restore_cursor_position();
+    assert_eq!((g.cursor_col, g.cursor_row), (5, 6));
+    assert!(g.bold);
+}
+
+#[test]
+fn restore_cursor_position_clamps_after_shrink() {
+    let mut g = make_grid(20, 10);
+    g.cursor_col = 19;
+    g.cursor_row = 9;
+    g.save_cursor_position();
+    g.resize(5, 3);
+    g.restore_cursor_position();
+    assert_eq!((g.cursor_col, g.cursor_row), (4, 2));
+}
+
+// ── Origin mode ─────────────────────────────────────────────────────────────
+
+#[test]
+fn origin_mode_addresses_rows_inside_the_scroll_region() {
+    let mut g = make_grid(20, 10);
+    g.scroll_top = 2;
+    g.scroll_bottom = 6;
+    g.cursor_col = 7;
+    g.set_origin_mode(true);
+    assert_eq!((g.cursor_col, g.cursor_row), (0, 2));
+    g.set_cursor_row_addressed(3);
+    assert_eq!(g.cursor_row, 5);
+    assert_eq!(g.reported_cursor_row(), 3);
+    g.set_cursor_row_addressed(usize::MAX);
+    assert_eq!(g.cursor_row, 6);
+    g.set_origin_mode(false);
+    assert_eq!(g.cursor_row, 0);
+    g.set_cursor_row_addressed(9);
+    assert_eq!(g.cursor_row, 9);
+    assert_eq!(g.reported_cursor_row(), 9);
+}
+
+#[test]
+fn origin_mode_addressing_stays_on_screen_after_a_shrink() {
+    let mut g = make_grid(20, 10);
+    g.scroll_top = 6;
+    g.scroll_bottom = 8;
+    g.set_origin_mode(true);
+    // The naive resize path (scroll_top > 0) leaves the region top beyond the
+    // new last row; addressing must still land on the screen.
+    g.resize(20, 4);
+    g.set_cursor_row_addressed(0);
+    assert!(g.cursor_row < g.rows);
+    g.set_cursor_row_addressed(50);
+    assert!(g.cursor_row < g.rows);
+}
+
+#[test]
+fn alternate_screen_saves_and_restores_origin_mode() {
+    let mut g = make_grid(20, 10);
+    g.scroll_top = 2;
+    g.scroll_bottom = 6;
+    g.set_origin_mode(true);
+    g.enter_alternate_screen();
+    assert!(!g.origin_mode);
+    g.exit_alternate_screen();
+    assert!(g.origin_mode);
+}
+
+#[test]
+fn reset_clears_origin_mode_and_reverse_video() {
+    let mut g = make_grid(20, 10);
+    g.set_origin_mode(true);
+    g.reverse_video = true;
+    g.reset();
+    assert!(!g.origin_mode);
+    assert!(!g.reverse_video);
+}
+
+// ── Theme palette ───────────────────────────────────────────────────────────
+
+#[test]
+fn palette_resets_to_the_theme_palette() {
+    let mut g = make_grid(20, 10);
+    let mut theme = [Color::BLACK; 16];
+    theme[1] = Color::rgb(200, 0, 0);
+    theme[2] = Color::rgb(0, 200, 0);
+    g.set_theme_palette(theme);
+    assert_eq!(g.palette, theme);
+    g.palette[1] = Color::rgb(1, 1, 1);
+    g.palette[2] = Color::rgb(2, 2, 2);
+    g.reset_palette_entry(1);
+    assert_eq!(g.palette[1], theme[1]);
+    assert_eq!(g.palette[2], Color::rgb(2, 2, 2));
+    // Out of range is ignored.
+    g.reset_palette_entry(16);
+    g.reset_palette();
+    assert_eq!(g.palette, theme);
+}
+
+#[test]
+fn a_new_theme_palette_replaces_program_changes() {
+    let mut g = make_grid(20, 10);
+    g.palette[1] = Color::rgb(1, 1, 1);
+    let mut theme = [Color::BLACK; 16];
+    theme[1] = Color::rgb(9, 9, 9);
+    g.set_theme_palette(theme);
+    assert_eq!(g.palette[1], theme[1]);
+    g.palette[1] = Color::rgb(1, 1, 1);
+    g.reset();
+    assert_eq!(g.palette[1], theme[1]);
+}
