@@ -3074,3 +3074,232 @@ fn shift_v_in_insert_is_not_visual_line_anchor() {
     );
     assert!(!matches!(a, Action::VisualLineAnchor));
 }
+
+// ── Save-session dialog swallows global shortcuts ────────────────────────────
+
+/// `handle_key_with_cmd` with a fixed 80x24 grid.
+fn modal_key(key: &Key, ctrl: bool, shift: bool, alt: bool, cmd: bool, mode: &InputMode) -> Action {
+    handle_key_with_cmd(key, ctrl, shift, alt, cmd, mode, 80, 24, false)
+}
+
+/// Every shortcut that acts from any mode, as (key, ctrl, shift, alt).
+fn global_shortcut_chords() -> Vec<(Key, bool, bool, bool)> {
+    let mut chords = vec![
+        // Ctrl+Shift
+        (char_key("V"), true, true, false),
+        (char_key("W"), true, true, false),
+        (char_key("R"), true, true, false),
+        (char_key("K"), true, true, false),
+        (char_key("L"), true, true, false),
+        (char_key("P"), true, true, false),
+        (named(NamedKey::ArrowUp), true, true, false),
+        (named(NamedKey::ArrowDown), true, true, false),
+        (named(NamedKey::ArrowLeft), true, true, false),
+        (named(NamedKey::ArrowRight), true, true, false),
+        (named(NamedKey::PageUp), true, true, false),
+        (named(NamedKey::PageDown), true, true, false),
+        (named(NamedKey::Home), true, true, false),
+        (named(NamedKey::End), true, true, false),
+        // Ctrl
+        (char_key("t"), true, false, false),
+        (char_key("w"), true, false, false),
+        (char_key("c"), true, false, false),
+        (char_key("b"), true, false, false),
+        (char_key(","), true, false, false),
+        (char_key("."), true, false, false),
+        (char_key("\\"), true, false, false),
+        (char_key("+"), true, false, false),
+        (char_key("="), true, false, false),
+        (char_key("-"), true, false, false),
+        (char_key("0"), true, false, false),
+        (char_key("s"), true, false, false),
+        (char_key("n"), true, false, false),
+        (char_key("y"), true, false, false),
+        (named(NamedKey::PageUp), true, false, false),
+        (named(NamedKey::PageDown), true, false, false),
+        (named(NamedKey::Tab), true, false, false),
+        (named(NamedKey::Enter), true, false, false),
+        (named(NamedKey::Escape), true, false, false),
+        (named(NamedKey::ArrowLeft), true, false, false),
+        // Ctrl+Alt
+        (char_key("t"), true, false, true),
+        (named(NamedKey::PageDown), true, false, true),
+        // Shift
+        (named(NamedKey::PageUp), false, true, false),
+        (named(NamedKey::PageDown), false, true, false),
+        // Alt
+        (named(NamedKey::Tab), false, false, true),
+        (named(NamedKey::Enter), false, false, true),
+        (named(NamedKey::Escape), false, false, true),
+        (named(NamedKey::ArrowLeft), false, false, true),
+        (named(NamedKey::ArrowRight), false, false, true),
+        (char_key("s"), false, false, true),
+        (char_key("q"), false, false, true),
+        (char_key("S"), false, true, true),
+    ];
+    for d in 1..=9 {
+        chords.push((char_key(&d.to_string()), false, false, true));
+        chords.push((char_key(&d.to_string()), true, false, false));
+    }
+    chords
+}
+
+#[test]
+fn quit_save_swallows_global_shortcuts() {
+    for (key, ctrl, shift, alt) in global_shortcut_chords() {
+        let a = modal_key(&key, ctrl, shift, alt, false, &InputMode::QuitSave);
+        assert!(
+            matches!(a, Action::None),
+            "{key:?} ctrl={ctrl} shift={shift} alt={alt}"
+        );
+    }
+}
+
+#[test]
+fn quit_save_swallows_cmd_shortcuts() {
+    for (key, ctrl, shift, alt) in global_shortcut_chords() {
+        // Cmd in place of Ctrl, and Cmd added on top of the chord.
+        for (c, cmd) in [(false, true), (ctrl, true)] {
+            let a = modal_key(&key, c, shift, alt, cmd, &InputMode::QuitSave);
+            assert!(
+                matches!(a, Action::None),
+                "{key:?} ctrl={c} shift={shift} alt={alt} cmd"
+            );
+        }
+    }
+    // Cmd-only shortcuts handled before the global table.
+    for key in [
+        char_key("v"),
+        char_key("k"),
+        char_key("1"),
+        char_key("9"),
+        named(NamedKey::ArrowLeft),
+        named(NamedKey::ArrowRight),
+        named(NamedKey::Backspace),
+    ] {
+        let a = modal_key(&key, false, false, false, true, &InputMode::QuitSave);
+        assert!(matches!(a, Action::None), "Cmd+{key:?}");
+    }
+}
+
+#[test]
+fn quit_save_ctrl_q_is_ignored() {
+    let m = InputMode::QuitSave;
+    for (ctrl, cmd) in [(true, false), (false, true), (true, true)] {
+        for key in [char_key("q"), char_key("Q")] {
+            let a = modal_key(&key, ctrl, false, false, cmd, &m);
+            assert!(matches!(a, Action::None), "ctrl={ctrl} cmd={cmd}");
+        }
+    }
+}
+
+#[test]
+fn quit_save_own_keys_still_work() {
+    let m = InputMode::QuitSave;
+    let plain = |key: Key, shift: bool| modal_key(&key, false, shift, false, false, &m);
+    assert!(matches!(
+        plain(char_key("s"), false),
+        Action::QuitSaveSession
+    ));
+    assert!(matches!(
+        plain(char_key("S"), true),
+        Action::QuitSaveSession
+    ));
+    assert!(matches!(plain(char_key("q"), false), Action::QuitNoSave));
+    assert!(matches!(plain(char_key("Q"), true), Action::QuitNoSave));
+    assert!(matches!(plain(char_key("n"), false), Action::QuitNoSave));
+    assert!(matches!(plain(char_key("y"), false), Action::QuitNoSave));
+    assert!(matches!(
+        plain(named(NamedKey::Enter), false),
+        Action::QuitNoSave
+    ));
+    assert!(matches!(
+        plain(named(NamedKey::Escape), false),
+        Action::SetMode(InputMode::Insert)
+    ));
+}
+
+#[test]
+fn quit_save_other_plain_keys_do_nothing() {
+    let m = InputMode::QuitSave;
+    for key in [
+        char_key("a"),
+        char_key("1"),
+        char_key("/"),
+        named(NamedKey::Space),
+        named(NamedKey::Tab),
+        named(NamedKey::Backspace),
+        named(NamedKey::ArrowUp),
+        named(NamedKey::PageUp),
+        named(NamedKey::F5),
+    ] {
+        for shift in [false, true] {
+            let a = modal_key(&key, false, shift, false, false, &m);
+            assert!(matches!(a, Action::None), "{key:?} shift={shift}");
+        }
+    }
+}
+
+#[test]
+fn quit_save_never_sends_to_pty() {
+    let keys = [
+        char_key("a"),
+        char_key("c"),
+        char_key("d"),
+        char_key("z"),
+        named(NamedKey::Enter),
+        named(NamedKey::ArrowUp),
+        named(NamedKey::Backspace),
+    ];
+    for key in keys {
+        for bits in 0..16u8 {
+            let (ctrl, shift, alt, cmd) =
+                (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+            let a = modal_key(&key, ctrl, shift, alt, cmd, &InputMode::QuitSave);
+            assert!(
+                !matches!(a, Action::SendToPty(_)),
+                "{key:?} ctrl={ctrl} shift={shift} alt={alt} cmd={cmd}"
+            );
+        }
+    }
+}
+
+#[test]
+fn screenshot_mode_keys_unchanged_by_quit_save_gate() {
+    // The gate is specific to the save-session dialog.
+    let m = screenshot_mode();
+    assert!(matches!(
+        modal_key(&named(NamedKey::ArrowRight), false, false, false, false, &m),
+        Action::ScreenshotMove(20, 0)
+    ));
+    assert!(matches!(
+        modal_key(&named(NamedKey::ArrowRight), true, true, false, false, &m),
+        Action::ResizePaneRight
+    ));
+    assert!(matches!(
+        modal_key(&char_key("q"), true, false, false, false, &m),
+        Action::Quit
+    ));
+}
+
+#[test]
+fn global_shortcuts_still_act_outside_modal_modes() {
+    for mode in [InputMode::Insert, InputMode::Normal] {
+        assert!(matches!(
+            modal_key(&char_key("t"), true, false, false, false, &mode),
+            Action::NewTab
+        ));
+        assert!(matches!(
+            modal_key(&named(NamedKey::PageDown), true, false, false, false, &mode),
+            Action::NextTab
+        ));
+        assert!(matches!(
+            modal_key(&char_key("W"), true, true, false, false, &mode),
+            Action::CloseTab
+        ));
+        assert!(matches!(
+            modal_key(&char_key("q"), true, false, false, false, &mode),
+            Action::Quit
+        ));
+    }
+}
