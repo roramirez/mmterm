@@ -297,3 +297,63 @@ fn close_pane_quits_only_for_the_last_pane_of_the_last_tab() {
     assert!(!close_pane_quits(2, 1));
     assert!(!close_pane_quits(0, 0));
 }
+
+// ── active_after_remove ───────────────────────────────────────────────────────
+
+#[test]
+fn removing_a_tab_left_of_the_active_keeps_the_same_tab_focused() {
+    // Tabs [a, b, C, d] with C active; removing a leaves [b, C, d].
+    assert_eq!(active_after_remove(2, 0, 4), 1);
+    assert_eq!(active_after_remove(2, 1, 4), 1);
+    assert_eq!(active_after_remove(3, 0, 4), 2);
+}
+
+#[test]
+fn removing_a_tab_right_of_the_active_leaves_the_index_alone() {
+    assert_eq!(active_after_remove(1, 2, 4), 1);
+    assert_eq!(active_after_remove(0, 3, 4), 0);
+}
+
+#[test]
+fn removing_the_active_tab_matches_close_tab_index() {
+    for count in 2..6 {
+        for active in 0..count {
+            assert_eq!(
+                active_after_remove(active, active, count),
+                close_tab_index(active, count)
+            );
+        }
+    }
+}
+
+#[test]
+fn active_after_remove_always_lands_inside_the_new_list() {
+    for count in 2..7 {
+        for active in 0..count {
+            for removed in 0..count {
+                assert!(active_after_remove(active, removed, count) < count - 1);
+            }
+        }
+    }
+}
+
+// ── rename_input_text ─────────────────────────────────────────────────────────
+
+#[test]
+fn rename_input_keeps_plain_text_and_spaces() {
+    assert_eq!(rename_input_text("my tab"), "my tab");
+    assert_eq!(rename_input_text("ñandú 日本"), "ñandú 日本");
+}
+
+#[test]
+fn rename_input_keeps_only_the_first_line() {
+    assert_eq!(rename_input_text("build\nrm -rf /"), "build");
+    assert_eq!(rename_input_text("one\r\ntwo"), "one");
+}
+
+#[test]
+fn rename_input_drops_control_characters() {
+    assert_eq!(rename_input_text("a\tb\x1b[31mc"), "ab[31mc");
+    assert_eq!(rename_input_text(""), "");
+    assert_eq!(rename_input_text("\n"), "");
+}

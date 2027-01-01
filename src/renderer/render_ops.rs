@@ -304,8 +304,19 @@ impl App {
     pub(crate) fn handle_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_update();
         let exited = self.drain_effects();
-        for (tab_idx, pane_id) in exited {
-            self.close_pane_on_tab(tab_idx, pane_id, event_loop);
+        if !exited.is_empty() {
+            let focused_before = self.state.tabs[self.state.active_tab].active;
+            for (_, pane_id) in exited {
+                self.close_exited_pane(pane_id, event_loop);
+            }
+            // Focus moved because the focused pane is gone: tell the pane that
+            // took its place (the keyboard paths do this in `execute_action`).
+            if let Some(tab) = self.state.tabs.get(self.state.active_tab)
+                && tab.active != focused_before
+            {
+                let (tab_idx, pane_id) = (self.state.active_tab, tab.active);
+                self.send_pane_focus_seq(tab_idx, pane_id, true);
+            }
         }
         self.redraw();
     }

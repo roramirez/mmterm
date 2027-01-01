@@ -497,7 +497,7 @@ writing a file.
 | `Ctrl+Shift+PageUp` | Move tab left |
 | `Ctrl+Shift+PageDown` | Move tab right |
 | `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
-| `Ctrl+Shift+R` | Rename tab |
+| `Ctrl+Shift+R` | Rename tab — `Enter` saves, `Esc` cancels, `Ctrl+V` pastes |
 | `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position (1-indexed) |
 | `Ctrl++` / `Ctrl+=` | Increase font size (active tab) |
 | `Ctrl+-` | Decrease font size (active tab) |

@@ -237,7 +237,7 @@ On macOS, `Cmd` works as an alternative to `Ctrl` for every mmterm shortcut belo
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next tab |
 | `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` | Move tab left / right |
 | `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
-| `Ctrl+Shift+R` | Rename tab |
+| `Ctrl+Shift+R` | Rename tab — `Enter` saves, `Esc` cancels, `Ctrl+V` pastes |
 | `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position |
 | `Ctrl++` / `Ctrl+=` | Increase font size (current tab) |
 | `Ctrl+-` | Decrease font size (current tab) |
