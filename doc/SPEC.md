@@ -254,6 +254,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | window | inactive_dim | float | `0.55` |
 | window | detect_urls | bool | `true` |
 | window | opacity | float | `1.0` |
+| window | cursor_style | string | `"block"` (block, beam, or underline) |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
 | shell | program | string? | `$SHELL` (started with `-l` as a login shell on macOS) |
 | logging | auto_log | bool | `false` |

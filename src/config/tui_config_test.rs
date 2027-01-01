@@ -10,8 +10,8 @@ fn make_panel() -> ConfigPanel {
 #[test]
 fn from_config_has_correct_field_count() {
     let panel = make_panel();
-    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity = 42
-    assert_eq!(panel.fields.len(), 42);
+    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style = 43
+    assert_eq!(panel.fields.len(), 43);
 }
 
 #[test]
@@ -306,6 +306,7 @@ fn distinct_config() -> Config {
             inactive_dim: 0.42,
             detect_urls: true,
             opacity: 0.8,
+            cursor_style: "beam".into(),
         },
         shell: ShellConfig {
             program: Some("/bin/xyzsh".into()),
@@ -377,6 +378,7 @@ fn field_index_sanity() {
         F_SHELL_INTEGRATION,
         F_DESKTOP_NOTIFICATIONS,
         F_OPACITY,
+        F_CURSOR_STYLE,
     ];
     occupied.extend((0..16).map(|i| F_PALETTE + i));
     occupied.sort_unstable();
@@ -645,6 +647,33 @@ fn field_select_cycles_forward_wraps_at_end() {
 }
 
 #[test]
+fn cursor_style_cycles_without_previewing_theme() {
+    let mut panel = make_panel();
+    panel.selected = F_CURSOR_STYLE;
+    assert_eq!(panel.fields[F_CURSOR_STYLE].value, "block");
+    // Cycling a non-theme Select must update the value but emit no PreviewTheme.
+    let action = panel.handle_right();
+    assert!(matches!(action, ConfigAction::None));
+    assert_eq!(panel.fields[F_CURSOR_STYLE].value, "beam");
+    let action = panel.handle_right();
+    assert!(matches!(action, ConfigAction::None));
+    assert_eq!(panel.fields[F_CURSOR_STYLE].value, "underline");
+    // Wrap back to the first option.
+    let action = panel.handle_right();
+    assert!(matches!(action, ConfigAction::None));
+    assert_eq!(panel.fields[F_CURSOR_STYLE].value, "block");
+}
+
+#[test]
+fn build_config_roundtrip_preserves_cursor_style() {
+    let mut cfg = Config::default();
+    cfg.window.cursor_style = "underline".into();
+    let panel = ConfigPanel::from_config(&cfg);
+    let rebuilt = panel.build_config().expect("must rebuild");
+    assert_eq!(rebuilt.window.cursor_style, "underline");
+}
+
+#[test]
 fn handle_right_on_non_select_field_returns_none() {
     let mut panel = make_panel();
     panel.selected = F_FONT_SIZE;
@@ -713,8 +742,8 @@ fn palette_collapsed_by_default() {
 #[test]
 fn visible_indices_hides_palette_body() {
     let panel = make_panel();
-    // 42 total - 15 palette body fields = 27 visible
-    assert_eq!(panel.visible_indices().len(), 27);
+    // 43 total - 15 palette body fields = 28 visible
+    assert_eq!(panel.visible_indices().len(), 28);
 }
 
 #[test]
@@ -723,7 +752,7 @@ fn toggle_on_palette_header_expands() {
     panel.selected = F_PALETTE;
     panel.toggle_collapse();
     assert!(!panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 42);
+    assert_eq!(panel.visible_indices().len(), 43);
 }
 
 #[test]
@@ -733,7 +762,7 @@ fn toggle_twice_restores_collapsed() {
     panel.toggle_collapse();
     panel.toggle_collapse();
     assert!(panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 27);
+    assert_eq!(panel.visible_indices().len(), 28);
 }
 
 #[test]
@@ -779,10 +808,10 @@ fn move_up_skips_collapsed_palette() {
 #[test]
 fn move_down_at_last_visible_clamps() {
     let mut panel = make_panel();
-    // F_OPACITY is the last field and is always visible
-    panel.selected = F_OPACITY;
+    // F_CURSOR_STYLE is the last field and is always visible
+    panel.selected = F_CURSOR_STYLE;
     panel.handle_down();
-    assert_eq!(panel.selected, F_OPACITY);
+    assert_eq!(panel.selected, F_CURSOR_STYLE);
 }
 
 #[test]

@@ -150,6 +150,9 @@ fn default_detect_urls() -> bool {
 fn default_opacity() -> f32 {
     1.0
 }
+fn default_cursor_style() -> String {
+    "block".into()
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WindowConfig {
@@ -163,6 +166,8 @@ pub struct WindowConfig {
     pub detect_urls: bool,
     #[serde(default = "default_opacity")]
     pub opacity: f32,
+    #[serde(default = "default_cursor_style")]
+    pub cursor_style: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
