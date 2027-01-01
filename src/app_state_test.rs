@@ -624,7 +624,8 @@ fn update_search_matches_finds_content() {
 }
 
 #[test]
-fn toggling_case_insensitive_changes_match_count() {
+fn search_case_mode_changes_match_count() {
+    use crate::search::SearchCase;
     let mut s = make_state_with_pane();
     let active = s.tab().active;
     if let Some(e) = s.tab_mut().panes.get_mut(&active) {
@@ -637,16 +638,28 @@ fn toggling_case_insensitive_changes_match_count() {
         history_pos: None,
     };
 
-    // Case-sensitive (default): only the exact lowercase "needle" matches.
+    // Smart case (default): a lowercase query matches every case variant.
+    assert_eq!(s.search_case, SearchCase::Smart);
     s.update_search_matches();
-    let sensitive = s.search_matches.len();
-    assert_eq!(sensitive, 1);
-
-    // Flip the flag and recompute: all three case variants match.
-    s.search_case_insensitive = true;
-    s.update_search_matches();
-    assert!(s.search_matches.len() > sensitive);
     assert_eq!(s.search_matches.len(), 3);
+
+    // Case-sensitive: only the exact lowercase "needle" matches.
+    s.search_case = SearchCase::Sensitive;
+    s.update_search_matches();
+    assert_eq!(s.search_matches.len(), 1);
+
+    s.search_case = SearchCase::Insensitive;
+    s.update_search_matches();
+    assert_eq!(s.search_matches.len(), 3);
+
+    // Smart case with an uppercase letter in the query matches exactly.
+    s.search_case = SearchCase::Smart;
+    s.tab_mut().mode = InputMode::Search {
+        query: "Needle".to_string(),
+        history_pos: None,
+    };
+    s.update_search_matches();
+    assert_eq!(s.search_matches.len(), 1);
 }
 
 /// Poison the active pane's grid lock (simulating a parser thread that panicked

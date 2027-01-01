@@ -57,7 +57,7 @@ enum RenameChord {
     Edit,
 }
 
-/// Whether a key press in Search mode is Alt+C, the case-sensitivity toggle.
+/// Whether a key press in Search mode is Alt+C, which cycles the case mode.
 /// `unmodified` is the key without modifiers: on macOS Option+C arrives as
 /// the composed character `ç`, so the logical key alone would miss it.
 fn search_case_toggle(alt: bool, logical: &Key, unmodified: &Key) -> bool {
@@ -100,8 +100,8 @@ impl App {
                 &event.logical_key,
                 &event.key_without_modifiers(),
             ) {
-                // Alt+C toggles case-insensitive matching and recomputes live.
-                self.state.search_case_insensitive = !self.state.search_case_insensitive;
+                // Alt+C cycles the case mode and recomputes live.
+                self.state.search_case = self.state.search_case.next();
                 self.update_search_matches();
                 return;
             }
@@ -304,7 +304,7 @@ impl App {
             && let Some(grid) = entry.pane.grid_read()
         {
             self.state.search_matches =
-                search::compute_search_matches(&grid, &query, self.state.search_case_insensitive);
+                search::compute_search_matches(&grid, &query, self.state.search_case);
         }
 
         if !self.state.search_matches.is_empty() {

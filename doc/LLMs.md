@@ -76,6 +76,7 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `draw_pane` uses binary-search (`partition_point`) to find the row's match range, then linear scan per cell
 - Match highlight: yellow bg `#f9e2af`; current match: orange bg `#fe640d`; both use dark fg `#11111d`
 - Status bar shows `/query  [current/total]` when in Search mode
+- `AppState.search_case: search::SearchCase` (`Smart` default / `Sensitive` / `Insensitive`), cycled by Alt+C, session-only; `search::query_has_uppercase` decides smart case, skipping regex escapes, inline flags and group names
 
 ## Tab Bar Mouse (implemented)
 
