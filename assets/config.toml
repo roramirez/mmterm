@@ -53,6 +53,11 @@ auto_update_check = true
 # is always user-initiated by clicking the badge.
 auto_update_install = false
 
+# OPT-IN (default false): let the system input method compose text (Chinese,
+# Japanese, Korean input). The text being composed is shown underlined at the
+# cursor and sent to the shell when confirmed.
+ime = false
+
 [colors]
 background = "#121212"
 foreground = "#a0a0a0"

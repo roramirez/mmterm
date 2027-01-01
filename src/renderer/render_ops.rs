@@ -246,6 +246,8 @@ impl App {
                 .collect()
         };
 
+        let mut ime_area = None;
+        let mut preedit_draw = None;
         let screenshot_outcome = {
             let guards: Vec<(usize, std::sync::RwLockReadGuard<crate::terminal::Grid>)> = grid_arcs
                 .iter()
@@ -258,6 +260,18 @@ impl App {
                 })
                 .collect();
             let views = views::collect_pane_views(&self.state, &guards, w, h, tab_h, status_h);
+            // Input-method composition: where to draw it and where the
+            // candidate window goes. Both are None unless `general.ime` is on.
+            let insert_mode = matches!(self.state.mode(), InputMode::Insert);
+            let pad = self.scale.chrome(crate::ui::layout::PANE_PADDING);
+            if self.ime_allowed {
+                ime_area = super::preedit::preedit_area(&views, insert_mode, pad, 0).map(|a| a.0);
+            }
+            if let Some(p) = &self.state.ime_preedit {
+                let cols = crate::input::ime::text_cols(&p.text);
+                preedit_draw = super::preedit::preedit_area(&views, insert_mode, pad, cols)
+                    .map(|(rect, m)| (rect, m.clone()));
+            }
 
             let draw_separators: &[[u32; 4]] = if zoomed { &[] } else { &separators };
             let right_text = statusbar::resolve(
@@ -330,7 +344,13 @@ impl App {
         }
 
         draw_overlays(&mut self.renderer, &self.state, pixels, w, h);
+        // The composition is drawn last so a prompt overlay never hides it.
+        if let (Some((rect, metrics)), Some(preedit)) = (&preedit_draw, &self.state.ime_preedit) {
+            self.renderer
+                .draw_preedit(pixels, w, h, *rect, preedit, metrics, &self.state.theme);
+        }
         buf.present().unwrap();
+        self.report_ime_area(preedit_draw.map(|(rect, _)| rect).or(ime_area));
     }
 
     pub(crate) fn handle_focus_changed(&mut self, gained: bool) {
@@ -338,6 +358,8 @@ impl App {
             self.state.swallow_next_tab = true;
         } else {
             self.modifiers = Modifiers::default();
+            // The input method drops its composition with the focus.
+            self.state.ime_preedit = None;
         }
         if self.state.tabs.is_empty() {
             return;

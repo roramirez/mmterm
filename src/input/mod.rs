@@ -1,3 +1,4 @@
+pub mod ime;
 pub mod keybindings;
 mod mode;
 pub mod motion;

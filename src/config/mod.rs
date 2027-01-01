@@ -45,6 +45,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_ime() -> bool {
+    false
+}
+
 fn default_screenshot_dir() -> String {
     "~/mmterm/shot".to_string()
 }
@@ -65,6 +69,9 @@ pub struct GeneralConfig {
     pub shell_integration: bool,
     #[serde(default = "default_true")]
     pub desktop_notifications: bool,
+    /// Opt-in input-method composition (CJK input, dead keys through the IME).
+    #[serde(default = "default_ime")]
+    pub ime: bool,
 }
 
 impl Default for GeneralConfig {
@@ -77,6 +84,7 @@ impl Default for GeneralConfig {
             auto_update_install: false,
             shell_integration: default_true(),
             desktop_notifications: default_true(),
+            ime: default_ime(),
         }
     }
 }

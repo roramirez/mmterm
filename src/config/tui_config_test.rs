@@ -10,8 +10,8 @@ fn make_panel() -> ConfigPanel {
 #[test]
 fn from_config_has_correct_field_count() {
     let panel = make_panel();
-    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style + 1 paste-confirm = 44
-    assert_eq!(panel.fields.len(), 44);
+    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style + 1 paste-confirm + 1 ime = 45
+    assert_eq!(panel.fields.len(), 45);
 }
 
 #[test]
@@ -340,6 +340,7 @@ fn distinct_config() -> Config {
             auto_update_install: false,
             shell_integration: true,
             desktop_notifications: true,
+            ime: true,
         },
     }
 }
@@ -381,6 +382,7 @@ fn field_index_sanity() {
         F_OPACITY,
         F_CURSOR_STYLE,
         F_PASTE_CONFIRM,
+        F_IME,
     ];
     occupied.extend((0..16).map(|i| F_PALETTE + i));
     occupied.sort_unstable();
@@ -422,6 +424,18 @@ fn build_config_roundtrip_toggles_shell_integration() {
     panel.fields[F_SHELL_INTEGRATION].value = "false".to_string();
     if let ConfigAction::Save(cfg) = panel.save() {
         assert!(!cfg.general.shell_integration);
+    } else {
+        panic!("expected Save action");
+    }
+}
+
+#[test]
+fn ime_field_is_off_by_default_and_round_trips() {
+    let mut panel = make_panel();
+    assert_eq!(panel.fields[F_IME].value, "false");
+    panel.fields[F_IME].value = "true".to_string();
+    if let ConfigAction::Save(cfg) = panel.save() {
+        assert!(cfg.general.ime);
     } else {
         panic!("expected Save action");
     }
@@ -744,8 +758,8 @@ fn palette_collapsed_by_default() {
 #[test]
 fn visible_indices_hides_palette_body() {
     let panel = make_panel();
-    // 44 total - 15 palette body fields = 29 visible
-    assert_eq!(panel.visible_indices().len(), 29);
+    // 45 total - 15 palette body fields = 30 visible
+    assert_eq!(panel.visible_indices().len(), 30);
 }
 
 #[test]
@@ -754,7 +768,7 @@ fn toggle_on_palette_header_expands() {
     panel.selected = F_PALETTE;
     panel.toggle_collapse();
     assert!(!panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 44);
+    assert_eq!(panel.visible_indices().len(), 45);
 }
 
 #[test]
@@ -764,7 +778,7 @@ fn toggle_twice_restores_collapsed() {
     panel.toggle_collapse();
     panel.toggle_collapse();
     assert!(panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 29);
+    assert_eq!(panel.visible_indices().len(), 30);
 }
 
 #[test]
@@ -810,10 +824,10 @@ fn move_up_skips_collapsed_palette() {
 #[test]
 fn move_down_at_last_visible_clamps() {
     let mut panel = make_panel();
-    // F_PASTE_CONFIRM is the last field and is always visible
-    panel.selected = F_PASTE_CONFIRM;
+    // F_IME is the last field and is always visible
+    panel.selected = F_IME;
     panel.handle_down();
-    assert_eq!(panel.selected, F_PASTE_CONFIRM);
+    assert_eq!(panel.selected, F_IME);
 }
 
 #[test]

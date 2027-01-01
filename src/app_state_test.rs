@@ -2048,3 +2048,111 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Input method (IME) ────────────────────────────────────────────────────
+
+use crate::input::ime::{CommitTarget, ImeContext, commit_target};
+
+#[test]
+fn ime_preedit_starts_empty() {
+    assert_eq!(make_state().ime_preedit, None);
+}
+
+#[test]
+fn ime_context_is_clear_by_default_and_without_tabs() {
+    assert_eq!(make_state().ime_context(), ImeContext::default());
+    assert_eq!(make_state_with_tabs(1).ime_context(), ImeContext::default());
+}
+
+#[test]
+fn ime_context_reports_dialogs_prefix_and_passthrough() {
+    let mut s = make_state_with_tabs(1);
+    s.quit_pending = true;
+    assert!(s.ime_context().dialog_open);
+    s.quit_pending = false;
+    s.close_tab_pending = true;
+    assert!(s.ime_context().dialog_open);
+    s.close_tab_pending = false;
+    s.pending_paste = Some("a\nb".into());
+    assert!(s.ime_context().dialog_open);
+    s.pending_paste = None;
+    assert!(!s.ime_context().dialog_open);
+
+    s.ctrl_w_pending = true;
+    assert!(s.ime_context().ctrl_w_pending);
+    s.tab_mut().passthrough = true;
+    assert!(s.ime_context().passthrough);
+}
+
+#[test]
+fn ime_commit_goes_to_the_rename_prompt() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::RenameTab);
+    let target = commit_target(s.mode(), &s.ime_context());
+    assert_eq!(target, CommitTarget::RenameTab);
+    assert!(s.ime_commit_to_prompt(target, "日本"));
+    assert!(s.ime_commit_to_prompt(target, "語"));
+    assert_eq!(rename_buf(&s), "日本語");
+}
+
+#[test]
+fn ime_commit_goes_to_the_search_prompt_and_leaves_history_browsing() {
+    let mut s = make_state_with_tabs(1);
+    s.set_mode(InputMode::Search {
+        query: "caf".into(),
+        history_pos: Some((0, 1)),
+    });
+    let target = commit_target(s.mode(), &s.ime_context());
+    assert!(s.ime_commit_to_prompt(target, "é"));
+    assert!(matches!(
+        s.mode(),
+        InputMode::Search { query, history_pos: None } if query == "café"
+    ));
+}
+
+#[test]
+fn ime_commit_goes_to_the_command_palette_and_resets_the_selection() {
+    let mut s = make_state_with_tabs(1);
+    s.set_mode(InputMode::CommandPalette {
+        query: "s".into(),
+        selected: 3,
+    });
+    let target = commit_target(s.mode(), &s.ime_context());
+    assert!(s.ime_commit_to_prompt(target, "plit\n"));
+    assert!(matches!(
+        s.mode(),
+        InputMode::CommandPalette { query, selected: 0 } if query == "split"
+    ));
+}
+
+#[test]
+fn ime_commit_goes_to_the_screenshot_name_and_keeps_the_region() {
+    let mut s = make_state_with_tabs(1);
+    s.set_mode(InputMode::ScreenshotName {
+        cx: 10,
+        cy: 20,
+        half_w: 3,
+        half_h: 4,
+        name: "写".into(),
+    });
+    let target = commit_target(s.mode(), &s.ime_context());
+    assert!(s.ime_commit_to_prompt(target, "真"));
+    assert!(matches!(
+        s.mode(),
+        InputMode::ScreenshotName { cx: 10, cy: 20, half_w: 3, half_h: 4, name } if name == "写真"
+    ));
+}
+
+#[test]
+fn ime_commit_to_prompt_is_inert_for_other_targets_and_modes() {
+    let mut s = make_state_with_tabs(1);
+    // Insert mode: the PTY target is not a prompt, and no prompt is open.
+    assert!(!s.ime_commit_to_prompt(CommitTarget::Pty, "x"));
+    assert!(!s.ime_commit_to_prompt(CommitTarget::Ignore, "x"));
+    assert!(!s.ime_commit_to_prompt(CommitTarget::Search, "x"));
+    assert!(matches!(s.mode(), InputMode::Insert));
+    // A stale target never writes into a different prompt.
+    s.dispatch_action(Action::RenameTab);
+    assert!(!s.ime_commit_to_prompt(CommitTarget::Search, "x"));
+    assert_eq!(rename_buf(&s), "");
+}
