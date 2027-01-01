@@ -2048,3 +2048,72 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Tab colour ────────────────────────────────────────────────────────────
+
+#[test]
+fn cycle_tab_color_colours_only_the_active_tab() {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 1;
+    let effects = s.dispatch_action(Action::CycleTabColor);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Redraw)));
+    assert_eq!(s.tabs[0].color, None);
+    assert_eq!(s.tabs[1].color, Some(crate::ui::tabs::TAB_COLORS[0]));
+    assert_eq!(s.tabs[2].color, None);
+}
+
+#[test]
+fn cycle_tab_color_goes_through_every_colour_and_back_to_none() {
+    let mut s = make_state_with_tabs(1);
+    for expected in crate::ui::tabs::TAB_COLORS {
+        s.dispatch_action(Action::CycleTabColor);
+        assert_eq!(s.tabs[0].color, Some(expected));
+    }
+    s.dispatch_action(Action::CycleTabColor);
+    assert_eq!(s.tabs[0].color, None);
+}
+
+#[test]
+fn clear_tab_color_removes_the_colour_and_is_harmless_without_one() {
+    let mut s = make_state_with_tabs(2);
+    s.active_tab = 0;
+    s.tabs[0].color = Some(4);
+    s.tabs[1].color = Some(2);
+    let effects = s.dispatch_action(Action::ClearTabColor);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Redraw)));
+    assert_eq!(s.tabs[0].color, None);
+    assert_eq!(s.tabs[1].color, Some(2), "other tabs keep theirs");
+    s.dispatch_action(Action::ClearTabColor);
+    assert_eq!(s.tabs[0].color, None);
+}
+
+#[test]
+fn a_tab_keeps_its_colour_when_it_is_moved() {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 1;
+    s.tabs[1].color = Some(5);
+    s.dispatch_action(Action::MoveTabLeft);
+    assert_eq!(s.active_tab, 0);
+    assert_eq!(s.tabs[0].color, Some(5));
+    assert_eq!(s.tabs[1].color, None);
+}
+
+#[test]
+fn tab_colour_commands_work_in_normal_and_visual_mode() {
+    let mut s = make_state_with_tabs(1);
+    s.tab_mut().mode = InputMode::Normal;
+    s.dispatch_action(Action::CycleTabColor);
+    assert_eq!(s.tabs[0].color, Some(crate::ui::tabs::TAB_COLORS[0]));
+    assert!(matches!(s.mode(), InputMode::Normal), "the mode is kept");
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 0,
+        anchored: false,
+        linewise: false,
+    };
+    s.dispatch_action(Action::ClearTabColor);
+    assert_eq!(s.tabs[0].color, None);
+    assert!(matches!(s.mode(), InputMode::Visual { .. }));
+}

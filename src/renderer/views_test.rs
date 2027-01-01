@@ -129,7 +129,7 @@ fn build_tab_titles_single_tab_is_active() {
     state.add_empty_tab();
     let titles = build_tab_titles(&state);
     assert_eq!(titles.len(), 1);
-    let (label, is_active, has_activity) = &titles[0];
+    let (label, is_active, has_activity, _) = &titles[0];
     assert!(is_active);
     assert_eq!(*has_activity, TabMark::None);
     assert!(label.contains('1'));
@@ -144,7 +144,7 @@ fn build_tab_titles_multiple_only_one_active() {
     state.active_tab = 1;
     let titles = build_tab_titles(&state);
     assert_eq!(titles.len(), 3);
-    let active_count = titles.iter().filter(|(_, a, _)| *a).count();
+    let active_count = titles.iter().filter(|(_, a, _, _)| *a).count();
     assert_eq!(active_count, 1);
     assert!(titles[1].1);
 }
@@ -214,4 +214,19 @@ fn build_tab_titles_marks_bell_and_failed_command_on_inactive_tabs() {
     assert_eq!(titles[1].2, TabMark::Bell);
     assert_eq!(titles[2].2, TabMark::Failed);
     assert_eq!(titles[3].2, TabMark::Bell);
+}
+
+#[test]
+fn build_tab_titles_carries_each_tab_colour() {
+    let mut state = make_state();
+    state.add_empty_tab();
+    state.add_empty_tab();
+    state.add_empty_tab();
+    state.active_tab = 0;
+    state.tabs[0].color = Some(4);
+    state.tabs[2].color = Some(1);
+    let titles = build_tab_titles(&state);
+    assert_eq!(titles[0].3, Some(4), "the active tab shows its colour too");
+    assert_eq!(titles[1].3, None);
+    assert_eq!(titles[2].3, Some(1));
 }

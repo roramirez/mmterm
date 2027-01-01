@@ -258,7 +258,7 @@ impl App {
     fn palette_tab_labels(&self) -> Vec<String> {
         crate::renderer::views::build_tab_titles(&self.state)
             .into_iter()
-            .map(|(label, _, _)| label)
+            .map(|(label, _, _, _)| label)
             .collect()
     }
 

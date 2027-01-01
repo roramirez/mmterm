@@ -233,9 +233,33 @@ pub enum TabMark {
     Bell,
 }
 
-/// One tab as the tab bar draws it: label, whether it is the active tab, and
-/// its marker.
-pub type TabTitle = (String, bool, TabMark);
+/// One tab as the tab bar draws it: label, whether it is the active tab, its
+/// marker, and its colour (an ANSI palette index) if it has one.
+pub type TabTitle = (String, bool, TabMark, Option<u8>);
+
+/// The colours a tab can be given, as ANSI palette indices, in the order
+/// `next_tab_color` walks them: red, green, yellow, blue, magenta, cyan.
+/// Indices rather than RGB, so a tab's colour follows the theme.
+pub const TAB_COLORS: [u8; 6] = [1, 2, 3, 4, 5, 6];
+
+/// The colour after `current` in the cycle: none, then each of `TAB_COLORS`,
+/// then none again. A colour outside the list (a session file edited by
+/// hand) is treated like the last one, so the next step clears it.
+pub fn next_tab_color(current: Option<u8>) -> Option<u8> {
+    match current {
+        None => TAB_COLORS.first().copied(),
+        Some(c) => TAB_COLORS
+            .iter()
+            .position(|&x| x == c)
+            .and_then(|i| TAB_COLORS.get(i + 1).copied()),
+    }
+}
+
+/// A tab colour read from a session file, kept only when it is one of the 16
+/// ANSI palette indices. Anything else is dropped: the tab has no colour.
+pub fn valid_tab_color(color: Option<u8>) -> Option<u8> {
+    color.filter(|&c| c < 16)
+}
 
 /// Picks the marker for a tab. The active tab never has one — what it would
 /// report is already on screen. Otherwise the most specific event wins: a

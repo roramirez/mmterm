@@ -2,7 +2,8 @@ use crate::input::keybindings::Action;
 
 type Entry = (&'static str, &'static str, &'static str, fn() -> Action);
 
-/// (human label, internal code, keyboard shortcut, action factory)
+/// (human label, internal code, keyboard shortcut, action factory). The
+/// shortcut is empty for a command that has no key of its own.
 static ENTRIES: &[Entry] = &[
     ("Split Horizontal", "SplitH", "Ctrl+W v", || Action::SplitH),
     ("Split Vertical", "SplitV", "Ctrl+W s", || Action::SplitV),
@@ -46,6 +47,12 @@ static ENTRIES: &[Entry] = &[
     ("Close Tab", "CloseTab", "Ctrl+Shift+W", || Action::CloseTab),
     ("Rename Tab", "RenameTab", "Ctrl+Shift+R", || {
         Action::RenameTab
+    }),
+    ("Cycle Tab Color", "CycleTabColor", "", || {
+        Action::CycleTabColor
+    }),
+    ("Clear Tab Color", "ClearTabColor", "", || {
+        Action::ClearTabColor
     }),
     ("Move Tab Left", "MoveTabLeft", "Ctrl+Shift+PgUp", || {
         Action::MoveTabLeft
@@ -246,9 +253,25 @@ mod tests {
 
     #[test]
     fn all_entries_have_shortcut() {
+        // The tab colour commands have no key: they run from here or the menu.
+        const NO_KEY: [&str; 2] = ["CycleTabColor", "ClearTabColor"];
         for i in 0..total() {
-            assert!(!entry_shortcut(i).is_empty(), "entry {} has no shortcut", i);
+            assert_eq!(
+                entry_shortcut(i).is_empty(),
+                NO_KEY.contains(&entry_code(i)),
+                "entry {} ({})",
+                i,
+                entry_code(i)
+            );
         }
+    }
+
+    #[test]
+    fn tab_color_commands_are_listed() {
+        let found: Vec<Action> = filter("tab color").into_iter().map(entry_action).collect();
+        assert_eq!(found.len(), 2);
+        assert!(matches!(found[0], Action::CycleTabColor));
+        assert!(matches!(found[1], Action::ClearTabColor));
     }
 
     #[test]

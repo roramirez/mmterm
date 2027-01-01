@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- give a tab a colour to tell tabs apart: `Cycle Tab Color` and `Clear Tab Color` in the command palette and the macOS Shell menu put a coloured bar on the left edge of the tab; the colour comes from the theme palette and is saved with the session
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content
 - add `window.cursor_style` to set the default cursor shape (block, beam, or underline)
 - DECRQM (`CSI ? Ps $ p`): report whether a DEC private mode is set/reset, so programs can detect support for modes such as synchronized output

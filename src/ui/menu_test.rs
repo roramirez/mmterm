@@ -279,3 +279,37 @@ fn queue_returns_commands_oldest_first_and_empties() {
 fn empty_queue_takes_nothing() {
     assert!(CommandQueue::new().take().is_empty());
 }
+
+// ── tab colour ────────────────────────────────────────────────────────────────
+
+#[test]
+fn tab_colour_items_run_their_commands_and_show_no_shortcut() {
+    assert!(matches!(
+        action_for_tag(tag_of("Cycle Tab Color")),
+        Some(Action::CycleTabColor)
+    ));
+    assert!(matches!(
+        action_for_tag(tag_of("Clear Tab Color")),
+        Some(Action::ClearTabColor)
+    ));
+    for (_, title, key, _) in commands() {
+        if title.ends_with("Tab Color") {
+            assert!(key.is_empty(), "{title} shows a key it does not have");
+        }
+    }
+}
+
+#[test]
+fn tab_colour_items_follow_the_same_gating_as_other_commands() {
+    for action in [Action::CycleTabColor, Action::ClearTabColor] {
+        assert!(command_allowed(&action, &insert(), false));
+        assert!(command_allowed(&action, &InputMode::Normal, false));
+        assert!(command_allowed(&action, &visual(), false));
+        assert!(!command_allowed(&action, &insert(), true));
+        assert!(!command_allowed(
+            &action,
+            &InputMode::RenameTab { buf: String::new() },
+            false
+        ));
+    }
+}

@@ -37,6 +37,10 @@ pub enum Action {
     MoveTabRight,
     CloseTab,
     RenameTab,
+    /// Give the active tab the next colour in the cycle (none after the last).
+    CycleTabColor,
+    /// Remove the active tab's colour.
+    ClearTabColor,
     IncreaseFontSize,
     DecreaseFontSize,
     ResetFontSize,

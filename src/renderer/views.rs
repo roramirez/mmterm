@@ -168,7 +168,7 @@ pub fn build_tab_titles(state: &AppState) -> Vec<tabs::TabTitle> {
                 rename_buf,
             );
             let mark = tabs::tab_mark(is_active, tab.has_bell, tab.has_failed, tab.has_activity);
-            (label, is_active, mark)
+            (label, is_active, mark, tab.color)
         })
         .collect()
 }
