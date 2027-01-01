@@ -291,6 +291,15 @@ fn bracketed_paste_mode() {
 }
 
 #[test]
+fn synchronized_output_mode() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[?2026h");
+    assert!(p.grid.synchronized_output);
+    p.process(b"\x1b[?2026l");
+    assert!(!p.grid.synchronized_output);
+}
+
+#[test]
 fn scroll_region_sets_top_and_bottom() {
     let mut p = make_parser(10, 10);
     p.process(b"\x1b[2;5r");
@@ -1448,4 +1457,18 @@ fn osc_color_set_is_ignored() {
     // A *set* request (not `?`) must not produce a response.
     p.process(b"\x1b]10;#ff0000\x1b\\");
     assert!(p.grid.pending_responses.is_empty());
+}
+
+#[test]
+fn synchronized_output_records_when_it_started_and_clears_on_reset() {
+    let mut p = make_parser(10, 5);
+    assert!(p.grid.synchronized_since.is_none());
+    p.process(b"\x1b[?2026h");
+    assert!(p.grid.synchronized_since.is_some());
+    p.process(b"\x1b[?2026l");
+    assert!(p.grid.synchronized_since.is_none());
+    // A full reset (RIS) also drops a hold left behind by a crashed program.
+    p.process(b"\x1b[?2026h\x1bc");
+    assert!(!p.grid.synchronized_output);
+    assert!(p.grid.synchronized_since.is_none());
 }
