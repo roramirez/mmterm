@@ -6,6 +6,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, NamedKey};
 use winit::window::CursorIcon;
 
+use crate::app_state::{KeyRoute, key_action_allowed};
 use crate::config::Config;
 use crate::config::tui_config::ConfigAction;
 use crate::input::keybindings::Action;
@@ -564,8 +565,12 @@ impl App {
 
         let (grid_cols, grid_rows, app_cursor) = self.active_grid_params();
 
-        // Passthrough mode: Ctrl+B exits, everything else goes straight to the PTY.
-        if self.tab().passthrough {
+        // An open dialog or prompt takes the key even in passthrough: it can
+        // be opened with the mouse or from the menu bar, and must not leak
+        // its keys to the PTY. Otherwise passthrough: Ctrl+B exits,
+        // everything else goes straight to the PTY.
+        let route = self.state.key_route();
+        if route == KeyRoute::Passthrough {
             self.handle_passthrough_key(&event, app_cursor);
             return;
         }
@@ -582,7 +587,9 @@ impl App {
             grid_rows,
             app_cursor,
         );
-        self.execute_action(action, event_loop);
+        if key_action_allowed(&action, route) {
+            self.execute_action(action, event_loop);
+        }
     }
 
     fn try_dispatch_mode_key(

@@ -1768,6 +1768,207 @@ fn tab_bar_mouse_is_blocked_while_a_dialog_or_prompt_is_open() {
     assert!(s.tab_bar_mouse_blocked());
 }
 
+// ── key routing: overlays before passthrough ──────────────────────────────
+
+/// One value of every `InputMode` variant, with whether it is a prompt or
+/// dialog that expects keys. The match has no wildcard so a new variant
+/// fails to compile here until it is classified.
+fn every_mode() -> Vec<(InputMode, bool)> {
+    let modes = vec![
+        InputMode::Insert,
+        InputMode::Normal,
+        InputMode::Visual {
+            start_col: 0,
+            start_row: 0,
+            cur_col: 0,
+            cur_row: 0,
+            anchored: false,
+            linewise: false,
+        },
+        InputMode::Visual {
+            start_col: 0,
+            start_row: 0,
+            cur_col: 2,
+            cur_row: 1,
+            anchored: true,
+            linewise: true,
+        },
+        InputMode::RenameTab { buf: String::new() },
+        InputMode::Search {
+            query: String::new(),
+            history_pos: None,
+        },
+        InputMode::CommandPalette {
+            query: String::new(),
+            selected: 0,
+        },
+        InputMode::QuitSave,
+        InputMode::Screenshot {
+            cx: 10,
+            cy: 10,
+            half_w: 5,
+            half_h: 5,
+        },
+        InputMode::ScreenshotName {
+            cx: 10,
+            cy: 10,
+            half_w: 5,
+            half_h: 5,
+            name: String::new(),
+        },
+    ];
+    modes
+        .into_iter()
+        .map(|m| {
+            let owns = match &m {
+                InputMode::Insert | InputMode::Normal | InputMode::Visual { .. } => false,
+                InputMode::RenameTab { .. }
+                | InputMode::Search { .. }
+                | InputMode::CommandPalette { .. }
+                | InputMode::QuitSave
+                | InputMode::Screenshot { .. }
+                | InputMode::ScreenshotName { .. } => true,
+            };
+            (m, owns)
+        })
+        .collect()
+}
+
+#[test]
+fn mode_owns_keys_only_for_prompts_and_dialogs() {
+    for (mode, owns) in every_mode() {
+        assert_eq!(mode_owns_keys(&mode), owns, "{mode:?}");
+    }
+}
+
+#[test]
+fn key_route_puts_an_overlay_before_passthrough() {
+    assert_eq!(key_route(false, false), KeyRoute::Normal);
+    assert_eq!(key_route(true, false), KeyRoute::Passthrough);
+    assert_eq!(key_route(false, true), KeyRoute::Overlay);
+    assert_eq!(key_route(true, true), KeyRoute::Overlay);
+}
+
+#[test]
+fn every_mode_routes_keys_with_and_without_passthrough() {
+    for (mode, owns) in every_mode() {
+        for passthrough in [false, true] {
+            let mut s = make_state_with_tabs(2);
+            s.tab_mut().mode = mode.clone();
+            s.tab_mut().passthrough = passthrough;
+            let want = match (owns, passthrough) {
+                (true, _) => KeyRoute::Overlay,
+                (false, true) => KeyRoute::Passthrough,
+                (false, false) => KeyRoute::Normal,
+            };
+            assert_eq!(s.key_route(), want, "{mode:?} passthrough={passthrough}");
+            assert_eq!(s.overlay_owns_keys(), owns, "{mode:?}");
+            // Routing never changes the passthrough flag or the mode.
+            assert_eq!(s.tab().passthrough, passthrough);
+            assert_eq!(s.tab().mode, mode);
+        }
+    }
+}
+
+#[test]
+fn every_dialog_flag_takes_keys_before_passthrough() {
+    let set: [(&str, fn(&mut AppState)); 4] = [
+        ("quit_pending", |s| s.quit_pending = true),
+        ("close_tab_pending", |s| s.close_tab_pending = true),
+        ("pending_paste", |s| {
+            s.pending_paste = Some("a\nb".to_string())
+        }),
+        ("config_panel", |s| {
+            s.dispatch_action(Action::OpenConfig);
+        }),
+    ];
+    for (name, open) in set {
+        // In every everyday mode, with passthrough on and off.
+        for (mode, owns) in every_mode() {
+            if owns {
+                continue;
+            }
+            for passthrough in [false, true] {
+                let mut s = make_state_with_tabs(2);
+                s.tab_mut().mode = mode.clone();
+                s.tab_mut().passthrough = passthrough;
+                open(&mut s);
+                assert!(s.overlay_owns_keys(), "{name} {mode:?}");
+                assert_eq!(
+                    s.key_route(),
+                    KeyRoute::Overlay,
+                    "{name} {mode:?} passthrough={passthrough}"
+                );
+                assert_eq!(s.tab().passthrough, passthrough, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn passthrough_resumes_when_the_dialog_closes() {
+    let mut s = make_state_with_tabs(2);
+    s.tab_mut().passthrough = true;
+    assert_eq!(s.key_route(), KeyRoute::Passthrough);
+
+    // Close-tab confirmation, as opened by a middle click on the tab bar.
+    s.close_tab_pending = true;
+    assert_eq!(s.key_route(), KeyRoute::Overlay);
+    s.close_tab_pending = false;
+    assert_eq!(s.key_route(), KeyRoute::Passthrough);
+
+    // Rename prompt, as opened by a double click on a tab.
+    s.dispatch_action(Action::RenameTab);
+    assert_eq!(s.key_route(), KeyRoute::Overlay);
+    s.tab_mut().mode = InputMode::Insert;
+    assert_eq!(s.key_route(), KeyRoute::Passthrough);
+    assert!(s.tab().passthrough);
+}
+
+#[test]
+fn key_route_follows_the_active_tab() {
+    let mut s = make_state_with_tabs(2);
+    s.active_tab = 0;
+    s.tab_mut().passthrough = true;
+    s.active_tab = 1;
+    assert_eq!(s.key_route(), KeyRoute::Normal);
+    s.tab_mut().mode = InputMode::QuitSave;
+    assert_eq!(s.key_route(), KeyRoute::Overlay);
+    s.active_tab = 0;
+    assert_eq!(s.key_route(), KeyRoute::Passthrough);
+}
+
+#[test]
+fn passthrough_toggle_is_ignored_while_an_overlay_owns_keys() {
+    assert!(!key_action_allowed(
+        &Action::TogglePassthrough,
+        KeyRoute::Overlay
+    ));
+    assert!(key_action_allowed(
+        &Action::TogglePassthrough,
+        KeyRoute::Normal
+    ));
+    // Everything else the overlay's own key handler produced still runs.
+    for action in [
+        Action::QuitSaveSession,
+        Action::QuitNoSave,
+        Action::SetMode(InputMode::Insert),
+        Action::Quit,
+        Action::None,
+    ] {
+        assert!(key_action_allowed(&action, KeyRoute::Overlay));
+    }
+}
+
+#[test]
+fn tab_bar_mouse_is_blocked_exactly_while_an_overlay_owns_keys() {
+    for (mode, owns) in every_mode() {
+        let mut s = make_state_with_tabs(2);
+        s.tab_mut().mode = mode.clone();
+        assert_eq!(s.tab_bar_mouse_blocked(), owns, "{mode:?}");
+    }
+}
+
 #[test]
 fn quit_dismisses_an_open_close_tab_dialog() {
     let mut s = make_state_no_restore();
