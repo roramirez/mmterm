@@ -67,6 +67,39 @@ pub struct GridColors {
     pub palette: [Color; 16],
 }
 
+/// Underline style selected by SGR `4` / `4:n` / `21`. One byte, so it takes
+/// the slot of the former `underline: bool` without growing `Cell`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum UnderlineStyle {
+    #[default]
+    None,
+    Single,
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
+impl UnderlineStyle {
+    /// Map the sub-parameter of `CSI 4:n m`. Unknown styles fall back to a
+    /// single underline so the text is still marked.
+    pub fn from_sgr(n: u16) -> Self {
+        match n {
+            0 => Self::None,
+            2 => Self::Double,
+            3 => Self::Curly,
+            4 => Self::Dotted,
+            5 => Self::Dashed,
+            _ => Self::Single,
+        }
+    }
+
+    pub fn is_set(self) -> bool {
+        self != Self::None
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Cell {
     pub c: char,
@@ -75,7 +108,10 @@ pub struct Cell {
     pub bold: bool,
     pub dim: bool,
     pub italic: bool,
-    pub underline: bool,
+    pub underline: UnderlineStyle,
+    /// SGR 58 underline colour; `None` draws the underline in the text colour.
+    /// `Option<Color>` is 4 bytes and fits in the struct's existing padding.
+    pub underline_color: Option<Color>,
     pub strikethrough: bool,
     pub overline: bool,
     pub reverse: bool,
@@ -97,7 +133,8 @@ impl Default for Cell {
             bold: false,
             dim: false,
             italic: false,
-            underline: false,
+            underline: UnderlineStyle::None,
+            underline_color: None,
             strikethrough: false,
             overline: false,
             reverse: false,
@@ -117,7 +154,8 @@ fn cell_with_colors(c: char, fg: Color, bg: Color) -> Cell {
         bold: false,
         dim: false,
         italic: false,
-        underline: false,
+        underline: UnderlineStyle::None,
+        underline_color: None,
         strikethrough: false,
         overline: false,
         reverse: false,
@@ -136,7 +174,8 @@ struct SavedCursor {
     bold: bool,
     dim: bool,
     italic: bool,
-    underline: bool,
+    underline: UnderlineStyle,
+    underline_color: Option<Color>,
     strikethrough: bool,
     overline: bool,
     reverse: bool,
@@ -157,7 +196,8 @@ struct SavedScreen {
     bold: bool,
     dim: bool,
     italic: bool,
-    underline: bool,
+    underline: UnderlineStyle,
+    underline_color: Option<Color>,
     strikethrough: bool,
     overline: bool,
     reverse: bool,
@@ -182,7 +222,8 @@ pub struct Grid {
     pub bold: bool,
     pub dim: bool,
     pub italic: bool,
-    pub underline: bool,
+    pub underline: UnderlineStyle,
+    pub underline_color: Option<Color>,
     pub strikethrough: bool,
     pub overline: bool,
     pub reverse: bool,
@@ -311,7 +352,8 @@ impl Grid {
             bold: false,
             dim: false,
             italic: false,
-            underline: false,
+            underline: UnderlineStyle::None,
+            underline_color: None,
             strikethrough: false,
             overline: false,
             reverse: false,
@@ -375,6 +417,7 @@ impl Grid {
             dim: self.dim,
             italic: self.italic,
             underline: self.underline,
+            underline_color: self.underline_color,
             strikethrough: self.strikethrough,
             overline: self.overline,
             reverse: self.reverse,
@@ -424,6 +467,7 @@ impl Grid {
             self.dim = saved.dim;
             self.italic = saved.italic;
             self.underline = saved.underline;
+            self.underline_color = saved.underline_color;
             self.strikethrough = saved.strikethrough;
             self.overline = saved.overline;
             self.reverse = saved.reverse;
@@ -687,6 +731,7 @@ impl Grid {
             dim: self.dim,
             italic: self.italic,
             underline: self.underline,
+            underline_color: self.underline_color,
             strikethrough: self.strikethrough,
             overline: self.overline,
             reverse: self.reverse,
@@ -922,7 +967,8 @@ impl Grid {
         self.bold = false;
         self.dim = false;
         self.italic = false;
-        self.underline = false;
+        self.underline = UnderlineStyle::None;
+        self.underline_color = None;
         self.strikethrough = false;
         self.overline = false;
         self.reverse = false;
@@ -939,6 +985,7 @@ impl Grid {
             dim: self.dim,
             italic: self.italic,
             underline: self.underline,
+            underline_color: self.underline_color,
             strikethrough: self.strikethrough,
             overline: self.overline,
             reverse: self.reverse,
@@ -956,6 +1003,7 @@ impl Grid {
             self.dim = s.dim;
             self.italic = s.italic;
             self.underline = s.underline;
+            self.underline_color = s.underline_color;
             self.strikethrough = s.strikethrough;
             self.overline = s.overline;
             self.reverse = s.reverse;

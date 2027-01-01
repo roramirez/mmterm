@@ -268,8 +268,8 @@ fn scenario_tui_curly_underline_does_not_leak_after_exit() {
     p.process(b"\x1b[38:2:255:128:0m ok\x1b[0m");
 
     // The underlined label is underlined; what follows `4:0` is not
-    assert!(p.grid.cell(0, 0).underline, "'s' of 'session 1'");
-    assert!(!p.grid.cell(9, 0).underline, "space after 4:0");
+    assert!(p.grid.cell(0, 0).underline.is_set(), "'s' of 'session 1'");
+    assert!(!p.grid.cell(9, 0).underline.is_set(), "space after 4:0");
     assert_eq!(p.grid.cell(10, 0).fg, Color::rgb(255, 128, 0));
 
     // TUI exits back to the primary screen and the shell keeps printing
@@ -277,12 +277,12 @@ fn scenario_tui_curly_underline_does_not_leak_after_exit() {
     p.process(b"back in the shell");
 
     assert!(
-        !p.grid.underline,
+        !p.grid.underline.is_set(),
         "pen state must not be left underlined after the TUI exits"
     );
     for col in 0..17 {
         assert!(
-            !p.grid.cell(col, 0).underline,
+            !p.grid.cell(col, 0).underline.is_set(),
             "col {col} of post-TUI output must not be underlined"
         );
     }

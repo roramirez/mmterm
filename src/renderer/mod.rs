@@ -6,5 +6,6 @@ pub(crate) mod render_ops;
 mod sbix;
 pub mod screenshot;
 mod text;
+mod underline;
 pub mod views;
 pub use text::{FontMetrics, PaneView, Renderer, UpdateBadge};
