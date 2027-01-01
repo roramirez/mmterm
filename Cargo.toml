@@ -91,6 +91,10 @@ objc2-app-kit = { version = "0.2", features = [
 # proc_pidinfo: read a pane's working directory (macOS has no /proc)
 libc = "0.2"
 
+# Unix signal handling for auto-saving the session on unattended termination
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.3"
+
 [dev-dependencies]
 tempfile = "3"
 criterion = { version = "0.8", features = ["html_reports"] }
