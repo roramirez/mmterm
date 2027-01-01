@@ -11,6 +11,8 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/app_state.rs` | `AppState`, `TabState`, `PaneEntry`, `AppEffect`; action dispatch |
 | `src/drain.rs` | `ParseEffect` enum; `spawn_parser_thread`; `drain_effects` |
 | `src/input/keybindings.rs` | `Action` enum; `handle_key`, `handle_ctrl_w` |
+| `src/input/kitty_keys.rs` | kitty keyboard protocol key encoder (`encode`, `KeyMods`) — pure functions |
+| `src/terminal/kitty_keyboard.rs` | `KittyKeyboard` — kitty keyboard protocol flag stack (push / pop / set / query) |
 | `src/input/mode.rs` | `InputMode` enum (Insert / Normal / Visual / QuitSave) |
 | `src/pty/session.rs` | `PtySession` — fork PTY, spawn shell, read/write bytes |
 | `src/terminal/grid.rs` | `Grid`, `Cell`, `Color` — VT cell grid + scrollback |
@@ -113,6 +115,17 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
 - **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset
+
+## Kitty Keyboard Protocol (implemented, level 1 only)
+
+- `Grid.kitty_keyboard: KittyKeyboard` — flags for the screen being shown; the other screen's stack is swapped in by `enter_alternate_screen` / `exit_alternate_screen`; `Grid::reset` (RIS) clears both
+- Parser: `Performer::handle_kitty_keyboard` handles `CSI > flags u` (push), `CSI < n u` (pop), `CSI = flags ; mode u` (set), `CSI ? u` (query → `CSI ? flags u`); it runs before the generic `?` DEC private mode branch
+- `KittyKeyboard::flags()` returns the flags *in effect* (masked to `SUPPORTED_FLAGS` = `DISAMBIGUATE`); other bits are stored but never reported; at most `MAX_STACK` (8) saved entries
+- `App::active_grid_params` passes the flags to `handle_key` / `handle_key_passthrough` next to `application_cursor_keys` (both bundled as `KeyEncoding` inside `keybindings.rs`)
+- `keybindings::disambiguate_action` re-encodes **only** `Action::SendToPty` with `kitty_keys::encode(key, base, mods, app_cursor)`; shortcuts resolve to other actions first, so they never change. Cmd-held keys are skipped (Cmd translations are not key reports)
+- `base` = `key_without_modifiers()` (unshifted key for the key code), `None` when Option composed the character on macOS
+- New keys that must reach the PTY: add them to `handle_insert` (legacy bytes) **and** `kitty_keys::encode_named`
+- Tests: `src/input/kitty_keys_test.rs` (encoder table), `src/input/keybindings_kitty_test.rs` (dispatch + shortcuts unchanged), `src/terminal/kitty_keyboard_test.rs`, `kitty_keyboard_*` in `parser_test.rs`
 
 ## OSC 8 Hyperlinks (implemented)
 

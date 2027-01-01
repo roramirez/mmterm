@@ -1,7 +1,9 @@
 use winit::event::{ElementState, KeyEvent, Modifiers};
 use winit::keyboard::{Key, NamedKey};
 
+use super::kitty_keys::{self, KeyMods};
 use super::mode::InputMode;
+use crate::terminal::kitty_keyboard::DISAMBIGUATE;
 
 pub enum Action {
     SendToPty(Vec<u8>),
@@ -73,6 +75,8 @@ pub enum Action {
     None,
 }
 
+/// `kitty_flags` are the kitty keyboard protocol enhancements the program in
+/// the active pane asked for (`Grid::kitty_keyboard`); 0 means legacy encoding.
 pub fn handle_key(
     event: &KeyEvent,
     modifiers: &Modifiers,
@@ -80,24 +84,109 @@ pub fn handle_key(
     grid_cols: usize,
     grid_rows: usize,
     application_cursor_keys: bool,
+    kitty_flags: u8,
 ) -> Action {
     if event.state != ElementState::Pressed {
         return Action::None;
     }
-    let ctrl = modifiers.state().control_key();
-    let shift = modifiers.state().shift_key();
-    let alt = effective_alt(event, modifiers);
-    handle_key_with_cmd(
+    let mods = KeyMods {
+        shift: modifiers.state().shift_key(),
+        alt: effective_alt(event, modifiers),
+        ctrl: modifiers.state().control_key(),
+    };
+    let encoding = KeyEncoding {
+        application_cursor_keys,
+        kitty_flags,
+    };
+    let base = unmodified_key(event, encoding);
+    handle_key_encoded(
         &event.logical_key,
-        ctrl,
-        shift,
-        alt,
+        base.as_ref(),
+        mods,
         cmd_held(modifiers),
+        mode,
+        (grid_cols, grid_rows),
+        encoding,
+    )
+}
+
+/// How keys bound for the PTY are encoded, as requested by the program
+/// running in the pane.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct KeyEncoding {
+    /// DECCKM: unmodified cursor keys are sent as SS3 sequences.
+    pub application_cursor_keys: bool,
+    /// Kitty keyboard protocol enhancements in effect (0 = legacy encoding).
+    pub kitty_flags: u8,
+}
+
+impl KeyEncoding {
+    fn disambiguate(self) -> bool {
+        self.kitty_flags & DISAMBIGUATE != 0
+    }
+}
+
+/// Full key dispatch: mmterm shortcuts first, then PTY encoding. `base` is
+/// the key with no modifiers held, when known (see `unmodified_key`).
+pub(crate) fn handle_key_encoded(
+    key: &Key,
+    base: Option<&Key>,
+    mods: KeyMods,
+    cmd: bool,
+    mode: &InputMode,
+    (grid_cols, grid_rows): (usize, usize),
+    encoding: KeyEncoding,
+) -> Action {
+    let action = handle_key_with_cmd(
+        key,
+        mods.ctrl,
+        mods.shift,
+        mods.alt,
+        cmd,
         mode,
         grid_cols,
         grid_rows,
-        application_cursor_keys,
-    )
+        encoding.application_cursor_keys,
+    );
+    if cmd {
+        // Cmd shortcuts translate to fixed bytes (Cmd+← is Ctrl-A); they are
+        // not key reports.
+        return action;
+    }
+    disambiguate_action(action, key, base, mods, encoding)
+}
+
+/// Re-encode a key bound for the PTY per the kitty keyboard protocol
+/// ("disambiguate escape codes") when the program asked for it. Only
+/// `Action::SendToPty` is touched, so every mmterm shortcut (which resolves
+/// to some other action) behaves the same with the protocol on or off. Keys
+/// the encoder does not know keep their legacy bytes.
+fn disambiguate_action(
+    action: Action,
+    key: &Key,
+    base: Option<&Key>,
+    mods: KeyMods,
+    encoding: KeyEncoding,
+) -> Action {
+    match action {
+        Action::SendToPty(legacy) if encoding.disambiguate() => Action::SendToPty(
+            kitty_keys::encode(key, base, mods, encoding.application_cursor_keys).unwrap_or(legacy),
+        ),
+        other => other,
+    }
+}
+
+/// The key as typed with no modifiers held, used by the kitty encoding for
+/// the key code of a text key pressed with Ctrl or Alt (`1`, not `!`, for
+/// Ctrl+Shift+1). `None` when the protocol is off, or when Option composed the
+/// character on macOS: then the typed character is the key.
+fn unmodified_key(event: &KeyEvent, encoding: KeyEncoding) -> Option<Key> {
+    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+    if !encoding.disambiguate() || option_typed_text(event) {
+        None
+    } else {
+        Some(event.key_without_modifiers())
+    }
 }
 
 /// Whether Alt should act as a modifier for this key event. On macOS, Option
@@ -494,20 +583,40 @@ pub fn handle_key_passthrough(
     event: &KeyEvent,
     modifiers: &Modifiers,
     application_cursor_keys: bool,
+    kitty_flags: u8,
 ) -> Action {
     if event.state != ElementState::Pressed {
         return Action::None;
     }
-    let ctrl = modifiers.state().control_key();
-    let shift = modifiers.state().shift_key();
-    let alt = effective_alt(event, modifiers);
-    handle_insert(
-        &event.logical_key,
-        ctrl,
-        shift,
-        alt,
+    let mods = KeyMods {
+        shift: modifiers.state().shift_key(),
+        alt: effective_alt(event, modifiers),
+        ctrl: modifiers.state().control_key(),
+    };
+    let encoding = KeyEncoding {
         application_cursor_keys,
-    )
+        kitty_flags,
+    };
+    let base = unmodified_key(event, encoding);
+    passthrough_action(&event.logical_key, base.as_ref(), mods, encoding)
+}
+
+/// Passthrough encoding of one key: no shortcut is looked up, so keys mmterm
+/// otherwise keeps for itself (Ctrl+Enter, Ctrl+Tab…) reach the program too.
+pub(crate) fn passthrough_action(
+    key: &Key,
+    base: Option<&Key>,
+    mods: KeyMods,
+    encoding: KeyEncoding,
+) -> Action {
+    let action = handle_insert(
+        key,
+        mods.ctrl,
+        mods.shift,
+        mods.alt,
+        encoding.application_cursor_keys,
+    );
+    disambiguate_action(action, key, base, mods, encoding)
 }
 
 // ── Insert mode sub-handlers ─────────────────────────────────────────────────
@@ -761,3 +870,7 @@ fn handle_screenshot(key: &Key, shift: bool) -> Action {
 #[cfg(test)]
 #[path = "keybindings_test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "keybindings_kitty_test.rs"]
+mod kitty_tests;

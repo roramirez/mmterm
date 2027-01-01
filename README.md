@@ -18,6 +18,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **OSC 8 hyperlinks** — clickable URLs rendered in the terminal; hovering a link shows its full URL in the status bar; inside apps that grab the mouse (vim, tmux, Claude Code) hold `Shift` to click links and select text
 - **OSC 52 clipboard sync** — copy/paste over SSH without extra tools
 - **Focus reporting** — `?1004h/l` sends `\e[I`/`\e[O` on window, tab, and pane focus changes; neovim `autoread` and tmux work correctly
+- **Kitty keyboard protocol** — level 1 ("disambiguate escape codes"): programs that ask for it (Neovim, Helix, fish, Claude Code) can tell `Shift+Enter` from `Enter`, `Ctrl+I` from `Tab` and `Ctrl+[` from `Esc`; mmterm's own shortcuts are unaffected
 - **DEC line drawing** — box-drawing characters for ncurses TUI apps (`dialog`, `nmtui`, `mutt`)
 - **Pane zoom** — full-window focus for the active pane
 - **Passthrough mode** — `Ctrl+B` forwards all keystrokes directly to the PTY, bypassing mmterm shortcuts; useful when running vim, tmux, or other apps that share keybindings; status bar shows `INSERT PASS`; press `Ctrl+B` again to exit
