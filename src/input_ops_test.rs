@@ -159,3 +159,18 @@ fn bracketed_paste_preserves_inner_bytes_including_newlines() {
         b"a\nb"
     );
 }
+
+// ── Focus reports after an action ─────────────────────────────────────────
+
+#[test]
+fn focus_moved_when_another_pane_is_focused() {
+    assert!(super::focus_moved((0, 1), (0, 2)), "another pane, same tab");
+    assert!(super::focus_moved((0, 1), (1, 5)), "another tab");
+}
+
+#[test]
+fn focus_did_not_move_when_only_the_tab_index_shifted() {
+    // A tab to the left of the active one was closed: same pane, new index.
+    assert!(!super::focus_moved((2, 7), (1, 7)));
+    assert!(!super::focus_moved((0, 7), (0, 7)));
+}

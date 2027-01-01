@@ -197,6 +197,14 @@ impl App {
         self.close_tab_at(self.state.active_tab, event_loop);
     }
 
+    /// Closes the tab at `tab_idx` without moving the focus off the active
+    /// tab. A stale index is ignored.
+    pub(crate) fn close_background_tab(&mut self, tab_idx: usize, event_loop: &ActiveEventLoop) {
+        if tab_idx < self.state.tabs.len() {
+            self.close_tab_at(tab_idx, event_loop);
+        }
+    }
+
     /// Next active pane after a removal. `preferred` is the sibling reported by
     /// `Layout::remove`. Returns `None` when the tab is now empty — the caller
     /// must close the tab (or exit if it is the last one) instead of focusing a
@@ -218,13 +226,15 @@ impl App {
     /// Closes the tab at `tab_idx`: removes it (clamping `active_tab`) or exits
     /// the app when it is the last remaining tab.
     fn close_tab_at(&mut self, tab_idx: usize, event_loop: &ActiveEventLoop) {
-        // The tab list is changing under an open close-tab dialog: dismiss it
-        // rather than let a later `y` close a tab the user was not asked about.
-        self.state.close_tab_pending = false;
         if self.state.tabs.len() == 1 {
+            self.state.close_tab_pending = None;
             event_loop.exit();
             return;
         }
+        // The tab list is changing under an open close-tab dialog: keep it on
+        // the tab it asked about, or dismiss it if that tab is the one going
+        // away, rather than let a later `y` close a different tab.
+        self.state.close_tab_pending_after_remove(tab_idx);
         let old_active = self.state.active_tab;
         let old_count = self.state.tabs.len();
         self.state.tabs.remove(tab_idx);

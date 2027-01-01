@@ -82,7 +82,8 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `Renderer.tab_bar_layout: ui::tabs::TabBarLayout` — pixel spans of the tabs and overflow chevrons drawn last frame; set by `draw_tab_bar`
 - `TabBarLayout::hit(x) -> TabBarHit` (`Tab(i)` / `ScrollLeft` / `ScrollRight` / `Empty`) and `ui::tabs::tab_bar_click(hit, button, clicks) -> Option<TabBarCommand>` are pure
 - `App::handle_tab_bar_mouse` (in `src/app_event.rs`) runs first in `handle_mouse_input`: a press on the bar is never forwarded to the PTY, never starts a selection and never pastes
-- left click selects, double click renames, middle click closes (through the `CloseTab` confirmation flow), chevrons step, double click on the empty bar opens a tab
+- left click selects, double click renames, middle click closes (`Action::CloseTabAt(i)`, same confirmation flow as `CloseTab`, without selecting the tab first), chevrons step, double click on the empty bar opens a tab
+- `AppState.close_tab_pending: Option<usize>` — index of the tab the close dialog asks about (active or not); `App::close_tab_at` keeps it on the same tab, or clears it when that tab is the one removed, via `AppState::close_tab_pending_after_remove`. A background close is applied through `AppEffect::CloseTabAt(idx)`, which leaves `active_tab` on the same tab
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
 - ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
 
@@ -198,7 +199,7 @@ pub enum Action {
     SplitH, SplitV,
     FocusLeft, FocusRight, FocusUp, FocusDown, FocusNext, ClosePane,
     CtrlWPrefix, OpenConfig,
-    NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
+    NewTab, NextTab, PrevTab, LastTab, CloseTab, CloseTabAt(usize), RenameTab,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
     VisualAnchor, VisualSwapAnchor,

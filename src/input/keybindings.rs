@@ -36,6 +36,8 @@ pub enum Action {
     MoveTabLeft,
     MoveTabRight,
     CloseTab,
+    /// Close the tab at this index, which need not be the active one.
+    CloseTabAt(usize),
     RenameTab,
     IncreaseFontSize,
     DecreaseFontSize,

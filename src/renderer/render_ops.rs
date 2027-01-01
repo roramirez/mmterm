@@ -62,12 +62,15 @@ pub(super) fn draw_overlays(
     if state.quit_pending {
         renderer.draw_quit_confirm(pixels, w, h, &state.theme);
     }
-    if state.close_tab_pending {
-        let pane_count = state
-            .tabs
-            .get(state.active_tab)
-            .map_or(0, |t| t.panes.len());
-        renderer.draw_close_tab_confirm(pixels, w, h, pane_count, &state.theme);
+    if let Some(idx) = state.close_tab_pending {
+        let pane_count = state.tabs.get(idx).map_or(0, |t| t.panes.len());
+        // The label shown on the tab bar (`2: name`), so it is clear which tab
+        // is meant when it is not the one on screen.
+        let label = super::views::build_tab_titles(state)
+            .into_iter()
+            .nth(idx)
+            .map_or_else(|| (idx + 1).to_string(), |(label, _, _)| label);
+        renderer.draw_close_tab_confirm(pixels, w, h, &label, pane_count, &state.theme);
     }
     if let Some(text) = &state.pending_paste {
         let lines = text.matches('\n').count() + 1;

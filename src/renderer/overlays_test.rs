@@ -440,10 +440,24 @@ fn panel_font_metrics_returns_consistent_values() {
 // ── close-tab confirmation ────────────────────────────────────────────────────
 
 #[test]
-fn close_tab_confirm_title_names_the_pane_count() {
+fn close_tab_confirm_title_names_the_tab_and_the_pane_count() {
     assert_eq!(
-        close_tab_confirm_title(3),
-        "Close tab? Its 3 panes will close."
+        close_tab_confirm_title(" 3: build ", 3),
+        "Close tab 3: build? Its 3 panes will close."
+    );
+    // A tab without a name is identified by its position alone.
+    assert_eq!(
+        close_tab_confirm_title(" 2 ", 2),
+        "Close tab 2? Its 2 panes will close."
+    );
+}
+
+#[test]
+fn close_tab_confirm_title_uses_the_singular_for_one_pane() {
+    // The tab can drop to one pane while the dialog is open.
+    assert_eq!(
+        close_tab_confirm_title("4", 1),
+        "Close tab 4? Its 1 pane will close."
     );
 }
 
@@ -452,7 +466,7 @@ fn draw_close_tab_confirm_draws_and_dims_background() {
     let mut r = make_renderer();
     let theme = crate::theme::default_theme();
     let mut buf = vec![0xff_80_80_80u32; 800 * 600];
-    r.draw_close_tab_confirm(&mut buf, 800, 600, 2, &theme);
+    r.draw_close_tab_confirm(&mut buf, 800, 600, " 2: logs ", 2, &theme);
     assert!(buf.iter().any(|&p| ((p >> 16) & 0xFF) < 0x80));
     assert!(buf.iter().any(|&p| p != buf[0]));
 }

@@ -1571,6 +1571,12 @@ fn close_key(s: &str) -> Key {
     Key::Character(s.into())
 }
 
+fn closes_a_tab(effects: &[AppEffect]) -> bool {
+    effects
+        .iter()
+        .any(|e| matches!(e, AppEffect::CloseTab | AppEffect::CloseTabAt(_)))
+}
+
 #[test]
 fn close_tab_on_last_tab_asks_to_save_session() {
     let mut s = make_state_with_tabs(1);
@@ -1595,7 +1601,7 @@ fn close_single_pane_tab_among_several_needs_no_confirmation() {
     let mut s = make_state_with_tabs(2);
     let effects = s.dispatch_action(Action::CloseTab);
     assert!(effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
-    assert!(!s.close_tab_pending);
+    assert!(s.close_tab_pending.is_none());
 }
 
 #[test]
@@ -1617,10 +1623,10 @@ fn close_pane_with_other_tabs_open_closes_directly() {
 fn close_tab_confirm_y_closes_the_tab() {
     for key in ["y", "Y"] {
         let mut s = make_state_with_tabs(2);
-        s.close_tab_pending = true;
+        s.close_tab_pending = Some(s.active_tab);
         let effects = s.resolve_close_tab_confirm(&close_key(key));
         assert!(effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
-        assert!(!s.close_tab_pending);
+        assert!(s.close_tab_pending.is_none());
     }
 }
 
@@ -1634,10 +1640,10 @@ fn close_tab_confirm_any_other_key_cancels() {
     ];
     for key in keys {
         let mut s = make_state_with_tabs(2);
-        s.close_tab_pending = true;
+        s.close_tab_pending = Some(s.active_tab);
         let effects = s.resolve_close_tab_confirm(&key);
-        assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
-        assert!(!s.close_tab_pending);
+        assert!(!closes_a_tab(&effects));
+        assert!(s.close_tab_pending.is_none());
         assert_eq!(s.tabs.len(), 2);
     }
 }
@@ -1657,8 +1663,129 @@ fn close_tab_with_several_panes_opens_the_confirmation() {
     s.active_tab = 0;
     assert!(s.tab().panes.len() > 1);
     let effects = s.dispatch_action(Action::CloseTab);
-    assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
-    assert!(s.close_tab_pending);
+    assert!(!closes_a_tab(&effects));
+    assert_eq!(s.close_tab_pending, Some(0));
+}
+
+// ── Closing a tab that is not the active one ──────────────────────────────
+
+#[test]
+fn close_background_tab_targets_it_and_keeps_the_active_tab() {
+    let mut s = make_state_with_tabs(4);
+    s.active_tab = 0;
+    s.last_tab = Some(3);
+    let effects = s.dispatch_action(Action::CloseTabAt(2));
+    assert!(matches!(effects.as_slice(), [AppEffect::CloseTabAt(2)]));
+    assert_eq!(
+        s.active_tab, 0,
+        "the focus does not move to the clicked tab"
+    );
+    assert_eq!(s.last_tab, Some(3));
+    assert!(s.close_tab_pending.is_none());
+}
+
+#[test]
+fn close_tab_at_the_active_index_is_a_plain_close_tab() {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 1;
+    let effects = s.dispatch_action(Action::CloseTabAt(1));
+    assert!(matches!(effects.as_slice(), [AppEffect::CloseTab]));
+}
+
+#[test]
+fn close_tab_at_an_index_past_the_end_does_nothing() {
+    let mut s = make_state_with_tabs(2);
+    assert!(s.dispatch_action(Action::CloseTabAt(2)).is_empty());
+    assert!(s.dispatch_action(Action::CloseTabAt(usize::MAX)).is_empty());
+    assert!(s.close_tab_pending.is_none());
+}
+
+#[test]
+fn close_tab_at_on_the_only_tab_goes_through_the_quit_flow() {
+    let mut s = make_state_with_tabs(1);
+    let effects = s.dispatch_action(Action::CloseTabAt(0));
+    assert!(!closes_a_tab(&effects));
+    assert!(matches!(s.mode(), InputMode::QuitSave));
+
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    let effects = s.dispatch_action(Action::CloseTabAt(0));
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    assert!(!closes_a_tab(&effects));
+}
+
+#[test]
+fn confirming_a_background_close_closes_that_tab_only() {
+    for key in ["y", "Y"] {
+        let mut s = make_state_with_tabs(4);
+        s.active_tab = 0;
+        s.close_tab_pending = Some(2);
+        let effects = s.resolve_close_tab_confirm(&close_key(key));
+        assert!(matches!(effects.as_slice(), [AppEffect::CloseTabAt(2)]));
+        assert!(s.close_tab_pending.is_none());
+        assert_eq!(s.active_tab, 0);
+    }
+}
+
+#[test]
+fn cancelling_a_background_close_leaves_everything_as_it_was() {
+    let keys = [
+        close_key("n"),
+        Key::Named(winit::keyboard::NamedKey::Escape),
+        Key::Named(winit::keyboard::NamedKey::Enter),
+    ];
+    for key in keys {
+        let mut s = make_state_with_tabs(4);
+        s.active_tab = 0;
+        s.last_tab = Some(1);
+        s.close_tab_pending = Some(2);
+        let effects = s.resolve_close_tab_confirm(&key);
+        assert!(!closes_a_tab(&effects));
+        assert!(s.close_tab_pending.is_none());
+        assert_eq!(s.tabs.len(), 4);
+        assert_eq!(s.active_tab, 0);
+        assert_eq!(s.last_tab, Some(1));
+    }
+}
+
+#[test]
+fn pending_close_is_cancelled_when_its_tab_goes_away() {
+    let mut s = make_state_with_tabs(4);
+    s.active_tab = 0;
+    s.close_tab_pending = Some(2);
+    s.close_tab_pending_after_remove(2);
+    assert!(
+        s.close_tab_pending.is_none(),
+        "never redirected to a neighbour"
+    );
+    assert!(s.resolve_close_tab_confirm(&close_key("y")).is_empty());
+}
+
+#[test]
+fn pending_close_follows_its_tab_when_another_tab_goes_away() {
+    let mut s = make_state_with_tabs(4);
+    s.active_tab = 0;
+    // A tab to its left goes away: the target shifted one slot left.
+    s.close_tab_pending = Some(2);
+    s.close_tab_pending_after_remove(1);
+    assert_eq!(s.close_tab_pending, Some(1));
+    // A tab to its right goes away: the target did not move.
+    s.close_tab_pending = Some(2);
+    s.close_tab_pending_after_remove(3);
+    assert_eq!(s.close_tab_pending, Some(2));
+    // No dialog open: nothing to track.
+    s.close_tab_pending = None;
+    s.close_tab_pending_after_remove(0);
+    assert!(s.close_tab_pending.is_none());
+}
+
+#[test]
+fn confirming_a_close_whose_index_is_stale_closes_nothing() {
+    let mut s = make_state_with_tabs(2);
+    s.close_tab_pending = Some(5);
+    let effects = s.resolve_close_tab_confirm(&close_key("y"));
+    assert!(!closes_a_tab(&effects));
+    assert!(s.close_tab_pending.is_none());
 }
 
 // ── Rename prompt: spaces and pasted text ─────────────────────────────────
@@ -1746,9 +1873,9 @@ fn tab_bar_mouse_is_blocked_while_a_dialog_or_prompt_is_open() {
     assert!(s.tab_bar_mouse_blocked());
     s.quit_pending = false;
 
-    s.close_tab_pending = true;
+    s.close_tab_pending = Some(0);
     assert!(s.tab_bar_mouse_blocked());
-    s.close_tab_pending = false;
+    s.close_tab_pending = None;
 
     s.dispatch_action(Action::RenameTab);
     assert!(s.tab_bar_mouse_blocked());
@@ -1773,11 +1900,11 @@ fn quit_dismisses_an_open_close_tab_dialog() {
     let mut s = make_state_no_restore();
     s.add_empty_tab();
     s.add_empty_tab();
-    s.close_tab_pending = true;
+    s.close_tab_pending = Some(0);
     let effects = s.dispatch_action(Action::Quit);
     assert!(effects.iter().any(|e| matches!(e, AppEffect::QuitPending)));
     assert!(s.quit_pending);
-    assert!(!s.close_tab_pending);
+    assert!(s.close_tab_pending.is_none());
 }
 
 // ── Last used tab ─────────────────────────────────────────────────────────

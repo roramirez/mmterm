@@ -69,14 +69,21 @@ pub enum AppEffect {
     ToggleFullscreen,
     NewTab,
     ClosePane,
+    /// Close the active tab.
     CloseTab,
+    /// Close the tab at this index, which is not the active one; the active
+    /// tab stays the same tab.
+    CloseTabAt(usize),
     SplitPane(SplitDir),
     AutoSplitPane,
     ChangeFontSize(f32),
     ToggleLog,
     SendToPty(Vec<u8>),
     Paste,
-    ResizePane { split_h: bool, delta: f32 },
+    ResizePane {
+        split_h: bool,
+        delta: f32,
+    },
     RotatePanes(bool),
     SaveSessionAndQuit,
     ScreenshotOpen,
@@ -94,8 +101,12 @@ pub struct AppState {
     pub blink_last: Instant,
     pub ctrl_w_pending: bool,
     pub quit_pending: bool,
-    /// The "close this tab and its panes?" dialog is open for the active tab.
-    pub close_tab_pending: bool,
+    /// The "close this tab and its panes?" dialog is open for the tab at this
+    /// index, which need not be the active one. Nothing reorders or adds tabs
+    /// while the dialog is up (it owns the keyboard, the tab bar and the menu);
+    /// a tab whose shell exits is accounted for by
+    /// `close_tab_pending_after_remove`.
+    pub close_tab_pending: Option<usize>,
     /// When the wheel over the tab bar last switched tabs (rate limit).
     pub tab_wheel_last: Option<Instant>,
     /// Raw clipboard text awaiting a multi-line paste confirmation.
@@ -167,7 +178,7 @@ impl AppState {
             blink_last: Instant::now(),
             ctrl_w_pending: false,
             quit_pending: false,
-            close_tab_pending: false,
+            close_tab_pending: None,
             tab_wheel_last: None,
             pending_paste: None,
             config_panel: None,
@@ -837,7 +848,8 @@ impl AppState {
                 self.move_tab_right();
                 vec![AppEffect::Redraw]
             }
-            Action::CloseTab => self.do_close_tab(),
+            Action::CloseTab => self.do_close_tab_at(self.active_tab),
+            Action::CloseTabAt(idx) => self.do_close_tab_at(idx),
             Action::RenameTab => {
                 self.do_rename_tab();
                 vec![AppEffect::Redraw]
@@ -1116,7 +1128,7 @@ impl AppState {
     fn do_quit(&mut self) -> Vec<AppEffect> {
         // Quit supersedes an open close-tab dialog (it can arrive from the
         // menu bar while that dialog is up); never show both at once.
-        self.close_tab_pending = false;
+        self.close_tab_pending = None;
         if self.config.general.restore_session {
             self.tab_mut().mode = crate::input::InputMode::QuitSave;
             return vec![AppEffect::Redraw];
@@ -1134,18 +1146,42 @@ impl AppState {
         self.tabs.get(self.active_tab).map_or(0, |t| t.panes.len())
     }
 
-    /// Close the active tab. The last tab goes through the quit flow (so the
-    /// session can be saved), and a tab with several panes asks first.
-    fn do_close_tab(&mut self) -> Vec<AppEffect> {
+    /// Close the tab at `idx`, active or not. The last tab goes through the
+    /// quit flow (so the session can be saved), and a tab with several panes
+    /// asks first. The active tab is never changed here: a background tab is
+    /// closed where it is.
+    fn do_close_tab_at(&mut self, idx: usize) -> Vec<AppEffect> {
         use crate::ui::tabs::CloseTabDecision;
-        match crate::ui::tabs::close_tab_decision(self.tabs.len(), self.active_pane_count()) {
+        // A click can only name a tab that exists; anything else is ignored.
+        if idx != self.active_tab && idx >= self.tabs.len() {
+            return vec![];
+        }
+        let pane_count = self.tabs.get(idx).map_or(0, |t| t.panes.len());
+        match crate::ui::tabs::close_tab_decision(self.tabs.len(), pane_count) {
             CloseTabDecision::Quit => self.do_quit(),
             CloseTabDecision::Confirm => {
-                self.close_tab_pending = true;
+                self.close_tab_pending = Some(idx);
                 vec![AppEffect::Redraw]
             }
-            CloseTabDecision::Close => vec![AppEffect::CloseTab],
+            CloseTabDecision::Close => vec![self.close_tab_effect(idx)],
         }
+    }
+
+    fn close_tab_effect(&self, idx: usize) -> AppEffect {
+        if idx == self.active_tab {
+            AppEffect::CloseTab
+        } else {
+            AppEffect::CloseTabAt(idx)
+        }
+    }
+
+    /// Keeps the close-tab dialog pointing at the same tab after the tab at
+    /// `removed` left the list (its shell exited while the dialog was open).
+    /// If that was the tab the dialog asked about, the dialog is dismissed:
+    /// the answer must never apply to a different tab.
+    pub(crate) fn close_tab_pending_after_remove(&mut self, removed: usize) {
+        self.close_tab_pending =
+            crate::ui::tabs::last_tab_after_remove(self.close_tab_pending, removed);
     }
 
     /// Close the active pane. Closing the only pane of the only tab would quit
@@ -1158,15 +1194,15 @@ impl AppState {
         }
     }
 
-    /// Answer the close-tab dialog with a key press: `y` closes the tab, any
-    /// other key cancels.
+    /// Answer the close-tab dialog with a key press: `y` closes the tab the
+    /// dialog asked about, any other key cancels.
     pub(crate) fn resolve_close_tab_confirm(&mut self, key: &Key) -> Vec<AppEffect> {
-        if !self.close_tab_pending {
+        let Some(idx) = self.close_tab_pending.take() else {
             return vec![];
-        }
-        self.close_tab_pending = false;
-        if matches!(key, Key::Character(s) if s.eq_ignore_ascii_case("y")) {
-            vec![AppEffect::CloseTab]
+        };
+        let confirmed = matches!(key, Key::Character(s) if s.eq_ignore_ascii_case("y"));
+        if confirmed && idx < self.tabs.len() {
+            vec![self.close_tab_effect(idx)]
         } else {
             vec![AppEffect::Redraw]
         }
@@ -1176,7 +1212,7 @@ impl AppState {
     /// panel or a text prompt is open and owns the input.
     pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
         self.quit_pending
-            || self.close_tab_pending
+            || self.close_tab_pending.is_some()
             || self.pending_paste.is_some()
             || self.config_panel.is_some()
             || matches!(

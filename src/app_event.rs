@@ -627,7 +627,7 @@ impl App {
             }
             return true;
         }
-        if self.state.close_tab_pending {
+        if self.state.close_tab_pending.is_some() {
             let focus_before = self.focused_pane();
             let effects = self.state.resolve_close_tab_confirm(&event.logical_key);
             self.apply_effects(effects, focus_before, event_loop);
@@ -809,8 +809,9 @@ impl App {
         let actions: Vec<Action> = match tabs::tab_bar_click(hit, button, clicks) {
             Some(TabBarCommand::Select(i)) => vec![Action::GoToTab(i)],
             Some(TabBarCommand::Rename(i)) => vec![Action::GoToTab(i), Action::RenameTab],
-            // Select first: the close confirmation then refers to the tab on screen.
-            Some(TabBarCommand::Close(i)) => vec![Action::GoToTab(i), Action::CloseTab],
+            // Closed where it is: the focus stays on the active tab, and the
+            // confirmation names the tab it is about.
+            Some(TabBarCommand::Close(i)) => vec![Action::CloseTabAt(i)],
             Some(TabBarCommand::New) => vec![Action::NewTab],
             Some(TabBarCommand::Prev) => vec![Action::PrevTab],
             Some(TabBarCommand::Next) => vec![Action::NextTab],

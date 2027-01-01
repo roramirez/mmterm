@@ -23,6 +23,14 @@ pub(super) fn bracketed_paste_encode(text: &str, bracketed: bool) -> Vec<u8> {
     data
 }
 
+/// Whether the focus went to another pane between two `(tab index, pane id)`
+/// readings. Pane ids are unique across tabs, so only they are compared: the
+/// tab index of the focused pane shifts when a tab to its left is closed, and
+/// that is not a focus change.
+pub(crate) fn focus_moved(before: (usize, usize), after: (usize, usize)) -> bool {
+    before.1 != after.1
+}
+
 impl App {
     pub(crate) fn request_redraw(&self) {
         if let Some(w) = &self.window {
@@ -71,6 +79,7 @@ impl App {
                 AppEffect::NewTab => self.do_new_tab(),
                 AppEffect::ClosePane => self.do_close_pane(event_loop),
                 AppEffect::CloseTab => self.close_tab(event_loop),
+                AppEffect::CloseTabAt(idx) => self.close_background_tab(idx, event_loop),
                 AppEffect::SplitPane(dir) => self.do_split(dir),
                 AppEffect::AutoSplitPane => self.do_auto_split(),
                 AppEffect::ChangeFontSize(delta) => self.change_font_size(delta),
@@ -93,7 +102,7 @@ impl App {
             }
         }
         let focus_after = self.focused_pane();
-        if focus_before != focus_after {
+        if focus_moved(focus_before, focus_after) {
             self.send_pane_focus_seq(focus_before.0, focus_before.1, false);
             self.send_pane_focus_seq(focus_after.0, focus_after.1, true);
         }
@@ -109,7 +118,7 @@ impl App {
                 continue;
             };
             let dialog_open = self.state.quit_pending
-                || self.state.close_tab_pending
+                || self.state.close_tab_pending.is_some()
                 || self.state.pending_paste.is_some()
                 || self.state.config_panel.is_some();
             if crate::ui::menu::command_allowed(&action, self.state.mode(), dialog_open) {
