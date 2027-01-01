@@ -12,6 +12,8 @@ mod input_ops;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_menu;
+#[cfg(target_os = "macos")]
+mod macos_pointer;
 mod pane_ops;
 mod pty;
 mod renderer;

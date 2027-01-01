@@ -152,6 +152,9 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state, button, .. } => {
                 self.handle_mouse_input(state, button, event_loop);
             }
+            WindowEvent::DroppedFile(path) => {
+                self.handle_dropped_file(&path);
+            }
             WindowEvent::MouseWheel { delta, .. } => {
                 self.handle_mouse_wheel(delta, event_loop);
             }
