@@ -23,6 +23,13 @@ pub(super) fn bracketed_paste_encode(text: &str, bracketed: bool) -> Vec<u8> {
     data
 }
 
+/// Whether focus went to another pane between two `(tab index, pane id)`
+/// readings. Pane ids are unique across tabs, so only the id counts: a tab
+/// that merely changed position in the bar still has the same focused pane.
+pub(super) fn focus_moved(before: (usize, usize), after: (usize, usize)) -> bool {
+    before.1 != after.1
+}
+
 impl App {
     pub(crate) fn request_redraw(&self) {
         if let Some(w) = &self.window {
@@ -93,7 +100,7 @@ impl App {
             }
         }
         let focus_after = self.focused_pane();
-        if focus_before != focus_after {
+        if focus_moved(focus_before, focus_after) {
             self.send_pane_focus_seq(focus_before.0, focus_before.1, false);
             self.send_pane_focus_seq(focus_after.0, focus_after.1, true);
         }

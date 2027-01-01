@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use super::App;
 use super::bracketed_paste_encode;
+use super::focus_moved;
 use crate::app_state::{AppState, TabState};
 use crate::config::Config;
 use crate::dpi::Logical;
@@ -158,4 +159,24 @@ fn bracketed_paste_preserves_inner_bytes_including_newlines() {
         &out[PASTE_START.len()..out.len() - PASTE_END.len()],
         b"a\nb"
     );
+}
+
+// ── focus_moved ──────────────────────────────────────────────────────────
+
+#[test]
+fn focus_moves_when_another_pane_takes_it() {
+    // Another pane of the same tab.
+    assert!(focus_moved((0, 1), (0, 2)));
+    // Another tab.
+    assert!(focus_moved((0, 1), (1, 5)));
+    // The tab was closed and the next one took its index.
+    assert!(focus_moved((1, 4), (1, 7)));
+}
+
+#[test]
+fn focus_does_not_move_when_only_the_tab_index_changes() {
+    // The tab was moved along the bar: same pane, new index.
+    assert!(!focus_moved((0, 3), (2, 3)));
+    assert!(!focus_moved((2, 3), (1, 3)));
+    assert!(!focus_moved((1, 3), (1, 3)));
 }

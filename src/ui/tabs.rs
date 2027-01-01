@@ -377,6 +377,90 @@ pub fn tab_wheel_ready(last: Option<std::time::Instant>, now: std::time::Instant
     last.is_none_or(|t| now.duration_since(t) >= TAB_WHEEL_INTERVAL)
 }
 
+/// Horizontal distance, in pixels, the pointer must travel with the button
+/// held on a tab before the press turns into a drag. Below it the press is a
+/// plain click, so a shaky click or a double click never moves a tab.
+pub const TAB_DRAG_THRESHOLD: f64 = 5.0;
+
+/// A left press on a tab that may become, or already is, a drag that moves it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TabDrag {
+    /// Current index of the pressed tab; follows it as it moves.
+    pub tab: usize,
+    /// Horizontal pointer position at the press.
+    pub press_x: f64,
+    /// The pointer went past `TAB_DRAG_THRESHOLD`: the tab follows it.
+    pub dragging: bool,
+    /// The tab moved and the bar has not been drawn since, so the recorded
+    /// `TabBarLayout` still describes the old order. No further move is made
+    /// until the next frame refreshes it.
+    pub layout_stale: bool,
+}
+
+impl TabDrag {
+    /// A fresh press. The press itself may have changed the active tab and
+    /// with it the tabs on the bar, so the layout counts as stale until the
+    /// next frame.
+    pub fn new(tab: usize, press_x: f64) -> Self {
+        Self {
+            tab,
+            press_x,
+            dragging: false,
+            layout_stale: true,
+        }
+    }
+}
+
+/// Whether the pointer, now at `x`, moved far enough from the press at
+/// `press_x` to start dragging the tab.
+pub fn tab_drag_started(press_x: f64, x: f64) -> bool {
+    (x - press_x).abs() > TAB_DRAG_THRESHOLD
+}
+
+/// The index the dragged tab should move to with the pointer at `x`.
+///
+/// The tab takes the place of a neighbour only once the pointer is past that
+/// neighbour's midpoint, so tabs of different widths do not swap back and
+/// forth under a still pointer. Several tabs can be crossed in one step. Only
+/// tabs drawn on the bar are candidates; returns `dragged` when nothing
+/// changes or the dragged tab is not on the bar.
+pub fn tab_drag_target(layout: &TabBarLayout, dragged: usize, x: u32) -> usize {
+    if !layout.tabs.iter().any(|(i, _, _)| *i == dragged) {
+        return dragged;
+    }
+    let mid = |x0: u32, x1: u32| x0 + x1.saturating_sub(x0) / 2;
+    let right = layout
+        .tabs
+        .iter()
+        .filter(|(i, x0, x1)| *i > dragged && x >= mid(*x0, *x1))
+        .map(|(i, _, _)| *i)
+        .max();
+    if let Some(target) = right {
+        return target;
+    }
+    layout
+        .tabs
+        .iter()
+        .filter(|(i, x0, x1)| *i < dragged && x < mid(*x0, *x1))
+        .map(|(i, _, _)| *i)
+        .min()
+        .unwrap_or(dragged)
+}
+
+/// Where the tab at `idx` ends up after the tab at `from` is taken out and
+/// put back at `to`, the tabs in between shifting one slot to fill the gap.
+pub fn index_after_move(idx: usize, from: usize, to: usize) -> usize {
+    if idx == from {
+        to
+    } else if from < idx && idx <= to {
+        idx - 1
+    } else if to <= idx && idx < from {
+        idx + 1
+    } else {
+        idx
+    }
+}
+
 /// The contiguous range of tabs to draw when the strip is scrolled, plus
 /// whether overflow chevrons are needed on each side.
 pub struct TabWindow {

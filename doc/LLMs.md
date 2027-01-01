@@ -85,6 +85,10 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - left click selects, double click renames, middle click closes (through the `CloseTab` confirmation flow), chevrons step, double click on the empty bar opens a tab
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
 - ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
+- drag to reorder: a left press that selects a tab arms `AppState.tab_drag: Option<ui::tabs::TabDrag>` (`begin_tab_drag`); `handle_cursor_moved` feeds it through `AppState::tab_drag_motion(&layout, x)`, which starts the drag past `TAB_DRAG_THRESHOLD` (`tab_drag_started`) and calls `move_active_tab_to(tab_drag_target(..))` — a neighbour is passed only beyond its midpoint
+- after a move `TabDrag.layout_stale` holds further moves until `redraw()` has rebuilt `tab_bar_layout` (`tab_drag_layout_refreshed`)
+- the left release ends it at the top of `handle_mouse_input` (`end_tab_drag`) and is consumed wherever the pointer is; cancelled in `close_tab_at`, on focus loss (`handle_focus_changed`), and by `tab_drag_motion` itself when the bar is blocked or the pressed tab is no longer the active one
+- tab moves never send focus reports: `input_ops::focus_moved` compares pane ids only (unique across tabs), not the tab index
 
 ## Pane Zoom (implemented)
 

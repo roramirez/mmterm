@@ -2048,3 +2048,287 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── tab drag ──────────────────────────────────────────────────────────────
+
+use crate::ui::tabs::TabBarLayout;
+
+/// `n` tabs named `a`, `b`, `c`… so their order can be read back.
+fn make_named_tabs(n: usize) -> AppState {
+    let mut s = make_state_with_tabs(n);
+    for (i, tab) in s.tabs.iter_mut().enumerate() {
+        tab.name = Some(((b'a' + i as u8) as char).to_string());
+    }
+    s
+}
+
+fn tab_order(s: &AppState) -> String {
+    s.tabs
+        .iter()
+        .map(|t| t.name.clone().unwrap_or_default())
+        .collect()
+}
+
+/// A bar with `n` tabs, each 100 px wide, starting at x = 0.
+fn even_layout(n: usize) -> TabBarLayout {
+    TabBarLayout {
+        tabs: (0..n)
+            .map(|i| (i, i as u32 * 100, (i as u32 + 1) * 100))
+            .collect(),
+        left_chevron: None,
+        right_chevron: None,
+    }
+}
+
+/// Presses tab `idx` at `x` and lets one frame pass.
+fn press_tab(s: &mut AppState, idx: usize, x: f64) {
+    s.dispatch_action(Action::GoToTab(idx));
+    s.begin_tab_drag(x);
+    s.tab_drag_layout_refreshed();
+}
+
+#[test]
+fn move_active_tab_to_shifts_the_tabs_in_between() {
+    let mut s = make_named_tabs(5);
+    s.active_tab = 1;
+    s.move_active_tab_to(3);
+    assert_eq!(tab_order(&s), "acdbe");
+    assert_eq!(s.active_tab, 3);
+    s.move_active_tab_to(0);
+    assert_eq!(tab_order(&s), "bacde");
+    assert_eq!(s.active_tab, 0);
+}
+
+#[test]
+fn move_active_tab_to_ignores_bad_targets() {
+    let mut s = make_named_tabs(3);
+    s.active_tab = 1;
+    s.move_active_tab_to(1);
+    s.move_active_tab_to(3);
+    s.move_active_tab_to(usize::MAX);
+    assert_eq!(tab_order(&s), "abc");
+    assert_eq!(s.active_tab, 1);
+}
+
+#[test]
+fn move_active_tab_to_keeps_last_tab_on_the_same_tab() {
+    let mut s = make_named_tabs(5);
+    s.active_tab = 0;
+    for last in 1..5 {
+        let mut s2 = make_named_tabs(5);
+        s2.active_tab = 0;
+        s2.last_tab = Some(last);
+        let name = s2.tabs[last].name.clone();
+        s2.move_active_tab_to(3);
+        let l = s2.last_tab.expect("last tab is kept");
+        assert_eq!(s2.tabs[l].name, name, "last_tab {last}");
+        assert_ne!(l, s2.active_tab);
+    }
+    s.last_tab = None;
+    s.move_active_tab_to(2);
+    assert_eq!(s.last_tab, None);
+}
+
+#[test]
+fn move_active_tab_to_keeps_the_focused_pane() {
+    let mut s = make_named_tabs(4);
+    s.active_tab = 0;
+    let pane = s.tab().active;
+    s.move_active_tab_to(3);
+    assert_eq!(s.tab().active, pane);
+    assert_eq!(s.tabs[3].layout.leaves(), vec![pane]);
+}
+
+#[test]
+fn held_press_below_the_threshold_moves_nothing() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 0, 50.0);
+    let l = even_layout(3);
+    assert!(!s.tab_drag_motion(&l, 53.0));
+    assert!(!s.tab_drag_motion(&l, 55.0));
+    assert!(!s.tab_dragging());
+    assert!(s.tab_drag.is_some());
+    assert_eq!(tab_order(&s), "abc");
+}
+
+#[test]
+fn vertical_travel_alone_never_starts_a_drag() {
+    // Only the horizontal position is fed in: the same x is not a drag.
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 1, 150.0);
+    assert!(!s.tab_drag_motion(&even_layout(3), 150.0));
+    assert!(!s.tab_dragging());
+}
+
+#[test]
+fn drag_past_the_threshold_starts_without_moving_inside_its_own_tab() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 0, 50.0);
+    assert!(!s.tab_drag_motion(&even_layout(3), 60.0));
+    assert!(s.tab_dragging());
+    assert_eq!(tab_order(&s), "abc");
+}
+
+#[test]
+fn drag_moves_the_tab_when_it_crosses_a_midpoint() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 0, 50.0);
+    let l = even_layout(3);
+    assert!(!s.tab_drag_motion(&l, 149.0));
+    assert!(s.tab_drag_motion(&l, 150.0));
+    assert_eq!(tab_order(&s), "bac");
+    assert_eq!(s.active_tab, 1);
+    assert_eq!(s.tab_drag.map(|d| d.tab), Some(1));
+}
+
+#[test]
+fn drag_waits_for_the_next_frame_before_moving_again() {
+    let mut s = make_named_tabs(4);
+    press_tab(&mut s, 0, 50.0);
+    let l = even_layout(4);
+    assert!(s.tab_drag_motion(&l, 150.0));
+    // Same layout, pointer further right: without a new frame the layout is
+    // out of date, so nothing moves.
+    assert!(!s.tab_drag_motion(&l, 260.0));
+    assert_eq!(tab_order(&s), "bacd");
+    s.tab_drag_layout_refreshed();
+    assert!(s.tab_drag_motion(&l, 260.0));
+    assert_eq!(tab_order(&s), "bcad");
+    assert_eq!(s.active_tab, 2);
+}
+
+#[test]
+fn press_waits_for_a_frame_before_the_first_move() {
+    let mut s = make_named_tabs(3);
+    s.dispatch_action(Action::GoToTab(0));
+    s.begin_tab_drag(50.0);
+    assert!(!s.tab_drag_motion(&even_layout(3), 250.0));
+    assert!(s.tab_dragging());
+    assert_eq!(tab_order(&s), "abc");
+    s.tab_drag_layout_refreshed();
+    assert!(s.tab_drag_motion(&even_layout(3), 250.0));
+    assert_eq!(tab_order(&s), "bca");
+}
+
+#[test]
+fn drag_back_and_forth_returns_the_tab() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 1, 150.0);
+    let l = even_layout(3);
+    assert!(s.tab_drag_motion(&l, 260.0));
+    assert_eq!(tab_order(&s), "acb");
+    s.tab_drag_layout_refreshed();
+    assert!(s.tab_drag_motion(&l, 40.0));
+    assert_eq!(tab_order(&s), "bac");
+    assert_eq!(s.active_tab, 0);
+}
+
+#[test]
+fn drag_keeps_last_tab_on_the_same_tab() {
+    let mut s = make_named_tabs(3);
+    s.active_tab = 2;
+    press_tab(&mut s, 0, 50.0); // last_tab is now "c"
+    assert_eq!(s.last_tab, Some(2));
+    assert!(s.tab_drag_motion(&even_layout(3), 250.0));
+    assert_eq!(tab_order(&s), "bca");
+    assert_eq!(s.last_tab, Some(1));
+}
+
+#[test]
+fn drag_with_a_pointer_left_of_the_window_goes_to_the_first_slot() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 2, 250.0);
+    assert!(s.tab_drag_motion(&even_layout(3), -40.0));
+    assert_eq!(tab_order(&s), "cab");
+}
+
+#[test]
+fn release_ends_the_drag_and_reports_it() {
+    let mut s = make_named_tabs(3);
+    assert!(!s.end_tab_drag());
+    press_tab(&mut s, 0, 50.0);
+    s.tab_drag_motion(&even_layout(3), 150.0);
+    assert!(s.end_tab_drag());
+    assert!(s.tab_drag.is_none());
+    assert!(!s.tab_dragging());
+    // The tab stays where it was dropped, and later moves do nothing.
+    assert!(!s.tab_drag_motion(&even_layout(3), 290.0));
+    assert_eq!(tab_order(&s), "bac");
+}
+
+#[test]
+fn release_of_a_plain_click_is_reported_too() {
+    let mut s = make_named_tabs(2);
+    press_tab(&mut s, 1, 150.0);
+    assert!(s.end_tab_drag());
+    assert_eq!(tab_order(&s), "ab");
+    assert_eq!(s.active_tab, 1);
+}
+
+#[test]
+fn cancel_leaves_the_tabs_where_they_are() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 0, 50.0);
+    s.tab_drag_motion(&even_layout(3), 150.0);
+    s.cancel_tab_drag();
+    assert!(s.tab_drag.is_none());
+    assert_eq!(tab_order(&s), "bac");
+    assert!(!s.end_tab_drag());
+}
+
+#[test]
+fn drag_is_dropped_when_a_dialog_or_prompt_opens() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 0, 50.0);
+    s.quit_pending = true;
+    assert!(!s.tab_drag_motion(&even_layout(3), 250.0));
+    assert!(s.tab_drag.is_none());
+    assert_eq!(tab_order(&s), "abc");
+
+    s.quit_pending = false;
+    press_tab(&mut s, 0, 50.0);
+    s.dispatch_action(Action::RenameTab);
+    assert!(!s.tab_drag_motion(&even_layout(3), 250.0));
+    assert!(s.tab_drag.is_none());
+    assert_eq!(tab_order(&s), "abc");
+}
+
+#[test]
+fn drag_is_dropped_when_another_tab_comes_to_the_front() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 0, 50.0);
+    s.dispatch_action(Action::NextTab);
+    assert!(!s.tab_drag_motion(&even_layout(3), 250.0));
+    assert!(s.tab_drag.is_none());
+    assert_eq!(tab_order(&s), "abc");
+}
+
+#[test]
+fn drag_is_dropped_when_the_tab_is_moved_with_the_keyboard() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 0, 50.0);
+    s.dispatch_action(Action::MoveTabRight);
+    assert!(!s.tab_drag_motion(&even_layout(3), 250.0));
+    assert!(s.tab_drag.is_none());
+    assert_eq!(tab_order(&s), "bac");
+}
+
+#[test]
+fn drag_is_dropped_when_its_index_no_longer_exists() {
+    let mut s = make_named_tabs(3);
+    press_tab(&mut s, 2, 250.0);
+    s.tabs.pop();
+    s.active_tab = 2; // stale on purpose
+    assert!(!s.tab_drag_motion(&even_layout(3), 20.0));
+    assert!(s.tab_drag.is_none());
+}
+
+#[test]
+fn drag_over_an_out_of_date_layout_never_indexes_past_the_tabs() {
+    let mut s = make_named_tabs(2);
+    press_tab(&mut s, 0, 50.0);
+    // The layout still lists five tabs.
+    assert!(!s.tab_drag_motion(&even_layout(5), 450.0));
+    assert_eq!(tab_order(&s), "ab");
+    assert!(s.tab_dragging());
+}

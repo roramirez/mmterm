@@ -186,6 +186,7 @@ Mouse on the tab bar:
 | Gesture | Effect |
 |---|---|
 | Click a tab | Switch to it |
+| Drag a tab (left button held) | Move it along the bar |
 | Double-click a tab | Rename it |
 | Middle-click a tab | Close it (same confirmation as `Ctrl+Shift+W`) |
 | Click `‹` / `›` | Previous / next tab |
@@ -194,6 +195,23 @@ Mouse on the tab bar:
 
 Presses on the bar are not sent to the running program and do not start a
 selection or paste. They are ignored while a dialog or a text prompt is open.
+
+Dragging a tab:
+
+- The press selects the tab as usual. It becomes a drag once the pointer has
+  moved more than 5 px horizontally with the button held; below that it stays
+  a click, so double-click to rename is unaffected.
+- The dragged tab takes a neighbour's place when the pointer passes that
+  neighbour's midpoint, and can cross several tabs in one move. Past either
+  end of the bar it goes to the first / last visible slot. Only tabs currently
+  drawn on the bar are targets: the bar does not scroll during a drag.
+- The dragged tab stays the active one and `Ctrl+Tab` still returns to the
+  same tab as before. The running program is not told anything: no focus
+  report is sent, and pointer motion during the drag and the final release
+  are not forwarded to it, wherever the button is released.
+- The drag ends on release. It is cancelled, leaving the tab where it is, when
+  the window loses focus, a tab is closed (for example its shell exits), a
+  dialog or prompt opens, or another tab is brought to the front.
 
 ### Font Size (per-tab, session-only)
 - `Ctrl++` or `Ctrl+=` — increase font size by 1 px.

@@ -662,3 +662,122 @@ fn new_tab_opens_right_after_the_active_one() {
     assert_eq!(new_tab_index(1, 4), 2); // in the middle, not at the end
     assert_eq!(new_tab_index(3, 4), 4); // after the last one
 }
+
+// ── tab drag ──────────────────────────────────────────────────────────────────
+
+/// Four tabs: a narrow one, a wide one, and two medium ones.
+fn drag_layout() -> TabBarLayout {
+    TabBarLayout {
+        tabs: vec![(0, 0, 40), (1, 40, 240), (2, 240, 300), (3, 300, 360)],
+        left_chevron: None,
+        right_chevron: None,
+    }
+}
+
+#[test]
+fn drag_starts_only_past_the_threshold() {
+    assert!(!tab_drag_started(100.0, 100.0));
+    assert!(!tab_drag_started(100.0, 105.0));
+    assert!(!tab_drag_started(100.0, 95.0));
+    assert!(tab_drag_started(100.0, 105.5));
+    assert!(tab_drag_started(100.0, 94.0));
+}
+
+#[test]
+fn new_drag_waits_for_a_fresh_layout() {
+    let d = TabDrag::new(2, 50.0);
+    assert_eq!(d.tab, 2);
+    assert!(!d.dragging);
+    assert!(d.layout_stale);
+}
+
+#[test]
+fn drag_target_stays_put_over_its_own_tab() {
+    let l = drag_layout();
+    assert_eq!(tab_drag_target(&l, 1, 40), 1);
+    assert_eq!(tab_drag_target(&l, 1, 239), 1);
+}
+
+#[test]
+fn drag_target_needs_the_neighbour_midpoint_going_right() {
+    let l = drag_layout();
+    // Tab 1 spans 40..240, midpoint 140.
+    assert_eq!(tab_drag_target(&l, 0, 41), 0);
+    assert_eq!(tab_drag_target(&l, 0, 139), 0);
+    assert_eq!(tab_drag_target(&l, 0, 140), 1);
+}
+
+#[test]
+fn drag_target_needs_the_neighbour_midpoint_going_left() {
+    let l = drag_layout();
+    // Tab 1 spans 40..240, midpoint 140.
+    assert_eq!(tab_drag_target(&l, 2, 239), 2);
+    assert_eq!(tab_drag_target(&l, 2, 140), 2);
+    assert_eq!(tab_drag_target(&l, 2, 139), 1);
+}
+
+#[test]
+fn drag_target_can_cross_several_tabs_at_once() {
+    let l = drag_layout();
+    assert_eq!(tab_drag_target(&l, 0, 335), 3);
+    assert_eq!(tab_drag_target(&l, 0, 280), 2);
+    assert_eq!(tab_drag_target(&l, 3, 10), 0);
+    assert_eq!(tab_drag_target(&l, 3, 150), 2);
+}
+
+#[test]
+fn drag_target_clamps_past_either_end_of_the_bar() {
+    let l = drag_layout();
+    assert_eq!(tab_drag_target(&l, 1, 5000), 3);
+    assert_eq!(tab_drag_target(&l, 3, 5000), 3);
+    assert_eq!(tab_drag_target(&l, 0, 0), 0);
+    assert_eq!(tab_drag_target(&l, 2, 0), 0);
+}
+
+#[test]
+fn drag_target_is_stable_after_swapping_tabs_of_different_widths() {
+    // Narrow tab 0 (40 px) dragged past wide tab 1 (200 px) at x = 140.
+    let before = drag_layout();
+    assert_eq!(tab_drag_target(&before, 0, 140), 1);
+    // The bar after the move: the wide tab first, the narrow one after it.
+    let after = TabBarLayout {
+        tabs: vec![(0, 0, 200), (1, 200, 240), (2, 240, 300), (3, 300, 360)],
+        left_chevron: None,
+        right_chevron: None,
+    };
+    // The pointer has not moved: the tab must not jump back.
+    assert_eq!(tab_drag_target(&after, 1, 140), 1);
+}
+
+#[test]
+fn drag_target_ignores_a_tab_that_is_not_on_the_bar() {
+    let l = sample_layout(); // only tabs 2 and 3 are drawn
+    assert_eq!(tab_drag_target(&l, 7, 50), 7);
+    assert_eq!(tab_drag_target(&TabBarLayout::default(), 0, 50), 0);
+}
+
+#[test]
+fn drag_target_only_considers_drawn_tabs() {
+    let l = sample_layout(); // tabs 2 (30..90) and 3 (92..150); others hidden
+    assert_eq!(tab_drag_target(&l, 3, 0), 2);
+    assert_eq!(tab_drag_target(&l, 2, 5000), 3);
+}
+
+#[test]
+fn index_after_move_follows_every_tab() {
+    // Move right: 1 -> 3 turns [a b c d e] into [a c d b e].
+    assert_eq!(index_after_move(0, 1, 3), 0);
+    assert_eq!(index_after_move(1, 1, 3), 3);
+    assert_eq!(index_after_move(2, 1, 3), 1);
+    assert_eq!(index_after_move(3, 1, 3), 2);
+    assert_eq!(index_after_move(4, 1, 3), 4);
+    // Move left: 3 -> 1 turns [a b c d e] into [a d b c e].
+    assert_eq!(index_after_move(0, 3, 1), 0);
+    assert_eq!(index_after_move(1, 3, 1), 2);
+    assert_eq!(index_after_move(2, 3, 1), 3);
+    assert_eq!(index_after_move(3, 3, 1), 1);
+    assert_eq!(index_after_move(4, 3, 1), 4);
+    // No move.
+    assert_eq!(index_after_move(2, 2, 2), 2);
+    assert_eq!(index_after_move(0, 2, 2), 0);
+}
