@@ -150,10 +150,10 @@ impl ApplicationHandler for App {
                 self.handle_cursor_moved(position.x, position.y);
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                self.handle_mouse_input(state, button);
+                self.handle_mouse_input(state, button, event_loop);
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                self.handle_mouse_wheel(delta);
+                self.handle_mouse_wheel(delta, event_loop);
             }
             WindowEvent::RedrawRequested => {
                 self.handle_redraw_requested(event_loop);

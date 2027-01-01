@@ -32,6 +32,32 @@ pub fn close_tab_index(active: usize, count: usize) -> usize {
     }
 }
 
+/// Returns the new active-tab index after the tab at `removed` has been taken
+/// out of a list of `count` tabs, so that the same tab stays focused whenever
+/// it still exists.
+///
+/// Precondition: `count >= 2` (caller must handle the single-tab case).
+pub fn active_after_remove(active: usize, removed: usize, count: usize) -> usize {
+    use std::cmp::Ordering;
+    match removed.cmp(&active) {
+        // A tab to the left went away: the focused tab shifted one slot left.
+        Ordering::Less => active - 1,
+        Ordering::Equal => close_tab_index(active, count),
+        Ordering::Greater => active,
+    }
+}
+
+/// Text typed or pasted into the tab-rename prompt: the first line only, with
+/// control characters dropped.
+pub fn rename_input_text(text: &str) -> String {
+    text.lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect()
+}
+
 /// Returns the new active index after swapping the active tab one step to
 /// the left (`move_left`) or to the right (`!move_left`).
 /// Returns `active` unchanged when the move is out of bounds.
@@ -62,12 +88,112 @@ pub fn needs_quit_confirm(tab_count: usize, total_pane_count: usize) -> bool {
     tab_count > 1 || total_pane_count > 1
 }
 
+/// What closing the active tab should do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseTabDecision {
+    /// It is the only tab: closing it quits the app, so go through the quit flow.
+    Quit,
+    /// The tab holds several panes: ask before closing them all.
+    Confirm,
+    /// A single-pane tab among several: close it right away.
+    Close,
+}
+
+/// Decides how to close the active tab, given the number of open tabs and the
+/// number of panes in the active one.
+pub fn close_tab_decision(tab_count: usize, pane_count: usize) -> CloseTabDecision {
+    if tab_count == 1 {
+        CloseTabDecision::Quit
+    } else if pane_count > 1 {
+        CloseTabDecision::Confirm
+    } else {
+        CloseTabDecision::Close
+    }
+}
+
+/// Returns `true` when closing the active pane would quit the app: it is the
+/// only pane of the only tab.
+pub fn close_pane_quits(tab_count: usize, pane_count: usize) -> bool {
+    tab_count == 1 && pane_count <= 1
+}
+
+/// Widest a tab's name may be drawn, in terminal columns. Longer names are cut
+/// with an ellipsis so one long title cannot push the other tabs off the bar.
+pub const MAX_TAB_NAME_COLS: usize = 24;
+
+/// Number of terminal columns `s` takes when drawn: wide characters (CJK,
+/// emoji) count two, zero-width ones none.
+pub fn display_cols(s: &str) -> usize {
+    use unicode_width::UnicodeWidthChar;
+    s.chars().map(|c| c.width().unwrap_or(1)).sum()
+}
+
+/// Cuts `s` to at most `max_cols` columns, keeping its start and ending in `…`
+/// when something was dropped.
+pub fn truncate_end(s: &str, max_cols: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    if display_cols(s) <= max_cols {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut cols = 0;
+    for c in s.chars() {
+        let w = c.width().unwrap_or(1);
+        // Leave one column for the ellipsis.
+        if cols + w + 1 > max_cols {
+            break;
+        }
+        out.push(c);
+        cols += w;
+    }
+    out.push('…');
+    out
+}
+
+/// Cuts `s` to at most `max_cols` columns, keeping its end and starting with
+/// `…` when something was dropped. Used while typing, so the cursor stays in view.
+pub fn truncate_start(s: &str, max_cols: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    if display_cols(s) <= max_cols {
+        return s.to_string();
+    }
+    let mut kept: Vec<char> = Vec::new();
+    let mut cols = 0;
+    for c in s.chars().rev() {
+        let w = c.width().unwrap_or(1);
+        if cols + w + 1 > max_cols {
+            break;
+        }
+        kept.push(c);
+        cols += w;
+    }
+    std::iter::once('…').chain(kept.into_iter().rev()).collect()
+}
+
+/// Short name for a tab from its working directory: the last folder of the
+/// path, `~` for the home directory and `/` for the root. `None` when the
+/// path is empty.
+pub fn cwd_tab_name(cwd: &str, home: &str) -> Option<String> {
+    let trimmed = cwd.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return cwd.starts_with('/').then(|| "/".to_string());
+    }
+    if !home.is_empty() && trimmed == home.trim_end_matches('/') {
+        return Some("~".to_string());
+    }
+    trimmed.rsplit('/').next().map(str::to_string)
+}
+
 /// Builds the display label for a tab entry in the tab bar.
 ///
 /// `rename_buf` — `Some(buf)` when the tab is being renamed (overrides all other names).
-/// `osc_title`  — OSC 0/2 title set by the running process (pre-filtered: no `/` or `~` prefix).
+/// `osc_title`  — OSC 0/2 title set by the running process (pre-filtered: no `/` or `~` prefix),
+///                or the working directory's folder name when there is none.
 /// `name`       — user-assigned tab name.
-/// Falls back to `" {index+1} "` when no name is available.
+/// A named tab reads `" {index+1}: {name} "`, so the position used by the
+/// `Alt+N` / `Cmd+N` shortcuts is always on screen; without a name it is just
+/// `" {index+1} "`. Names longer than `MAX_TAB_NAME_COLS` are shortened with
+/// an ellipsis.
 pub fn tab_label(
     index: usize,
     name: Option<&str>,
@@ -76,10 +202,10 @@ pub fn tab_label(
     rename_buf: Option<&str>,
 ) -> String {
     if is_active && let Some(buf) = rename_buf {
-        return format!(" {}| ", buf);
+        return format!(" {}| ", truncate_start(buf, MAX_TAB_NAME_COLS));
     }
     name.or(osc_title)
-        .map(|n| format!(" {} ", n))
+        .map(|n| format!(" {}: {} ", index + 1, truncate_end(n, MAX_TAB_NAME_COLS)))
         .unwrap_or_else(|| format!(" {} ", index + 1))
 }
 
@@ -93,6 +219,92 @@ pub fn should_show_cursor(
     scroll_offset: usize,
 ) -> bool {
     is_active && in_insert_mode && blink_visible && scroll_offset == 0
+}
+
+/// Where the tab bar drew its tabs and overflow chevrons last frame, as
+/// horizontal pixel spans `[x0, x1)`. Filled by the renderer, read by the app
+/// to resolve mouse clicks.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TabBarLayout {
+    /// `(tab index, x0, x1)` for every tab that was drawn.
+    pub tabs: Vec<(usize, u32, u32)>,
+    pub left_chevron: Option<(u32, u32)>,
+    pub right_chevron: Option<(u32, u32)>,
+}
+
+/// What lies under a horizontal position in the tab bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabBarHit {
+    Tab(usize),
+    /// The `‹` chevron: tabs are hidden to the left.
+    ScrollLeft,
+    /// The `›` chevron: tabs are hidden to the right.
+    ScrollRight,
+    Empty,
+}
+
+impl TabBarLayout {
+    pub fn hit(&self, x: u32) -> TabBarHit {
+        let inside = |span: &(u32, u32)| x >= span.0 && x < span.1;
+        if self.left_chevron.as_ref().is_some_and(inside) {
+            return TabBarHit::ScrollLeft;
+        }
+        if self.right_chevron.as_ref().is_some_and(inside) {
+            return TabBarHit::ScrollRight;
+        }
+        self.tabs
+            .iter()
+            .find(|(_, x0, x1)| x >= *x0 && x < *x1)
+            .map_or(TabBarHit::Empty, |(i, _, _)| TabBarHit::Tab(*i))
+    }
+}
+
+/// Mouse button pressed on the tab bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabBarButton {
+    Left,
+    Middle,
+    Other,
+}
+
+/// What a press on the tab bar does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabBarCommand {
+    Select(usize),
+    Rename(usize),
+    Close(usize),
+    New,
+    Prev,
+    Next,
+}
+
+/// Maps a press on the tab bar to a command. `clicks` is the running click
+/// count for the left button (1 = single, 2 = double).
+///
+/// - left click on a tab selects it; a double click renames it
+/// - middle click on a tab closes it
+/// - left click on a chevron steps to the previous / next tab
+/// - double click on the empty part of the bar opens a new tab
+pub fn tab_bar_click(hit: TabBarHit, button: TabBarButton, clicks: u8) -> Option<TabBarCommand> {
+    match (button, hit) {
+        (TabBarButton::Left, TabBarHit::Tab(i)) if clicks == 2 => Some(TabBarCommand::Rename(i)),
+        (TabBarButton::Left, TabBarHit::Tab(i)) => Some(TabBarCommand::Select(i)),
+        (TabBarButton::Middle, TabBarHit::Tab(i)) => Some(TabBarCommand::Close(i)),
+        (TabBarButton::Left, TabBarHit::ScrollLeft) => Some(TabBarCommand::Prev),
+        (TabBarButton::Left, TabBarHit::ScrollRight) => Some(TabBarCommand::Next),
+        (TabBarButton::Left, TabBarHit::Empty) if clicks == 2 => Some(TabBarCommand::New),
+        _ => None,
+    }
+}
+
+/// Shortest time between two tab switches made with the wheel over the tab
+/// bar, so one trackpad swipe does not race through every tab.
+pub const TAB_WHEEL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Whether a wheel step over the tab bar may switch tabs now, given when the
+/// last switch happened.
+pub fn tab_wheel_ready(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last.is_none_or(|t| now.duration_since(t) >= TAB_WHEEL_INTERVAL)
 }
 
 /// The contiguous range of tabs to draw when the strip is scrolled, plus

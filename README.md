@@ -12,7 +12,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 
 - **Modal input** — Insert, Normal, Visual, and Search modes (vim-style)
 - **Split panes** — binary-tree layout, horizontal and vertical splits; drag separators or use `Ctrl+Shift+Arrow` to resize
-- **Multi-tab** — independent pane trees and font metrics per tab
+- **Multi-tab** — independent pane trees and font metrics per tab; the tab bar takes the mouse: click to switch, double-click to rename, middle-click to close, wheel to walk through tabs
 - **Scrollback search** — live match highlighting across 10 000-line buffer; history navigable with ↑/↓, persisted to `~/.config/mmterm/search_history`
 - **Themes** — 11 built-in themes (including `ereader`, a warm parchment/sepia theme for long sessions, and `totoro`, a Studio Ghibli–inspired forest-night theme); custom themes via `~/.config/mmterm/themes/`; each named scope remembers its own theme independently of the global config
 - **OSC 8 hyperlinks** — clickable URLs rendered in the terminal; hovering a link shows its full URL in the status bar; inside apps that grab the mouse (vim, tmux, Claude Code) hold `Shift` to click links and select text
@@ -147,7 +147,11 @@ mmterm --debug   # writes DEBUG-level logs to ~/.mmterm/debug-<timestamp>.log
 
 On first run, a config file is created at:
 
-- **Linux/macOS**: `$XDG_CONFIG_HOME/mmterm/config.toml` (defaults to `~/.config/mmterm/config.toml`)
+- **Linux**: `$XDG_CONFIG_HOME/mmterm/config.toml` (defaults to `~/.config/mmterm/config.toml`)
+- **macOS**: `~/Library/Application Support/mmterm/config.toml`
+
+Themes, saved sessions and the search history live in the same directory. Paths written as
+`~/.config/mmterm/…` elsewhere in this document are under `~/Library/Application Support/mmterm/` on macOS.
 
 ```toml
 [font]
@@ -162,7 +166,7 @@ cursor_blink_ms = 500
 opacity         = 1.0             # < 1.0 = transparent background (needs a compositor that supports it)
 
 [shell]
-# program = "/bin/zsh"   # defaults to $SHELL
+# program = "/bin/zsh"   # defaults to $SHELL; started as a login shell on macOS
 
 [terminal]
 scrollback_lines = 10000  # minimum 100
@@ -222,6 +226,17 @@ size stays consistent across displays of any density. If you previously increase
 On macOS, `Cmd` works as an alternative to `Ctrl` for every mmterm shortcut below (`Cmd+T`, `Cmd+,`, `Cmd+W` …), and `Cmd+V` pastes. A `Cmd+key` with no shortcut is ignored rather than sent to the shell; `Ctrl` keeps its usual terminal meaning.
 
 On macOS mmterm also has a native menu bar (**mmterm**, **Shell**, **Edit**, **View**, **Window**) listing the main commands with their `Cmd` shortcuts, plus the standard About, Services, Hide, Minimize and Zoom items.
+macOS editing keys, in Insert mode:
+
+| Binding | Action |
+|---|---|
+| `Cmd+←` / `Cmd+→` | Jump to the start / end of the line |
+| `Option+←` / `Option+→` | Move one word back / forward |
+| `Cmd+Backspace` | Delete back to the start of the line |
+| `Option+Backspace` | Delete the previous word |
+| `Cmd+K` | Clear scrollback (any mode) |
+
+They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC b`, `ESC f`), so they work in bash, zsh and other readline-style prompts.
 
 ### Global
 
@@ -234,8 +249,8 @@ On macOS mmterm also has a native menu bar (**mmterm**, **Shell**, **Edit**, **V
 | `Ctrl+T` | New tab |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next tab |
 | `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` | Move tab left / right |
-| `Ctrl+Shift+W` | Close tab |
-| `Ctrl+Shift+R` | Rename tab |
+| `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
+| `Ctrl+Shift+R` | Rename tab — `Enter` saves, `Esc` cancels, `Ctrl+V` pastes |
 | `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position |
 | `Ctrl++` / `Ctrl+=` | Increase font size (current tab) |
 | `Ctrl+-` | Decrease font size (current tab) |
@@ -259,7 +274,7 @@ On macOS mmterm also has a native menu bar (**mmterm**, **Shell**, **Edit**, **V
 | `Ctrl+W a` | Auto-split (along longest dimension) |
 | `Ctrl+W h/j/k/l` | Focus left / down / up / right |
 | `Ctrl+W w` | Cycle focus |
-| `Ctrl+W q` | Close pane |
+| `Ctrl+W q` | Close pane — on the last pane of the last tab it behaves like `Ctrl+Q` |
 | `Ctrl+W z` | Toggle pane zoom |
 | `Ctrl+W p` | Enter screenshot mode |
 | `Ctrl+Shift+←/→` | Grow/shrink active pane horizontally |

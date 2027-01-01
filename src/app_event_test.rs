@@ -84,3 +84,52 @@ fn buttons_beyond_right_are_never_forwarded() {
     assert!(!super::forward_click_to_pty(1000, 3, false));
     assert!(!super::forward_click_to_pty(1000, 3, true));
 }
+
+// ── rename_chord ──────────────────────────────────────────────────────────
+
+fn ch(s: &str) -> winit::keyboard::Key {
+    winit::keyboard::Key::Character(s.into())
+}
+
+#[test]
+fn rename_ctrl_or_cmd_v_pastes() {
+    assert_eq!(
+        super::rename_chord(&ch("v"), true),
+        super::RenameChord::Paste
+    );
+    // Ctrl+Shift+V reports an uppercase letter.
+    assert_eq!(
+        super::rename_chord(&ch("V"), true),
+        super::RenameChord::Paste
+    );
+}
+
+#[test]
+fn rename_other_ctrl_or_cmd_chords_type_nothing() {
+    for key in ["a", "c", "w", "1"] {
+        assert_eq!(
+            super::rename_chord(&ch(key), true),
+            super::RenameChord::Ignore
+        );
+    }
+}
+
+#[test]
+fn rename_plain_keys_edit_the_name() {
+    use winit::keyboard::{Key, NamedKey};
+    assert_eq!(
+        super::rename_chord(&ch("v"), false),
+        super::RenameChord::Edit
+    );
+    assert_eq!(
+        super::rename_chord(&ch("a"), false),
+        super::RenameChord::Edit
+    );
+    // Named keys keep working with a modifier held (e.g. Ctrl+Enter commits).
+    for named in [NamedKey::Enter, NamedKey::Escape, NamedKey::Backspace] {
+        assert_eq!(
+            super::rename_chord(&Key::Named(named), true),
+            super::RenameChord::Edit
+        );
+    }
+}

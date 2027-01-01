@@ -176,10 +176,7 @@ impl App {
             event_loop.exit();
             return;
         }
-        let old_active = self.state.active_tab;
-        let old_count = self.state.tabs.len();
-        self.state.tabs.remove(old_active);
-        self.state.active_tab = tabs::close_tab_index(old_active, old_count);
+        self.close_tab_at(self.state.active_tab, event_loop);
     }
 
     /// Next active pane after a removal. `preferred` is the sibling reported by
@@ -203,13 +200,31 @@ impl App {
     /// Closes the tab at `tab_idx`: removes it (clamping `active_tab`) or exits
     /// the app when it is the last remaining tab.
     fn close_tab_at(&mut self, tab_idx: usize, event_loop: &ActiveEventLoop) {
+        // The tab list is changing under an open close-tab dialog: dismiss it
+        // rather than let a later `y` close a tab the user was not asked about.
+        self.state.close_tab_pending = false;
         if self.state.tabs.len() == 1 {
             event_loop.exit();
             return;
         }
+        let old_active = self.state.active_tab;
+        let old_count = self.state.tabs.len();
         self.state.tabs.remove(tab_idx);
-        if self.state.active_tab >= self.state.tabs.len() {
-            self.state.active_tab = self.state.tabs.len() - 1;
+        // Keep the same tab focused when one to its left goes away.
+        self.state.active_tab = tabs::active_after_remove(old_active, tab_idx, old_count);
+        if tab_idx == old_active {
+            // A different tab is now in front: the search state described the
+            // closed one.
+            self.state.on_active_tab_changed();
+        }
+    }
+
+    /// Closes a pane whose shell exited. The tab is looked up by pane id at
+    /// the time of closing: an index taken earlier goes stale as soon as
+    /// another tab is removed in the same frame.
+    pub(crate) fn close_exited_pane(&mut self, pane_id: usize, event_loop: &ActiveEventLoop) {
+        if let Some(tab_idx) = self.state.tab_of_pane(pane_id) {
+            self.close_pane_on_tab(tab_idx, pane_id, event_loop);
         }
     }
 

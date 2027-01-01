@@ -31,11 +31,27 @@ impl App {
     }
 
     pub(crate) fn execute_action(&mut self, action: Action, event_loop: &ActiveEventLoop) {
-        let focus_before = (
+        let focus_before = self.focused_pane();
+        let effects = self.state.dispatch_action(action);
+        self.apply_effects(effects, focus_before, event_loop);
+    }
+
+    /// The focused `(tab index, pane id)`.
+    pub(crate) fn focused_pane(&self) -> (usize, usize) {
+        (
             self.state.active_tab,
             self.state.tabs[self.state.active_tab].active,
-        );
-        let effects = self.state.dispatch_action(action);
+        )
+    }
+
+    /// Run the effects of an action. `focus_before` is the pane that had focus
+    /// before the action was dispatched, so focus reports can be sent if it moved.
+    pub(crate) fn apply_effects(
+        &mut self,
+        effects: Vec<AppEffect>,
+        focus_before: (usize, usize),
+        event_loop: &ActiveEventLoop,
+    ) {
         for effect in effects {
             match effect {
                 AppEffect::Redraw => self.request_redraw(),
@@ -76,10 +92,7 @@ impl App {
                 }
             }
         }
-        let focus_after = (
-            self.state.active_tab,
-            self.state.tabs[self.state.active_tab].active,
-        );
+        let focus_after = self.focused_pane();
         if focus_before != focus_after {
             self.send_pane_focus_seq(focus_before.0, focus_before.1, false);
             self.send_pane_focus_seq(focus_after.0, focus_after.1, true);

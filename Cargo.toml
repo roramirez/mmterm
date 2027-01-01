@@ -1,6 +1,6 @@
 [package]
 name = "mmterm"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 description = "A cross-platform terminal emulator with modal input (vim-style), PTY backend, and split-pane support"
 
@@ -88,6 +88,8 @@ objc2-app-kit = { version = "0.2", features = [
     "NSMenuItem",
     "NSResponder",
 ] }
+# proc_pidinfo: read a pane's working directory (macOS has no /proc)
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
