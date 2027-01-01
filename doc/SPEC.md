@@ -686,13 +686,19 @@ tmux, another terminal multiplexer).
 - Active only in `Insert` mode (the mode where keystrokes normally go to the PTY anyway).
 - While active the status bar badge changes from `INSERT` to `INSERT PASS`.
 - `Ctrl+B` is the only key mmterm intercepts while passthrough is active; all other keys, including `Ctrl+W` chords, are forwarded as raw bytes.
+- A dialog or prompt that is open takes the keyboard before passthrough: the quit, close-tab and paste confirmations, the save-session dialog, the config panel, the rename / search / command palette / screenshot-name prompts and the screenshot region selector. They can be opened with the mouse (middle click or double click on the tab bar, the window close button) or from the macOS menu bar while the tab is in passthrough. Their keys are not forwarded to the PTY, and when they close passthrough carries on as it was.
+- While such a dialog or prompt is open `Ctrl+B` does not toggle passthrough; it is handled (or ignored) by the dialog like any other key.
 - Passthrough state is per-tab and session-only — it resets to off on tab close or restart.
 - The flag lives on `TabState.passthrough` and is never persisted to config or session files.
 
-**Implementation:** `handle_keyboard_input` in `src/app_event.rs` checks
-`tab.passthrough` before the normal dispatch path. If active, `Ctrl+B` clears
-the flag; all other pressed events are encoded by `handle_key_passthrough`
-(Insert-mode encoding, bypassing global shortcuts) and sent to the PTY.
+**Implementation:** `handle_keyboard_input` in `src/app_event.rs` asks
+`AppState::key_route()` where the key goes: `KeyRoute::Overlay` when
+`overlay_owns_keys()` (a dialog flag is set or `mode_owns_keys(mode)`),
+otherwise `KeyRoute::Passthrough` when `tab.passthrough`, otherwise
+`KeyRoute::Normal`. On the passthrough route `Ctrl+B` clears the flag; all
+other pressed events are encoded by `handle_key_passthrough` (Insert-mode
+encoding, bypassing global shortcuts) and sent to the PTY. On the overlay
+route `key_action_allowed` drops `Action::TogglePassthrough`.
 
 ---
 

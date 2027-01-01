@@ -86,6 +86,13 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
 - ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
 
+## Key Routing and Passthrough (implemented)
+
+- `TabState.passthrough: bool` — per-tab, session-only; `Ctrl/Cmd+B` toggles it (`Action::TogglePassthrough`)
+- `AppState::key_route() -> KeyRoute` (`Overlay` / `Passthrough` / `Normal`) decides where `handle_keyboard_input` sends a key; pure helpers `key_route(passthrough, overlay)`, `mode_owns_keys(mode)`, `key_action_allowed(action, route)` live in `src/app_state.rs`
+- an open dialog or prompt (`AppState::overlay_owns_keys()`: `quit_pending`, `close_tab_pending`, `pending_paste`, `config_panel`, or a RenameTab / Search / CommandPalette / ScreenshotName / Screenshot / QuitSave mode) wins over passthrough; its keys never reach the PTY and the passthrough flag is untouched, `Ctrl+B` included
+- a new `InputMode` variant must be classified in `mode_owns_keys` (exhaustive match); `tab_bar_mouse_blocked()` is the same predicate
+
 ## Pane Zoom (implemented)
 
 - `TabState.zoomed: bool` — session-only flag, never persisted

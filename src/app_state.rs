@@ -57,6 +57,49 @@ pub struct TabState {
     pub mode: InputMode,
 }
 
+/// Who receives a key press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeyRoute {
+    /// A dialog, the config panel or a prompt is open and takes the key.
+    Overlay,
+    /// The tab is in passthrough: the key goes to the PTY, except the toggle.
+    Passthrough,
+    /// The regular keybindings of the current input mode.
+    Normal,
+}
+
+/// Input modes that are a prompt or dialog of their own and expect keys.
+pub(crate) fn mode_owns_keys(mode: &InputMode) -> bool {
+    match mode {
+        InputMode::Insert | InputMode::Normal | InputMode::Visual { .. } => false,
+        InputMode::RenameTab { .. }
+        | InputMode::Search { .. }
+        | InputMode::CommandPalette { .. }
+        | InputMode::ScreenshotName { .. }
+        | InputMode::Screenshot { .. }
+        | InputMode::QuitSave => true,
+    }
+}
+
+/// Route a key press: an open overlay wins over passthrough, passthrough
+/// wins over the regular keybindings.
+pub(crate) fn key_route(passthrough: bool, overlay_owns_keys: bool) -> KeyRoute {
+    if overlay_owns_keys {
+        KeyRoute::Overlay
+    } else if passthrough {
+        KeyRoute::Passthrough
+    } else {
+        KeyRoute::Normal
+    }
+}
+
+/// Whether an action produced by a key press may run on the given route.
+/// While an overlay owns the keyboard the passthrough toggle is ignored, so
+/// the tab is in the same passthrough state when the overlay closes.
+pub(crate) fn key_action_allowed(action: &Action, route: KeyRoute) -> bool {
+    !(route == KeyRoute::Overlay && matches!(action, Action::TogglePassthrough))
+}
+
 // ── Side-effects reported back to the winit App ──────────────────────────────
 
 /// Actions that AppState cannot perform itself (they need winit, renderer, or
@@ -1172,22 +1215,33 @@ impl AppState {
         }
     }
 
-    /// Whether the tab bar should ignore the mouse: a dialog, the config
-    /// panel or a text prompt is open and owns the input.
-    pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
+    /// Whether a dialog, the config panel or a prompt is open and expects
+    /// the keyboard: the quit, close-tab and paste confirmations, the
+    /// save-session dialog, the config panel, the rename / search / command
+    /// palette / screenshot-name prompts and the screenshot region selector.
+    pub(crate) fn overlay_owns_keys(&self) -> bool {
         self.quit_pending
             || self.close_tab_pending
             || self.pending_paste.is_some()
             || self.config_panel.is_some()
-            || matches!(
-                self.mode(),
-                InputMode::RenameTab { .. }
-                    | InputMode::Search { .. }
-                    | InputMode::CommandPalette { .. }
-                    | InputMode::ScreenshotName { .. }
-                    | InputMode::Screenshot { .. }
-                    | InputMode::QuitSave
-            )
+            || mode_owns_keys(self.mode())
+    }
+
+    /// Where the next key press goes. An open dialog or prompt comes before
+    /// passthrough: it can be opened with the mouse or from the menu bar
+    /// while the tab is in passthrough, and would otherwise never see a key.
+    pub(crate) fn key_route(&self) -> KeyRoute {
+        let passthrough = self
+            .tabs
+            .get(self.active_tab)
+            .is_some_and(|t| t.passthrough);
+        key_route(passthrough, self.overlay_owns_keys())
+    }
+
+    /// Whether the tab bar should ignore the mouse: a dialog, the config
+    /// panel or a text prompt is open and owns the input.
+    pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
+        self.overlay_owns_keys()
     }
 
     // ── Test helpers ─────────────────────────────────────────────────────────
