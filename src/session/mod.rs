@@ -91,6 +91,22 @@ pub fn commands_to_run<'a>(
         .collect()
 }
 
+/// The tab to focus after a restore. `saved_active` is the index the active
+/// tab had in the saved session and `survived` the saved indices of the tabs
+/// that were restored, in ascending order; a saved tab is missing from it when
+/// none of its panes could be started.
+///
+/// The result indexes the restored tabs. It is the saved active tab when it
+/// survived, however many tabs before it were dropped. When it was dropped,
+/// it is the tab that took its place (the first survivor after it), or the
+/// last tab when there is none. A saved index past the end also gives the
+/// last tab. With no survivor the result is 0.
+pub fn restored_active_tab(saved_active: usize, survived: &[usize]) -> usize {
+    survived
+        .partition_point(|&saved_idx| saved_idx < saved_active)
+        .min(survived.len().saturating_sub(1))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum SavedNode {

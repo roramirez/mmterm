@@ -454,6 +454,12 @@ On launch, if the session file exists and `restore_session = true`, each saved
 tab is recreated: panes are spawned in DFS leaf order with their saved CWDs,
 and the split tree is reconstructed with the original ratios.
 
+A tab is dropped when none of its panes can be started. The tab that was
+active when the session was saved stays focused whichever other tabs were
+dropped. If the active tab itself was dropped, the tab that took its place
+(the next one that was restored) is focused, or the last tab when there is
+none after it.
+
 #### Startup commands per pane
 
 A session file can say which command each pane runs when it is restored, so a

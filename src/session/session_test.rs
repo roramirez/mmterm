@@ -734,3 +734,79 @@ fn fewer_commands_than_panes_leaves_the_rest_as_plain_shells() {
     );
     assert!(commands_to_run(&[], 2, &[(0, 10), (1, 11)]).is_empty());
 }
+
+// ── restored_active_tab tests ────────────────────────────────────────────────
+
+#[test]
+fn active_tab_is_unchanged_when_nothing_was_dropped() {
+    for active in 0..4 {
+        assert_eq!(restored_active_tab(active, &[0, 1, 2, 3]), active);
+    }
+}
+
+#[test]
+fn active_tab_follows_its_tab_when_an_earlier_one_was_dropped() {
+    // Saved tabs 0..=3, active 2; tab 0 dropped: tab 2 is now at index 1.
+    assert_eq!(restored_active_tab(2, &[1, 2, 3]), 1);
+    // Two earlier tabs dropped.
+    assert_eq!(restored_active_tab(3, &[1, 3]), 1);
+    assert_eq!(restored_active_tab(3, &[3]), 0);
+}
+
+#[test]
+fn active_tab_is_unchanged_when_a_later_one_was_dropped() {
+    assert_eq!(restored_active_tab(1, &[0, 1, 3]), 1);
+    assert_eq!(restored_active_tab(1, &[0, 1]), 1);
+}
+
+#[test]
+fn dropped_active_tab_in_the_middle_gives_the_tab_that_took_its_place() {
+    // Saved tab 3 now sits where tab 2 would have been.
+    assert_eq!(restored_active_tab(2, &[0, 1, 3]), 2);
+    // Also when an earlier tab was dropped with it.
+    assert_eq!(restored_active_tab(2, &[1, 3]), 1);
+    // The first tab dropped while active: the next one takes over.
+    assert_eq!(restored_active_tab(0, &[1, 2]), 0);
+}
+
+#[test]
+fn dropped_active_tab_at_the_end_gives_the_last_tab() {
+    assert_eq!(restored_active_tab(3, &[0, 1, 2]), 2);
+    assert_eq!(restored_active_tab(3, &[1]), 0);
+}
+
+#[test]
+fn single_surviving_tab_is_always_focused() {
+    for active in 0..5 {
+        for survivor in 0..4 {
+            assert_eq!(restored_active_tab(active, &[survivor]), 0);
+        }
+    }
+}
+
+#[test]
+fn saved_active_index_out_of_range_gives_the_last_tab() {
+    assert_eq!(restored_active_tab(9, &[0, 1, 2]), 2);
+    assert_eq!(restored_active_tab(usize::MAX, &[0, 2]), 1);
+}
+
+#[test]
+fn no_surviving_tab_gives_index_zero() {
+    assert_eq!(restored_active_tab(0, &[]), 0);
+    assert_eq!(restored_active_tab(3, &[]), 0);
+}
+
+#[test]
+fn restored_active_tab_always_indexes_a_restored_tab() {
+    // Every subset of four saved tabs, every saved index including one past the end.
+    for mask in 1u32..16 {
+        let survived: Vec<usize> = (0..4).filter(|i| mask & (1 << i) != 0).collect();
+        for active in 0..6 {
+            let new = restored_active_tab(active, &survived);
+            assert!(new < survived.len());
+            if survived.contains(&active) {
+                assert_eq!(survived[new], active);
+            }
+        }
+    }
+}
