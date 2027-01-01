@@ -22,6 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
 ### Fixed
+- scroll with a trackpad at the speed of the gesture: every small movement was rounded up to a whole line, so the view raced; sub-line movement is now accumulated against the real cell height
 - keep the focused tab when a shell exits in a tab to its left; the focus used to jump to the next tab
 - close the right tab when several shells exit at once; a stale index could close a tab that was still running
 - send the focus-in report to the pane that takes over when the focused pane's shell exits
