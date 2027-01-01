@@ -53,6 +53,12 @@ static ENTRIES: &[Entry] = &[
     ("Move Tab Right", "MoveTabRight", "Ctrl+Shift+PgDn", || {
         Action::MoveTabRight
     }),
+    (
+        "Move Pane to New Tab",
+        "MovePaneToNewTab",
+        "Ctrl+W T",
+        || Action::MovePaneToNewTab,
+    ),
     ("Increase Font Size", "IncreaseFontSize", "Ctrl++", || {
         Action::IncreaseFontSize
     }),
@@ -234,6 +240,15 @@ mod tests {
     fn entry_action_returns_correct_variant() {
         let idx = filter("New Tab")[0];
         assert!(matches!(entry_action(idx), Action::NewTab));
+    }
+
+    #[test]
+    fn move_pane_to_new_tab_is_listed_with_its_shortcut() {
+        let idx = (0..total())
+            .find(|&i| entry_code(i) == "MovePaneToNewTab")
+            .expect("entry present");
+        assert!(matches!(entry_action(idx), Action::MovePaneToNewTab));
+        assert_eq!(entry_shortcut(idx), "Ctrl+W T");
     }
 
     #[test]

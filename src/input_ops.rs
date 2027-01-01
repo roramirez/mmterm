@@ -52,6 +52,7 @@ impl App {
         focus_before: (usize, usize),
         event_loop: &ActiveEventLoop,
     ) {
+        let mut focus_before = focus_before;
         for effect in effects {
             match effect {
                 AppEffect::Redraw => self.request_redraw(),
@@ -69,6 +70,13 @@ impl App {
                 AppEffect::QuitPending => self.request_redraw(),
                 AppEffect::ToggleFullscreen => self.do_toggle_fullscreen(),
                 AppEffect::NewTab => self.do_new_tab(),
+                AppEffect::MovePaneToNewTab => {
+                    if self.do_move_pane_to_new_tab() {
+                        // The focused pane is the same one, now in another
+                        // tab: its shell must not be told that focus moved.
+                        focus_before = self.focused_pane();
+                    }
+                }
                 AppEffect::ClosePane => self.do_close_pane(event_loop),
                 AppEffect::CloseTab => self.close_tab(event_loop),
                 AppEffect::SplitPane(dir) => self.do_split(dir),

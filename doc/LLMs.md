@@ -94,6 +94,14 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `do_split` and `do_close_pane` set `zoomed = false` before acting — layout is never modified
 - Mouse hit-testing (`pane_at_pixel`, `pixel_to_cell`) uses the original layout rects while zoomed; cell coordinates may be slightly off in zoomed mode
 
+## Move Pane to New Tab (implemented)
+
+- `Action::MovePaneToNewTab` (`Ctrl+W T`, capital only; command palette; macOS Shell menu) → `AppEffect::MovePaneToNewTab`
+- `AppState::move_active_pane_to_new_tab()` does the structural move: `Layout::remove` on the source tab, the `PaneEntry` taken out of its `panes` map and put in a new `TabState` inserted at `tabs::new_tab_index(src, len)`; the entry is moved, never respawned. Returns `false` (no change) for a single-pane tab
+- The input mode follows the pane; the source tab goes back to Insert with `zoomed = false`; `last_tab = Some(src)`
+- `App::do_move_pane_to_new_tab()` (`src/pane_ops.rs`) checks the pane entries exist, then resizes the panes of both tabs
+- `apply_effects` re-reads `focus_before` after a successful move, so the moved pane gets no focus-out/focus-in report
+
 ## Session Persistence (implemented)
 
 - Triggered by `Ctrl+Q` (or window close) when `config.general.restore_session = true`
@@ -205,7 +213,7 @@ pub enum Action {
     VisualWordForward, VisualWordBackward, VisualWordEnd,
     VisualYankLine,
     VisualBoundaryUp(usize), VisualBoundaryDown(usize),
-    ZoomPane,
+    ZoomPane, MovePaneToNewTab,
     Quit, QuitSaveSession, QuitNoSave, None,
 }
 ```

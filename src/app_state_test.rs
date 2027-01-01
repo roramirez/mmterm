@@ -273,6 +273,176 @@ fn dispatch_zoom_pane_toggles_zoomed() {
     assert!(!s.tab().zoomed);
 }
 
+// ── Move pane to new tab ─────────────────────────────────────────────────
+
+/// Three tabs; the middle one (index 1, active) is split into panes 10, 11
+/// and 12 with 11 focused. No `PaneEntry` is involved: only layout and
+/// indices are under test.
+fn state_with_split_middle_tab() -> AppState {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 1;
+    let tab = &mut s.tabs[1];
+    tab.layout = Layout::new(10, 1000, 700);
+    tab.layout.split(10, 11, SplitDir::H);
+    tab.layout.split(11, 12, SplitDir::V);
+    tab.active = 11;
+    tab.name = Some("work".into());
+    s
+}
+
+#[test]
+fn dispatch_move_pane_to_new_tab_returns_effect() {
+    let mut s = state_with_split_middle_tab();
+    let effects = s.dispatch_action(Action::MovePaneToNewTab);
+    assert!(matches!(effects[..], [AppEffect::MovePaneToNewTab]));
+    // Dispatch alone changes nothing: the move happens when the effect runs.
+    assert_eq!(s.tabs.len(), 3);
+}
+
+#[test]
+fn move_pane_to_new_tab_is_noop_with_single_pane() {
+    let mut s = make_state_with_tabs(2);
+    s.tabs[1].zoomed = true;
+    let leaves = s.tabs[1].layout.leaves();
+    assert!(!s.move_active_pane_to_new_tab());
+    assert_eq!(s.tabs.len(), 2);
+    assert_eq!(s.active_tab, 1);
+    assert_eq!(s.last_tab, None);
+    assert_eq!(s.tabs[1].layout.leaves(), leaves);
+    assert!(s.tabs[1].zoomed, "a refused move leaves zoom alone");
+}
+
+#[test]
+fn move_pane_to_new_tab_is_noop_without_tabs() {
+    let mut s = make_state();
+    assert!(!s.move_active_pane_to_new_tab());
+    assert!(s.tabs.is_empty());
+}
+
+#[test]
+fn move_pane_to_new_tab_is_noop_when_active_is_not_in_layout() {
+    let mut s = state_with_split_middle_tab();
+    s.tabs[1].active = 99;
+    assert!(!s.move_active_pane_to_new_tab());
+    assert_eq!(s.tabs.len(), 3);
+    assert_eq!(s.tabs[1].layout.leaves(), vec![10, 11, 12]);
+}
+
+#[test]
+fn move_pane_to_new_tab_opens_right_after_source_and_focuses_it() {
+    let mut s = state_with_split_middle_tab();
+    let first = s.tabs[0].active;
+    let third = s.tabs[2].active;
+    assert!(s.move_active_pane_to_new_tab());
+    assert_eq!(s.tabs.len(), 4);
+    assert_eq!(s.active_tab, 2);
+    assert_eq!(s.last_tab, Some(1));
+    // Neighbours keep their order around the pair.
+    assert_eq!(s.tabs[0].active, first);
+    assert_eq!(s.tabs[3].active, third);
+}
+
+#[test]
+fn move_pane_to_new_tab_on_last_tab_appends() {
+    let mut s = make_state_with_tabs(2);
+    let tab = &mut s.tabs[1];
+    tab.layout = Layout::new(10, 800, 600);
+    tab.layout.split(10, 11, SplitDir::V);
+    tab.active = 10;
+    assert!(s.move_active_pane_to_new_tab());
+    assert_eq!(s.active_tab, 2);
+    assert_eq!(s.tabs[2].layout.leaves(), vec![10]);
+    assert_eq!(s.tabs[1].layout.leaves(), vec![11]);
+    assert_eq!(s.tabs[1].active, 11);
+}
+
+#[test]
+fn move_pane_to_new_tab_new_tab_holds_only_that_pane() {
+    let mut s = state_with_split_middle_tab();
+    assert!(s.move_active_pane_to_new_tab());
+    let new = &s.tabs[2];
+    assert_eq!(new.layout.leaves(), vec![11]);
+    assert_eq!(new.active, 11);
+    assert_eq!(new.name, None);
+    assert!(!new.zoomed);
+    assert!(!new.has_activity && !new.has_bell && !new.has_failed);
+    // Same window size as the tab it came from.
+    assert_eq!((new.layout.width, new.layout.height), (1000, 700));
+}
+
+#[test]
+fn move_pane_to_new_tab_source_keeps_the_rest() {
+    let mut s = state_with_split_middle_tab();
+    s.tabs[1].zoomed = true;
+    assert!(s.move_active_pane_to_new_tab());
+    let src = &s.tabs[1];
+    assert_eq!(src.layout.leaves(), vec![10, 12]);
+    assert!(src.layout.leaves().contains(&src.active));
+    assert_eq!(src.name.as_deref(), Some("work"));
+    assert!(!src.zoomed, "zoom is cleared on the tab the pane left");
+}
+
+#[test]
+fn move_pane_to_new_tab_sibling_takes_the_freed_space() {
+    let mut s = make_state_with_tabs(1);
+    let tab = &mut s.tabs[0];
+    tab.layout = Layout::new(10, 800, 600);
+    tab.layout.split(10, 11, SplitDir::H);
+    tab.active = 11;
+    let full = Layout::new(10, 800, 600).rects();
+    assert!(s.move_active_pane_to_new_tab());
+    assert_eq!(s.tabs[0].layout.rects(), full);
+    assert_eq!(s.tabs[1].layout.rects()[0].1, full[0].1);
+}
+
+#[test]
+fn move_pane_to_new_tab_mode_follows_the_pane() {
+    let mut s = state_with_split_middle_tab();
+    s.tabs[1].mode = InputMode::Normal;
+    assert!(s.move_active_pane_to_new_tab());
+    assert!(matches!(s.tabs[2].mode, InputMode::Normal));
+    assert!(matches!(s.tabs[1].mode, InputMode::Insert));
+}
+
+#[test]
+fn move_pane_to_new_tab_drops_search_matches_and_separator_drag() {
+    let mut s = state_with_split_middle_tab();
+    s.search_matches = vec![(0, 0, 1)];
+    s.search_current = 0;
+    s.drag_separator = s.tabs[1].layout.separator_at_pixel(500, 300, 4);
+    assert!(s.drag_separator.is_some());
+    assert!(s.move_active_pane_to_new_tab());
+    assert!(s.search_matches.is_empty());
+    assert!(s.drag_separator.is_none());
+}
+
+#[test]
+fn move_pane_to_new_tab_then_last_tab_returns_to_source() {
+    let mut s = state_with_split_middle_tab();
+    assert!(s.move_active_pane_to_new_tab());
+    s.dispatch_action(Action::LastTab);
+    assert_eq!(s.active_tab, 1);
+    s.dispatch_action(Action::LastTab);
+    assert_eq!(s.active_tab, 2);
+}
+
+#[test]
+fn move_pane_to_new_tab_twice_empties_source_down_to_one_pane() {
+    let mut s = state_with_split_middle_tab();
+    assert!(s.move_active_pane_to_new_tab());
+    s.set_active_tab(1);
+    assert!(s.move_active_pane_to_new_tab());
+    s.set_active_tab(1);
+    assert!(!s.move_active_pane_to_new_tab(), "one pane left: no-op");
+    assert_eq!(s.tabs.len(), 5);
+    let mut all: Vec<usize> = s.tabs[1..4]
+        .iter()
+        .flat_map(|t| t.layout.leaves())
+        .collect();
+    all.sort_unstable();
+    assert_eq!(all, vec![10, 11, 12]);
+}
+
 // ── Ctrl-W prefix ─────────────────────────────────────────────────────────
 
 #[test]

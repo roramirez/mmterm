@@ -189,6 +189,37 @@ impl App {
         }
     }
 
+    /// Moves the active pane into a new tab of its own (see
+    /// `AppState::move_active_pane_to_new_tab`) and resizes the panes of both
+    /// tabs to their new rectangles. Returns whether the pane was moved.
+    pub(crate) fn do_move_pane_to_new_tab(&mut self) -> bool {
+        let src = self.state.active_tab;
+        let movable = self
+            .state
+            .tabs
+            .get(src)
+            .is_some_and(|t| t.panes.len() >= 2 && t.panes.contains_key(&t.active));
+        if !movable || !self.state.move_active_pane_to_new_tab() {
+            return false;
+        }
+        let dst = self.state.active_tab;
+        let tab_h = self.tab_h();
+        let status_h = self.status_h();
+        let pane_padding = self.pane_padding();
+        // The moved pane now fills its tab, whatever its grid size ends up.
+        let tab = &mut self.state.tabs[dst];
+        if let Some((id, rect)) = tab.layout.rects_scaled(tab_h, status_h).first().copied()
+            && let Some(entry) = tab.panes.get_mut(&id)
+        {
+            entry.pane.rect = rect;
+        }
+        for idx in [src, dst] {
+            Self::sync_pane_sizes_tab(&mut self.state.tabs[idx], tab_h, status_h, pane_padding);
+        }
+        self.request_redraw();
+        true
+    }
+
     pub(crate) fn close_tab(&mut self, event_loop: &ActiveEventLoop) {
         if self.state.tabs.len() == 1 {
             event_loop.exit();

@@ -190,6 +190,10 @@ fn tags_resolve_to_the_matching_command() {
         Some(Action::NewTab)
     ));
     assert!(matches!(
+        action_for_tag(tag_of("Move Pane to New Tab")),
+        Some(Action::MovePaneToNewTab)
+    ));
+    assert!(matches!(
         action_for_tag(tag_of("Paste")),
         Some(Action::Paste)
     ));

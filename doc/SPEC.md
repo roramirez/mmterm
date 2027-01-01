@@ -132,6 +132,7 @@ vim-style modal input, split panes, and multi-tab sessions.
 - Focus navigation: `Ctrl+W h/j/k/l` or arrow keys.
 - Cycle focus: `Ctrl+W w`.
 - Close pane: `Ctrl+W q` (closes tab when last pane; on the last pane of the last tab it goes through the `Ctrl+Q` quit flow).
+- Move pane to a new tab: `Ctrl+W T` (capital `T`), also in the command palette and the macOS Shell menu. The active pane leaves its tab and becomes the only pane of a new tab opened right after it, which comes to the front. The pane itself is moved, not recreated: its shell keeps running and its scrollback, scroll position, font size and input mode go with it. In the tab it left, the sibling takes the freed space (as when a pane is closed), zoom is cleared and the mode returns to Insert. The new tab is unnamed and `Ctrl+Tab` returns to the tab the pane came from. Nothing happens when the tab has a single pane.
 - 50/50 initial split ratio; separator is 1 px wide.
 - Resize by dragging the separator (4 px click margin); cursor changes to `ColResize`/`RowResize` on hover.
 - Keyboard resize: `Ctrl+Shift+←/→` (horizontal) and `Ctrl+Shift+↑/↓` (vertical) move the nearest separator by 5% per keypress.
@@ -613,6 +614,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `Ctrl+W w` | Cycle focus to next pane |
 | `Ctrl+W q` | Close active pane |
 | `Ctrl+W z` | Toggle pane zoom (full-window focus) |
+| `Ctrl+W T` | Move the active pane to a new tab (capital `T`; see below) |
 | `Ctrl+W p` | Enter screenshot mode |
 | `Ctrl+Shift+←/→` | Resize active pane horizontally (5% step) |
 | `Ctrl+Shift+↑/↓` | Resize active pane vertically (5% step) |
