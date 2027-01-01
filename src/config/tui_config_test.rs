@@ -10,8 +10,8 @@ fn make_panel() -> ConfigPanel {
 #[test]
 fn from_config_has_correct_field_count() {
     let panel = make_panel();
-    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style + 1 paste-confirm = 44
     assert_eq!(panel.fields.len(), 44);
+    assert_eq!(panel.fields.len(), FIELD_COUNT);
 }
 
 #[test]
@@ -344,61 +344,221 @@ fn distinct_config() -> Config {
     }
 }
 
+/// The whole panel, in display order: `(F_* constant, label, section)`.
+///
+/// This is the single place that states where every field lives. A field
+/// appended at the end of `from_config()` instead of inside its section, a
+/// constant that points at another field, or a section header that moved, all
+/// fail `every_field_sits_at_its_index_in_its_section` below.
+fn expected_layout() -> Vec<(usize, &'static str, &'static str)> {
+    let mut layout = vec![
+        (F_RESTORE_SESSION, "Restore Session", "General"),
+        (F_SCREENSHOT_DIR, "Screenshot Dir", "General"),
+        (F_VISUAL_BELL, "Visual Bell", "General"),
+        (F_SHELL_INTEGRATION, "Shell Integration", "General"),
+        (F_DESKTOP_NOTIFICATIONS, "Desktop Notifications", "General"),
+        (F_FONT_FAMILY, "Font Family", "Font"),
+        (F_FONT_SIZE, "Font Size", "Font"),
+        (F_WIN_WIDTH, "Window Width", "Window"),
+        (F_WIN_HEIGHT, "Window Height", "Window"),
+        (F_WIN_TITLE, "Window Title", "Window"),
+        (F_BLINK_MS, "Cursor Blink", "Window"),
+        (F_DIM, "Inactive Dim", "Window"),
+        (F_DETECT_URLS, "Detect URLs", "Window"),
+        (F_OPACITY, "Opacity", "Window"),
+        (F_CURSOR_STYLE, "Cursor Style", "Window"),
+        (F_PASTE_CONFIRM, "Paste Confirm Lines", "Window"),
+        (F_SHELL, "Shell", "Shell"),
+        (F_SCROLLBACK, "Scrollback Lines", "Terminal"),
+        (F_LOG_AUTO, "Auto Log", "Logging"),
+        (F_LOG_DIR, "Log Dir", "Logging"),
+        (F_THEME_NAME, "Theme", "Theme"),
+        (F_COLOR_BG, "Background", "Colors"),
+        (F_COLOR_FG, "Foreground", "Colors"),
+        (F_COLOR_CUR, "Cursor", "Colors"),
+        (F_COLOR_SEL, "Selection", "Colors"),
+    ];
+    layout.extend(
+        PALETTE_LABELS
+            .iter()
+            .enumerate()
+            .map(|(i, label)| (F_PALETTE + i, *label, "Palette")),
+    );
+    layout.extend([
+        (F_STATUS_BAR_RIGHT, "Status Bar Right", "Status Bar"),
+        (F_AUTO_UPDATE_CHECK, "Auto Update Check", "Updates"),
+        (F_AUTO_UPDATE_INSTALL, "Auto Update Install", "Updates"),
+    ]);
+    layout
+}
+
 /// Guard against silent desync between the `F_*` constants, the field order in
 /// `from_config()`, and the index reads in `build_config()`. CLAUDE.md marks
 /// this as a critical invariant with no runtime validation.
 #[test]
 fn field_index_sanity() {
-    // Every named F_* constant, with F_PALETTE expanded to its 16 contiguous
-    // slots. If a constant is added/removed without adjusting the others, the
-    // contiguity assertion below fails.
-    let mut occupied: Vec<usize> = vec![
-        F_RESTORE_SESSION,
-        F_SCREENSHOT_DIR,
-        F_VISUAL_BELL,
-        F_FONT_FAMILY,
-        F_FONT_SIZE,
-        F_WIN_WIDTH,
-        F_WIN_HEIGHT,
-        F_WIN_TITLE,
-        F_BLINK_MS,
-        F_DIM,
-        F_DETECT_URLS,
-        F_SHELL,
-        F_SCROLLBACK,
-        F_LOG_AUTO,
-        F_LOG_DIR,
-        F_THEME_NAME,
-        F_COLOR_BG,
-        F_COLOR_FG,
-        F_COLOR_CUR,
-        F_COLOR_SEL,
-        F_STATUS_BAR_RIGHT,
-        F_AUTO_UPDATE_CHECK,
-        F_AUTO_UPDATE_INSTALL,
-        F_SHELL_INTEGRATION,
-        F_DESKTOP_NOTIFICATIONS,
-        F_OPACITY,
-        F_CURSOR_STYLE,
-        F_PASTE_CONFIRM,
-    ];
-    occupied.extend((0..16).map(|i| F_PALETTE + i));
-    occupied.sort_unstable();
+    let occupied: Vec<usize> = expected_layout().iter().map(|&(idx, _, _)| idx).collect();
 
-    // Contiguous 0,1,2,…,N-1 with no gaps and no overlaps (duplicate index).
+    // Contiguous 0,1,2,…,N-1 in display order: no gaps, no duplicate index.
     let expected: Vec<usize> = (0..occupied.len()).collect();
     assert_eq!(
         occupied, expected,
-        "F_* indices must be contiguous with no gaps or overlapping slots"
+        "F_* indices must be contiguous and in the order of the fields vec"
     );
 
     // The index space must exactly cover the field vec built by from_config().
-    let panel = ConfigPanel::from_config(&Config::default());
+    let panel = make_panel();
     assert_eq!(
         occupied.len(),
         panel.fields.len(),
         "number of F_* slots must equal from_config().fields.len()"
     );
+    assert_eq!(FIELD_COUNT, panel.fields.len());
+}
+
+/// Every field is at the index its constant says, and under the section it
+/// belongs to. Fails for a field added at the end of the vec (it would land in
+/// "Updates") or left out of `expected_layout()`.
+#[test]
+fn every_field_sits_at_its_index_in_its_section() {
+    let panel = make_panel();
+    let layout = expected_layout();
+    assert_eq!(
+        panel.fields.len(),
+        layout.len(),
+        "a field was added or removed: list it in expected_layout() with its section"
+    );
+    for (pos, (idx, label, section)) in layout.into_iter().enumerate() {
+        assert_eq!(idx, pos, "constant for {label:?} is not at position {pos}");
+        assert_eq!(panel.fields[idx].label, label, "wrong field at index {idx}");
+        assert_eq!(
+            panel.section_of(idx),
+            Some(section),
+            "{label:?} is under the wrong section"
+        );
+    }
+}
+
+/// Section headers appear once each, in this order, on the first field of the
+/// section.
+#[test]
+fn sections_appear_once_in_display_order() {
+    let panel = make_panel();
+    let headers: Vec<(usize, &str)> = panel
+        .fields
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| f.section.map(|s| (i, s)))
+        .collect();
+    assert_eq!(
+        headers,
+        [
+            (F_RESTORE_SESSION, "General"),
+            (F_FONT_FAMILY, "Font"),
+            (F_WIN_WIDTH, "Window"),
+            (F_SHELL, "Shell"),
+            (F_SCROLLBACK, "Terminal"),
+            (F_LOG_AUTO, "Logging"),
+            (F_THEME_NAME, "Theme"),
+            (F_COLOR_BG, "Colors"),
+            (F_PALETTE, "Palette"),
+            (F_STATUS_BAR_RIGHT, "Status Bar"),
+            (F_AUTO_UPDATE_CHECK, "Updates"),
+        ]
+    );
+}
+
+/// "Updates" holds the update options and nothing else; it used to collect
+/// every field appended after it.
+#[test]
+fn updates_section_holds_only_the_update_options() {
+    let panel = make_panel();
+    let labels: Vec<&str> = (0..panel.fields.len())
+        .filter(|&i| panel.section_of(i) == Some("Updates"))
+        .map(|i| panel.fields[i].label)
+        .collect();
+    assert_eq!(labels, ["Auto Update Check", "Auto Update Install"]);
+    assert_eq!(panel.collapsed_count("Updates"), 1);
+}
+
+/// The fields that used to sit under "Updates" are now listed with the other
+/// options of their `config.toml` table.
+#[test]
+fn moved_fields_sit_under_their_config_table_section() {
+    let panel = make_panel();
+    for idx in [F_SHELL_INTEGRATION, F_DESKTOP_NOTIFICATIONS] {
+        assert_eq!(panel.section_of(idx), Some("General"));
+    }
+    for idx in [F_OPACITY, F_CURSOR_STYLE, F_PASTE_CONFIRM] {
+        assert_eq!(panel.section_of(idx), Some("Window"));
+    }
+    assert_eq!(panel.collapsed_count("General"), 4);
+    assert_eq!(panel.collapsed_count("Window"), 8);
+}
+
+/// Editing each moved field through the panel (as the keyboard does) and
+/// saving writes the value to the right `Config` member, and a panel reopened
+/// on the saved config shows it again.
+#[test]
+fn moved_fields_edited_in_the_panel_survive_save_and_reopen() {
+    let mut panel = make_panel();
+    let mut type_value = |idx: usize, value: &str| {
+        panel.selected = idx;
+        panel.handle_char('i');
+        panel.edit_buf = value.to_string();
+        panel.handle_char('\r');
+        assert!(!panel.editing, "{value:?} rejected for field {idx}");
+    };
+    type_value(F_SHELL_INTEGRATION, "false");
+    type_value(F_DESKTOP_NOTIFICATIONS, "false");
+    type_value(F_OPACITY, "0.6");
+    type_value(F_PASTE_CONFIRM, "9");
+    panel.selected = F_CURSOR_STYLE;
+    assert!(matches!(panel.handle_right(), ConfigAction::None));
+
+    let ConfigAction::Save(saved) = panel.save() else {
+        panic!("expected Save action");
+    };
+    assert!(!saved.general.shell_integration);
+    assert!(!saved.general.desktop_notifications);
+    assert_eq!(saved.window.opacity, 0.6);
+    assert_eq!(saved.window.paste_confirm_lines, 9);
+    assert_eq!(saved.window.cursor_style, "beam");
+    // Nothing else moved with them.
+    let mut rest = (*saved).clone();
+    rest.general.shell_integration = true;
+    rest.general.desktop_notifications = true;
+    rest.window.opacity = Config::default().window.opacity;
+    rest.window.paste_confirm_lines = Config::default().window.paste_confirm_lines;
+    rest.window.cursor_style = Config::default().window.cursor_style;
+    assert_eq!(rest, Config::default());
+
+    let reopened = ConfigPanel::from_config(&saved);
+    assert_eq!(reopened.fields[F_SHELL_INTEGRATION].value, "false");
+    assert_eq!(reopened.fields[F_DESKTOP_NOTIFICATIONS].value, "false");
+    assert_eq!(reopened.fields[F_OPACITY].value, "0.6");
+    assert_eq!(reopened.fields[F_PASTE_CONFIRM].value, "9");
+    assert_eq!(reopened.fields[F_CURSOR_STYLE].value, "beam");
+}
+
+/// The live theme preview is tied to the Theme field, wherever it sits.
+#[test]
+fn theme_preview_fires_only_from_the_theme_field() {
+    let mut panel = make_panel();
+    assert_eq!(panel.fields[F_THEME_NAME].label, "Theme");
+    // Fixed options: the themes on disk are not known to the test.
+    panel.fields[F_THEME_NAME].kind = FieldKind::Select(vec!["alpha".into(), "beta".into()]);
+    panel.fields[F_THEME_NAME].value = "alpha".into();
+    for idx in 0..panel.fields.len() {
+        panel.selected = idx;
+        let previews = matches!(panel.handle_right(), ConfigAction::PreviewTheme(_));
+        assert_eq!(
+            previews,
+            idx == F_THEME_NAME,
+            "field {idx} ({})",
+            panel.fields[idx].label
+        );
+    }
 }
 
 /// Full round-trip: `build_config(from_config(cfg)) == cfg` for a config whose
@@ -413,6 +573,17 @@ fn build_config_full_roundtrip_preserves_every_field() {
         rebuilt, cfg,
         "every field must survive the from/build round-trip"
     );
+}
+
+/// Same round-trip through the public `save()` path used by Ctrl+S.
+#[test]
+fn save_roundtrip_preserves_every_field() {
+    let cfg = distinct_config();
+    let mut panel = ConfigPanel::from_config(&cfg);
+    let ConfigAction::Save(rebuilt) = panel.save() else {
+        panic!("expected Save action");
+    };
+    assert_eq!(*rebuilt, cfg);
 }
 
 #[test]
@@ -810,10 +981,11 @@ fn move_up_skips_collapsed_palette() {
 #[test]
 fn move_down_at_last_visible_clamps() {
     let mut panel = make_panel();
-    // F_PASTE_CONFIRM is the last field and is always visible
-    panel.selected = F_PASTE_CONFIRM;
+    // F_AUTO_UPDATE_INSTALL is the last field and is always visible
+    assert_eq!(F_AUTO_UPDATE_INSTALL, panel.fields.len() - 1);
+    panel.selected = F_AUTO_UPDATE_INSTALL;
     panel.handle_down();
-    assert_eq!(panel.selected, F_PASTE_CONFIRM);
+    assert_eq!(panel.selected, F_AUTO_UPDATE_INSTALL);
 }
 
 #[test]
@@ -922,6 +1094,8 @@ fn space_on_the_last_field_collapses_its_section() {
     panel.selected = panel.fields.len() - 1;
     let sec = panel.section_of(panel.selected).expect("a section");
     panel.handle_char(' ');
+    assert_eq!(sec, "Updates");
     assert!(panel.collapsed.contains(sec));
     assert_eq!(panel.fields[panel.selected].section, Some(sec));
+    assert_eq!(panel.selected, F_AUTO_UPDATE_CHECK);
 }

@@ -25,6 +25,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - open a new tab right after the active one instead of at the end of the bar
 - name a tab after the folder of its working directory (`~` for home) when it has no name and the running program set no title; it used to show only its number
 - show the tab position before its name (`2: vim`), so the number used by `Alt+1`..`Alt+9` / `Cmd+1`..`Cmd+9` is always visible
+- list every config panel option under its own section: shell integration and desktop notifications under General, opacity, cursor style and paste confirm lines under Window; they were all shown under Updates
 - shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
 
 ### Fixed
