@@ -85,6 +85,9 @@ struct App {
     scale: crate::dpi::Scale,
     /// Sub-line remainder of trackpad (pixel) scrolling, carried between events.
     scroll_accum: crate::input::mouse::ScrollAccumulator,
+    /// Notices edits made to `config.toml` outside mmterm (polled from
+    /// `about_to_wait`).
+    config_watch: config::reload::ConfigWatch,
 }
 
 impl App {
@@ -131,6 +134,10 @@ impl App {
             update_apply_rx: None,
             scale: crate::dpi::Scale::new(1.0),
             scroll_accum: Default::default(),
+            config_watch: config::reload::ConfigWatch::new(
+                config::config_path(),
+                std::time::Instant::now(),
+            ),
         }
     }
 

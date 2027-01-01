@@ -187,14 +187,22 @@ impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // Rendering while PTY output is flowing is driven by wakeup() calls from
         // parser threads. Here we only need to schedule the cursor-blink tick
-        // and any pending bell-flash expiry wakeup.
+        // any pending bell-flash expiry wakeup, and the check for a config file
+        // edited outside mmterm.
+        if self.poll_config_reload() {
+            self.request_redraw();
+        }
+        // Never sleep past the next config-file check, whatever the blink rate.
+        let next_config_poll = self.config_watch.next_poll();
         let blink_dur = Duration::from_millis(self.state.config.window.cursor_blink_ms as u64);
         let elapsed = self.state.blink_last.elapsed();
         if elapsed >= blink_dur {
             self.request_redraw();
-            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + blink_dur));
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                (Instant::now() + blink_dur).min(next_config_poll),
+            ));
         } else {
-            let default_next = Instant::now() + (blink_dur - elapsed);
+            let default_next = (Instant::now() + (blink_dur - elapsed)).min(next_config_poll);
             event_loop.set_control_flow(ControlFlow::WaitUntil(next_bell_wakeup(
                 &self.state.tabs,
                 default_next,

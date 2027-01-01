@@ -335,14 +335,9 @@ impl App {
         }
     }
 
+    /// Apply a config saved from the config panel: write it to disk, then
+    /// make it live.
     pub(super) fn apply_config(&mut self, new_cfg: Config, window: &winit::window::Window) {
-        let td = themes_dir();
-        let new_theme = load_theme(&new_cfg.theme.name, &td).unwrap_or_else(|e| {
-            log::warn!("{e} — keeping current theme");
-            self.state.theme.clone()
-        });
-        self.state.theme = new_theme;
-        self.reseed_pane_palettes();
         // When in a scope, the theme is scope-local — don't let it bleed into
         // the global config.toml and affect other sessions.
         if self.scope.is_some() {
@@ -352,8 +347,10 @@ impl App {
         } else {
             new_cfg.save();
         }
-        window.set_title(&new_cfg.window.title);
-        self.state.config = new_cfg;
+        // That write is ours: the config watcher must not reload it.
+        self.config_watch.note_own_write();
+        self.apply_config_live(new_cfg);
+        window.set_title(&self.state.config.window.title);
         self.state.config_panel = None;
         if self.scope.is_some() {
             let s = self.build_saved_session();
@@ -362,6 +359,48 @@ impl App {
                 log::warn!("scope session update failed: {e}");
             }
         }
+    }
+
+    /// Make `new_cfg` the running configuration without writing anything to
+    /// disk. Shared by the config panel save and the on-disk reload.
+    fn apply_config_live(&mut self, new_cfg: Config) {
+        let td = themes_dir();
+        let new_theme = load_theme(&new_cfg.theme.name, &td).unwrap_or_else(|e| {
+            log::warn!("{e} — keeping current theme");
+            self.state.theme.clone()
+        });
+        self.state.theme = new_theme;
+        self.reseed_pane_palettes();
+        self.state.config = new_cfg;
+    }
+
+    /// Pick up a `config.toml` edited outside mmterm. Cheap: the file is only
+    /// inspected once per `config::reload::POLL_INTERVAL`. Returns true when a
+    /// new configuration was applied.
+    ///
+    /// The file is never written back, so a hand edit keeps its comments and
+    /// layout. While the config panel is open the reload waits until it closes
+    /// (a panel save then wins, being the more recent edit). With `--scope`
+    /// the scope keeps its own theme whatever the global file says.
+    pub(super) fn poll_config_reload(&mut self) -> bool {
+        let keep_theme = self
+            .scope
+            .is_some()
+            .then(|| self.state.config.theme.name.clone());
+        let Some(new_cfg) = self.config_watch.poll(
+            std::time::Instant::now(),
+            self.state.config_panel.is_some(),
+            &self.state.config,
+            keep_theme.as_deref(),
+        ) else {
+            return false;
+        };
+        log::info!("config reload: applying changes made to the config file");
+        self.apply_config_live(new_cfg);
+        if let Some(window) = &self.window {
+            window.set_title(&self.state.config.window.title);
+        }
+        true
     }
 
     pub(super) fn reseed_pane_palettes(&mut self) {

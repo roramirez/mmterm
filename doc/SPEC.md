@@ -242,6 +242,22 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 - Sections: `[font]`, `[window]`, `[shell]`, `[terminal]`, `[logging]`,
   `[status_bar]`, `[colors]`, `[theme]`.
 - In-process TUI config panel: `Ctrl+,` (editable fields, saved on Enter).
+- **Reload on change** — the file is re-read when it is edited outside mmterm
+  and applied the same way a config panel save is, without a restart.
+  - No file watcher: `about_to_wait` compares the file's modification time and
+    length at most once a second (`config::reload::POLL_INTERVAL`), and the
+    event loop never sleeps past the next check.
+  - The reload never writes the file back, so comments and layout of a hand
+    edit survive. mmterm's own writes (config panel save) are recognised and
+    not reloaded.
+  - While the config panel is open the reload is deferred until it closes; if
+    the panel is saved, that save overwrites the file and wins.
+  - A file that is missing or does not parse changes nothing: the running
+    configuration is kept and a warning is logged (once per broken version).
+  - With `--scope`, the scope keeps its own theme: the `[theme] name` of the
+    global file is ignored by the reload, every other setting is applied.
+  - Settings that a config panel save does not apply live (they are read only
+    at startup) still need a restart.
 
 | Section | Key | Type | Default |
 |---|---|---|---|
