@@ -99,6 +99,34 @@ fn hint_text_y(top: u32, bottom: u32, line_h: u32, bh: u32) -> u32 {
 }
 
 /// First line of the close-tab dialog for a tab holding `pane_count` panes.
+/// Hint shown with the startup-command prompt.
+const PANE_COMMAND_HINT: &str =
+    "Runs when the session is restored, not now   Enter save  (empty = none)   Esc cancel";
+
+const PANE_COMMAND_LABEL: &str = "Startup command: ";
+
+/// The end of `text` that fits in `max_chars` columns, with a leading `…`
+/// when the start had to be cut: a prompt keeps what is being typed in view.
+fn prompt_tail(text: &str, max_chars: usize) -> String {
+    let len = text.chars().count();
+    if len <= max_chars {
+        return text.to_string();
+    }
+    if max_chars == 0 {
+        return String::new();
+    }
+    let kept: String = text.chars().skip(len - (max_chars - 1)).collect();
+    format!("\u{2026}{kept}")
+}
+
+/// The input line of the startup-command prompt in `max_chars` columns: the
+/// label, then the command with a `_` cursor, cut at the start when too long.
+fn pane_command_input_line(command: &str, max_chars: usize) -> String {
+    let room = max_chars.saturating_sub(PANE_COMMAND_LABEL.chars().count());
+    let typed = prompt_tail(&format!("{command}_"), room);
+    prompt_tail(&format!("{PANE_COMMAND_LABEL}{typed}"), max_chars)
+}
+
 fn close_tab_confirm_title(pane_count: usize) -> String {
     format!("Close tab? Its {pane_count} panes will close.")
 }
@@ -805,6 +833,51 @@ impl Renderer {
         let hint_x = bw.saturating_sub(hint_w) / 2;
         let hint_y = by.saturating_sub(row_h + 2);
         self.draw_str(buf, bw, bh, hint_x, hint_y, hint, fp, false, c.dim);
+    }
+
+    /// The startup-command prompt: a box above the status bar, as wide as the
+    /// window allows, holding a hint (the command is not run now) and the
+    /// input line. A command longer than the box shows its end.
+    pub fn draw_pane_command_input(
+        &mut self,
+        buf: &mut [u32],
+        bw: u32,
+        bh: u32,
+        command: &str,
+        theme: &ResolvedTheme,
+    ) {
+        let c = OverlayColors::from_theme(theme);
+        let (fp, cw, row_h) = self.panel_font_metrics();
+        let cw = cw.max(1);
+        let pad = cw * 2;
+        let box_h = row_h * 2 + pad;
+        if bw <= pad * 2 + cw || bh <= box_h + 8 {
+            return;
+        }
+
+        let max_chars = ((bw - pad * 2) / cw) as usize;
+        let input = pane_command_input_line(command, max_chars);
+        let hint: String = PANE_COMMAND_HINT.chars().take(max_chars).collect();
+        let text_chars = input.chars().count().max(hint.chars().count()) as u32;
+        let box_w = (text_chars * cw + pad * 2).min(bw);
+        let bx = (bw - box_w) / 2;
+        let by = bh - (box_h + 8);
+
+        fill_rect(buf, bw, bx, by, box_w, box_h, c.panel_bg);
+        draw_rect_border(buf, bw, bx, by, box_w, box_h, c.border);
+        let text_y = by + pad / 2;
+        self.draw_str(buf, bw, bh, bx + pad, text_y, &hint, fp, false, c.dim);
+        self.draw_str(
+            buf,
+            bw,
+            bh,
+            bx + pad,
+            text_y + row_h,
+            &input,
+            fp,
+            false,
+            c.query_text,
+        );
     }
 
     pub fn draw_quit_confirm(&mut self, buf: &mut [u32], bw: u32, bh: u32, theme: &ResolvedTheme) {

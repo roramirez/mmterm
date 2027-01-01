@@ -111,7 +111,7 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - **Per-scope theme** — `SavedSession.theme: Option<String>` stores the theme name for the scope; `build_saved_session()` always populates it from `state.config.theme.name`; `restore_session()` applies it via `load_theme()` and `reseed_pane_palettes()` if present
 - **Theme isolation in `apply_config()`** — when `self.scope.is_some()`, the global `config.toml` is saved with the *old* theme name (scope theme must not bleed globally); the scope session file is immediately updated with the new theme via an eager `session::save_to()` call
 - What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
-- **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
+- **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Set from the prompt (`Action::SetPaneCommand`, `Ctrl+W c` → `InputMode::PaneCommand { pane, buf }`; `AppState::apply_pane_command_key` / `pane_command_insert_text`, Enter stores `session::pane_command_from_input(buf)` in `PaneEntry.session_command` and runs nothing; drawn by `Renderer::draw_pane_command_input`) or hand-written. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back through `session::pane_commands_in_order(id_order, command_of)`. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset
 
 ## OSC 8 Hyperlinks (implemented)
@@ -198,7 +198,7 @@ pub enum Action {
     SplitH, SplitV,
     FocusLeft, FocusRight, FocusUp, FocusDown, FocusNext, ClosePane,
     CtrlWPrefix, OpenConfig,
-    NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
+    NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab, SetPaneCommand,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
     VisualAnchor, VisualSwapAnchor,

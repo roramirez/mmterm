@@ -456,3 +456,76 @@ fn draw_close_tab_confirm_draws_and_dims_background() {
     assert!(buf.iter().any(|&p| ((p >> 16) & 0xFF) < 0x80));
     assert!(buf.iter().any(|&p| p != buf[0]));
 }
+
+// ── startup-command prompt ────────────────────────────────────────────────────
+
+#[test]
+fn prompt_tail_keeps_text_that_fits() {
+    assert_eq!(prompt_tail("htop", 10), "htop");
+    assert_eq!(prompt_tail("htop", 4), "htop");
+    assert_eq!(prompt_tail("", 0), "");
+}
+
+#[test]
+fn prompt_tail_cuts_the_start_and_marks_it() {
+    assert_eq!(prompt_tail("cargo watch", 6), "\u{2026}watch");
+    assert_eq!(prompt_tail("abc", 1), "\u{2026}");
+    assert_eq!(prompt_tail("abc", 0), "");
+    // Counts characters, not bytes.
+    assert_eq!(prompt_tail("ñandú año", 4), "\u{2026}año");
+}
+
+#[test]
+fn pane_command_input_line_shows_label_command_and_cursor() {
+    assert_eq!(
+        pane_command_input_line("htop", 80),
+        "Startup command: htop_"
+    );
+    assert_eq!(pane_command_input_line("", 80), "Startup command: _");
+}
+
+#[test]
+fn pane_command_input_line_keeps_the_end_of_a_long_command_in_view() {
+    let long = format!("{}END", "x".repeat(200));
+    let line = pane_command_input_line(&long, 40);
+    assert_eq!(line.chars().count(), 40);
+    assert!(line.starts_with("Startup command: \u{2026}"), "{line}");
+    assert!(line.ends_with("END_"), "{line}");
+}
+
+#[test]
+fn pane_command_input_line_never_exceeds_the_room() {
+    for max in 0..30 {
+        let line = pane_command_input_line("cargo watch -x test", max);
+        assert!(line.chars().count() <= max, "max {max}: {line:?}");
+    }
+}
+
+#[test]
+fn pane_command_hint_says_nothing_runs_now() {
+    assert!(PANE_COMMAND_HINT.contains("not now"));
+    assert!(PANE_COMMAND_HINT.contains("session is restored"));
+    assert!(PANE_COMMAND_HINT.contains("Esc"));
+}
+
+#[test]
+fn draw_pane_command_input_draws_something() {
+    let mut r = make_renderer();
+    let mut buf = vec![0u32; 800 * 600];
+    r.draw_pane_command_input(&mut buf, 800, 600, "htop", &crate::theme::default_theme());
+    assert!(buf.iter().any(|&p| p != 0));
+    // Only the bottom of the window is touched.
+    assert!(buf[..800 * 300].iter().all(|&p| p == 0));
+}
+
+#[test]
+fn draw_pane_command_input_survives_long_text_and_tiny_windows() {
+    let mut r = make_renderer();
+    let theme = crate::theme::default_theme();
+    let long = "cargo watch -x 'test --all' ".repeat(40);
+    for (w, h) in [(800u32, 600u32), (120, 60), (20, 20), (1, 1), (0, 0)] {
+        let mut buf = vec![0u32; (w * h) as usize];
+        r.draw_pane_command_input(&mut buf, w, h, &long, &theme);
+        r.draw_pane_command_input(&mut buf, w, h, "", &theme);
+    }
+}

@@ -34,7 +34,7 @@ pub struct SavedTab {
     pub pane_cwds: Vec<PathBuf>,
     /// Command each pane runs when the session is restored, in the same order
     /// as `pane_cwds`. An empty string or a missing entry means a plain shell.
-    /// Written by hand or by a script; mmterm only carries it through a save.
+    /// Set from the "Set Pane Startup Command" prompt, by hand or by a script.
     #[serde(default, skip_serializing_if = "no_pane_commands")]
     pub pane_commands: Vec<String>,
     pub layout: SavedNode,
@@ -52,6 +52,27 @@ pub fn command_for_slot(commands: &[String], slot: usize) -> Option<&str> {
         .get(slot)
         .map(String::as_str)
         .filter(|c| !c.trim().is_empty())
+}
+
+/// The startup command to keep for a pane from what the user typed in the
+/// prompt: trimmed, or `None` (plain shell) when it is empty or blank.
+pub fn pane_command_from_input(text: &str) -> Option<String> {
+    let command = text.trim();
+    (!command.is_empty()).then(|| command.to_string())
+}
+
+/// The `pane_commands` list of a tab being saved: one entry per pane id of
+/// `id_order` (DFS leaf order of the layout, the order of `pane_cwds`), `""`
+/// for a pane without a command. Commands follow their pane, whatever splits
+/// and closes did to the order since they were set.
+pub fn pane_commands_in_order(
+    id_order: &[usize],
+    command_of: impl Fn(usize) -> Option<String>,
+) -> Vec<String> {
+    id_order
+        .iter()
+        .map(|&id| command_of(id).unwrap_or_default())
+        .collect()
 }
 
 /// The bytes typed into a pane's shell to run its session command: the

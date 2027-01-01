@@ -2048,3 +2048,159 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Startup-command prompt ────────────────────────────────────────────────
+
+fn pane_command_buf(s: &AppState) -> String {
+    match s.mode() {
+        InputMode::PaneCommand { buf, .. } => buf.clone(),
+        other => panic!("not in the startup-command prompt: {other:?}"),
+    }
+}
+
+fn type_pane_command(s: &mut AppState, text: &str) {
+    for c in text.chars() {
+        if c == ' ' {
+            s.apply_pane_command_key(&rename_named(winit::keyboard::NamedKey::Space));
+        } else {
+            s.apply_pane_command_key(&rename_key(&c.to_string()));
+        }
+    }
+}
+
+#[test]
+fn set_pane_command_opens_the_prompt_for_the_active_pane() {
+    let mut s = make_state_with_tabs(1);
+    let active = s.tab().active;
+    let effects = s.dispatch_action(Action::SetPaneCommand);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Redraw)));
+    assert_eq!(effects.len(), 1, "opening the prompt does nothing else");
+    match s.mode() {
+        InputMode::PaneCommand { pane, buf } => {
+            assert_eq!(*pane, active);
+            assert_eq!(buf, "", "a pane without a command starts empty");
+        }
+        other => panic!("unexpected mode {other:?}"),
+    }
+}
+
+#[test]
+fn set_pane_command_is_per_tab() {
+    let mut s = make_state_with_tabs(2);
+    s.active_tab = 0;
+    s.dispatch_action(Action::SetPaneCommand);
+    assert!(matches!(s.tabs[1].mode, InputMode::Insert));
+}
+
+#[test]
+fn pane_command_keys_type_spaces_and_erase() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::SetPaneCommand);
+    type_pane_command(&mut s, "nvim  .x");
+    assert_eq!(pane_command_buf(&s), "nvim  .x");
+    s.apply_pane_command_key(&rename_named(winit::keyboard::NamedKey::Backspace));
+    assert_eq!(pane_command_buf(&s), "nvim  .");
+    // Uppercase and symbols arrive as characters (Shift already applied).
+    s.apply_pane_command_key(&rename_key("|"));
+    s.apply_pane_command_key(&rename_key("A"));
+    assert_eq!(pane_command_buf(&s), "nvim  .|A");
+}
+
+#[test]
+fn pane_command_backspace_on_empty_text_stays_in_the_prompt() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::SetPaneCommand);
+    s.apply_pane_command_key(&rename_named(winit::keyboard::NamedKey::Backspace));
+    assert_eq!(pane_command_buf(&s), "");
+}
+
+#[test]
+fn pane_command_other_named_keys_change_nothing() {
+    use winit::keyboard::NamedKey;
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::SetPaneCommand);
+    type_pane_command(&mut s, "htop");
+    for key in [
+        NamedKey::ArrowLeft,
+        NamedKey::ArrowUp,
+        NamedKey::Tab,
+        NamedKey::Delete,
+        NamedKey::Home,
+        NamedKey::F1,
+    ] {
+        s.apply_pane_command_key(&rename_named(key));
+        assert_eq!(pane_command_buf(&s), "htop", "{key:?}");
+    }
+}
+
+#[test]
+fn pane_command_escape_and_enter_return_to_insert() {
+    use winit::keyboard::NamedKey;
+    for key in [NamedKey::Escape, NamedKey::Enter] {
+        let mut s = make_state_with_tabs(1);
+        s.dispatch_action(Action::SetPaneCommand);
+        type_pane_command(&mut s, "htop");
+        s.apply_pane_command_key(&rename_named(key));
+        assert!(matches!(s.mode(), InputMode::Insert), "{key:?}");
+        assert_eq!(s.tab().name, None, "the tab name is not touched");
+    }
+}
+
+/// The pane the prompt was opened for can be gone by the time Enter is
+/// pressed (its shell exited): confirming is then a quiet no-op.
+#[test]
+fn pane_command_enter_for_a_vanished_pane_is_harmless() {
+    let mut s = make_state_with_tabs(1);
+    s.tab_mut().mode = InputMode::PaneCommand {
+        pane: usize::MAX,
+        buf: "htop".into(),
+    };
+    s.apply_pane_command_key(&rename_named(winit::keyboard::NamedKey::Enter));
+    assert!(matches!(s.mode(), InputMode::Insert));
+}
+
+#[test]
+fn pane_command_insert_text_appends_only_the_first_line() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::SetPaneCommand);
+    type_pane_command(&mut s, "cd ");
+    s.pane_command_insert_text("~/code/app && make\nrm -rf nope\n");
+    assert_eq!(pane_command_buf(&s), "cd ~/code/app && make");
+}
+
+#[test]
+fn pane_command_insert_text_drops_control_characters() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::SetPaneCommand);
+    s.pane_command_insert_text("ls\u{1b}[31m\t-la");
+    assert_eq!(pane_command_buf(&s), "ls[31m-la");
+}
+
+#[test]
+fn pane_command_editing_is_inert_outside_the_prompt() {
+    let mut s = make_state_with_tabs(1);
+    s.pane_command_insert_text("nope");
+    s.apply_pane_command_key(&rename_key("x"));
+    s.apply_pane_command_key(&rename_named(winit::keyboard::NamedKey::Enter));
+    assert!(matches!(s.mode(), InputMode::Insert));
+
+    // The rename prompt and this one do not feed each other.
+    s.dispatch_action(Action::RenameTab);
+    s.pane_command_insert_text("nope");
+    s.apply_pane_command_key(&rename_key("x"));
+    assert_eq!(rename_buf(&s), "");
+    s.tab_mut().mode = InputMode::Insert;
+    s.dispatch_action(Action::SetPaneCommand);
+    s.rename_insert_text("nope");
+    s.apply_rename_key(&rename_key("x"));
+    assert_eq!(pane_command_buf(&s), "");
+}
+
+#[test]
+fn tab_bar_mouse_is_blocked_by_the_startup_command_prompt() {
+    let mut s = make_state_with_tabs(2);
+    s.dispatch_action(Action::SetPaneCommand);
+    assert!(s.tab_bar_mouse_blocked());
+    s.apply_pane_command_key(&rename_named(winit::keyboard::NamedKey::Escape));
+    assert!(!s.tab_bar_mouse_blocked());
+}

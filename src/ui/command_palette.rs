@@ -19,6 +19,12 @@ static ENTRIES: &[Entry] = &[
         Action::FocusNext
     }),
     (
+        "Set Pane Startup Command",
+        "SetPaneCommand",
+        "Ctrl+W c",
+        || Action::SetPaneCommand,
+    ),
+    (
         "Resize Pane Right",
         "ResizePaneRight",
         "Ctrl+Shift+→",
@@ -223,6 +229,18 @@ mod tests {
         let res = filter("splitv");
         assert!(!res.is_empty());
         assert!(res.iter().any(|&i| entry_code(i) == "SplitV"));
+    }
+
+    #[test]
+    fn startup_command_is_listed_with_its_shortcut() {
+        let res = filter("startup");
+        assert_eq!(res.len(), 1);
+        assert_eq!(entry_code(res[0]), "SetPaneCommand");
+        assert_eq!(entry_shortcut(res[0]), "Ctrl+W c");
+        assert!(matches!(
+            item_action(PaletteItem::Command(res[0])),
+            Action::SetPaneCommand
+        ));
     }
 
     #[test]

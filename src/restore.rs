@@ -39,15 +39,9 @@ impl App {
                         }
                     }
                 }
-                let pane_commands = id_order
-                    .iter()
-                    .map(|id| {
-                        tab.panes
-                            .get(id)
-                            .and_then(|e| e.session_command.clone())
-                            .unwrap_or_default()
-                    })
-                    .collect();
+                let pane_commands = session::pane_commands_in_order(&id_order, |id| {
+                    tab.panes.get(&id).and_then(|e| e.session_command.clone())
+                });
                 session::SavedTab {
                     name: tab.name.clone(),
                     active_pane: active_slot,

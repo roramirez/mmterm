@@ -439,7 +439,7 @@ mmterm                   # opens with global config theme, unchanged
 | Per tab: `name` | Tab name set by the user (if any) |
 | Per tab: `active_pane` | DFS-order index of the focused pane |
 | Per tab: `pane_cwds` | Working directory of each pane (via `/proc/<pid>/cwd` on Linux, `proc_pidinfo` on macOS) |
-| Per tab: `pane_commands` | Command each pane runs on restore (optional; only present when written by hand, see below) |
+| Per tab: `pane_commands` | Command each pane runs on restore (optional; set from the startup-command prompt or written by hand, see below) |
 | Per tab: `layout` | Full binary split tree with `dir` (`H`/`V`) and `ratio` per node |
 | `theme` | Active theme name for this scope (optional; absent = use global config) |
 
@@ -457,9 +457,28 @@ and the split tree is reconstructed with the original ratios.
 #### Startup commands per pane
 
 A session file can say which command each pane runs when it is restored, so a
-scope opens with its tools already running. mmterm never fills this in by
-itself: add `pane_commands` to a tab by hand (or from a script), next to
-`pane_cwds` and **before** the `[tabs.layout]` table:
+scope opens with its tools already running. There are two ways to set it.
+
+**From inside mmterm** — `Ctrl+W c`, "Set Pane Startup Command" in the command
+palette, or **Shell → Set Pane Startup Command…** in the macOS menu opens a
+one-line prompt above the status bar for the active pane, pre-filled with the
+command the pane already has (the mode badge reads `COMMAND`):
+
+- Type the command; `Space`, `Backspace` and paste (`Ctrl+V` / `Cmd+V`, first
+  line of the clipboard only, control characters dropped) work as in the tab
+  rename prompt. A command longer than the prompt shows its end.
+- `Enter` stores the text, trimmed, on that pane. An empty or blank text
+  removes the pane's command. `Esc` leaves it as it was.
+- **Nothing runs when you confirm.** The command is only used the next time
+  the session is restored, so it must be saved: quit with *Save and quit*
+  (or let the session be auto-saved on a termination signal).
+- The command belongs to the pane, not to its position: splitting, closing or
+  rotating panes afterwards does not move it to another pane.
+- While the prompt is open it owns the keyboard (no shortcut or key reaches
+  the shell) and the tab bar ignores the mouse.
+
+**In the session file** — add `pane_commands` to a tab by hand (or from a
+script), next to `pane_cwds` and **before** the `[tabs.layout]` table:
 
 ```toml
 [[tabs]]
@@ -479,7 +498,8 @@ pane_commands = ["nvim .", "", "cargo watch -x test"]
   saved screen is restored — so it runs in the pane's working directory, with
   the shell's aliases and environment, and the shell stays when it ends.
 - Saving the session again keeps the commands of the panes that were restored
-  with one. Panes opened afterwards have none; a closed pane loses its own.
+  with one and writes those set from the prompt. Panes opened afterwards have
+  none until one is set; a closed pane loses its own.
 - It only takes effect when the session is restored, that is with
   `general.restore_session = true`.
 - If some pane of a tab fails to start, the saved layout is dropped and only
@@ -614,6 +634,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `Ctrl+W q` | Close active pane |
 | `Ctrl+W z` | Toggle pane zoom (full-window focus) |
 | `Ctrl+W p` | Enter screenshot mode |
+| `Ctrl+W c` | Set the active pane's startup command (see *Startup commands per pane*) |
 | `Ctrl+Shift+←/→` | Resize active pane horizontally (5% step) |
 | `Ctrl+Shift+↑/↓` | Resize active pane vertically (5% step) |
 | drag separator | Drag the 1 px line between panes to resize |

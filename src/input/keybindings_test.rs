@@ -3074,3 +3074,90 @@ fn shift_v_in_insert_is_not_visual_line_anchor() {
     );
     assert!(!matches!(a, Action::VisualLineAnchor));
 }
+
+// ── Set pane startup command ─────────────────────────────────────────────────
+
+fn pane_command_mode() -> InputMode {
+    InputMode::PaneCommand {
+        pane: 0,
+        buf: String::new(),
+    }
+}
+
+#[test]
+fn ctrl_w_c_opens_the_startup_command_prompt() {
+    assert!(matches!(
+        ctrl_w_action(&char_key("c")),
+        Action::SetPaneCommand
+    ));
+    // Shift or Caps Lock held: same command.
+    assert!(matches!(
+        ctrl_w_action(&char_key("C")),
+        Action::SetPaneCommand
+    ));
+}
+
+/// `c` only means "startup command" after the `Ctrl+W` prefix: on its own, and
+/// with any modifier, it keeps what it did in every mode.
+#[test]
+fn c_without_the_prefix_never_opens_the_startup_command_prompt() {
+    let modes = [
+        insert(),
+        normal(),
+        visual(),
+        visual_anchored(),
+        InputMode::RenameTab { buf: String::new() },
+        pane_command_mode(),
+        InputMode::Search {
+            query: String::new(),
+            history_pos: None,
+        },
+        InputMode::CommandPalette {
+            query: String::new(),
+            selected: 0,
+        },
+        InputMode::QuitSave,
+    ];
+    for mode in &modes {
+        for key in ["c", "C"] {
+            for bits in 0..8u8 {
+                let (ctrl, shift, alt) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+                let a = handle_key_inner(&char_key(key), ctrl, shift, alt, mode, 80, 24, false);
+                assert!(
+                    !matches!(a, Action::SetPaneCommand),
+                    "{key} ctrl={ctrl} shift={shift} alt={alt} in {mode:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The prompt owns its keys (they are edited in `AppState`), so the key map
+/// turns plain, shifted and Alt-ed keys into nothing: none reaches the PTY.
+#[test]
+fn startup_command_prompt_sends_no_key_to_the_pty() {
+    let mode = pane_command_mode();
+    let keys = [
+        char_key("a"),
+        char_key("q"),
+        char_key("/"),
+        named(NamedKey::Enter),
+        named(NamedKey::Escape),
+        named(NamedKey::Backspace),
+        named(NamedKey::Space),
+        named(NamedKey::ArrowUp),
+    ];
+    for key in &keys {
+        for (shift, alt) in [(false, false), (true, false), (false, true), (true, true)] {
+            let a = handle_key_inner(key, false, shift, alt, &mode, 80, 24, false);
+            assert!(matches!(a, Action::None), "{key:?} shift={shift} alt={alt}");
+        }
+        for shift in [false, true] {
+            let a = handle_key_inner(key, true, shift, false, &mode, 80, 24, false);
+            assert!(
+                !matches!(a, Action::SendToPty(_)),
+                "Ctrl {key:?} shift={shift}"
+            );
+        }
+    }
+}

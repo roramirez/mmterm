@@ -28,8 +28,9 @@ pub struct PaneEntry {
     /// clears the Option. Avoids blocking the event loop on grid.write().
     pub pending_resize: Arc<Mutex<Option<(usize, usize)>>>,
     pub(crate) _parser_thread: std::thread::JoinHandle<()>,
-    /// Command this pane ran when it was restored from a session file. Kept so
-    /// that saving the session again writes it back; panes opened by hand have none.
+    /// Command this pane runs when the session is restored: the one it ran when
+    /// it was restored from a session file, or the one set since from the
+    /// startup-command prompt. Saving the session writes it; a new pane has none.
     pub session_command: Option<String>,
     /// Per-pane density-independent font size. Physical px = scale.px(logical_font_size).
     /// Mutated by Ctrl±/reset; re-derived (not persisted) on ScaleFactorChanged.
@@ -842,6 +843,10 @@ impl AppState {
                 self.do_rename_tab();
                 vec![AppEffect::Redraw]
             }
+            Action::SetPaneCommand => {
+                self.do_set_pane_command();
+                vec![AppEffect::Redraw]
+            }
 
             // ── Search ───────────────────────────────────────────────────────
             Action::SearchOpen => {
@@ -1022,6 +1027,62 @@ impl AppState {
         }
     }
 
+    /// Open the startup-command prompt for the active pane, pre-filled with
+    /// the command it already has.
+    fn do_set_pane_command(&mut self) {
+        let Some(tab) = self.tabs.get(self.active_tab) else {
+            return;
+        };
+        let pane = tab.active;
+        let buf = tab
+            .panes
+            .get(&pane)
+            .and_then(|e| e.session_command.clone())
+            .unwrap_or_default();
+        self.tab_mut().mode = InputMode::PaneCommand { pane, buf };
+    }
+
+    /// One key of the startup-command prompt. Enter stores the text on the
+    /// pane the prompt was opened for (blank clears it) and runs nothing: the
+    /// command is only used the next time the session is restored.
+    pub(crate) fn apply_pane_command_key(&mut self, key: &Key) {
+        let InputMode::PaneCommand { pane, buf } = self.mode() else {
+            return;
+        };
+        let (pane, mut buf) = (*pane, buf.clone());
+        use winit::keyboard::NamedKey;
+        match key {
+            Key::Named(NamedKey::Escape) => {
+                self.tab_mut().mode = InputMode::Insert;
+            }
+            Key::Named(NamedKey::Enter) => {
+                let tab = self.tab_mut();
+                if let Some(entry) = tab.panes.get_mut(&pane) {
+                    entry.session_command = crate::session::pane_command_from_input(&buf);
+                }
+                tab.mode = InputMode::Insert;
+            }
+            Key::Named(NamedKey::Backspace) => {
+                buf.pop();
+                self.tab_mut().mode = InputMode::PaneCommand { pane, buf };
+            }
+            // The space bar arrives as a named key, not as a character.
+            Key::Named(NamedKey::Space) => self.pane_command_insert_text(" "),
+            Key::Character(s) => self.pane_command_insert_text(s),
+            _ => {}
+        }
+    }
+
+    /// Append typed or pasted text to the startup-command prompt: the first
+    /// line only, without control characters. No-op outside the prompt.
+    pub(crate) fn pane_command_insert_text(&mut self, text: &str) {
+        if let InputMode::PaneCommand { pane, buf } = self.mode() {
+            let (pane, mut buf) = (*pane, buf.clone());
+            buf.push_str(&crate::ui::tabs::rename_input_text(text));
+            self.tab_mut().mode = InputMode::PaneCommand { pane, buf };
+        }
+    }
+
     /// Index of the tab that currently holds `pane_id` (pane ids are unique
     /// across tabs).
     pub(crate) fn tab_of_pane(&self, pane_id: usize) -> Option<usize> {
@@ -1182,6 +1243,7 @@ impl AppState {
             || matches!(
                 self.mode(),
                 InputMode::RenameTab { .. }
+                    | InputMode::PaneCommand { .. }
                     | InputMode::Search { .. }
                     | InputMode::CommandPalette { .. }
                     | InputMode::ScreenshotName { .. }

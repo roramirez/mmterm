@@ -17,6 +17,12 @@ pub enum InputMode {
     RenameTab {
         buf: String,
     },
+    /// Prompt for the command pane `pane` runs when the session is restored;
+    /// `buf` holds the command being typed. Nothing runs while it is open.
+    PaneCommand {
+        pane: usize,
+        buf: String,
+    },
     /// Scrollback search: query holds the pattern being typed.
     /// `history_pos` is `Some((idx, len))` while the user browses previous queries with ↑/↓.
     Search {
