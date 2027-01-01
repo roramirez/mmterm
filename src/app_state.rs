@@ -1006,10 +1006,11 @@ impl AppState {
                 b.pop();
                 self.tab_mut().mode = InputMode::RenameTab { buf: b };
             }
-            // The space bar arrives as a named key, not as a character.
-            Key::Named(NamedKey::Space) => self.rename_insert_text(" "),
-            Key::Character(s) => self.rename_insert_text(s),
-            _ => {}
+            key => {
+                if let Some(text) = crate::input::prompt::typed_text(key) {
+                    self.rename_insert_text(text);
+                }
+            }
         }
     }
 

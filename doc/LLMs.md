@@ -26,6 +26,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/theme/mod.rs` | `ResolvedTheme`, `load_theme()`, `install_bundled_themes()` |
 | `src/theme/themes/*.toml` | 10 bundled theme files embedded via `include_str!` |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
+| `src/input/prompt.rs` | `typed_text`, `edited_text` — key → text for the single-line prompts (search, palette, screenshot name, tab rename); maps the space bar, a named key |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
 | `src/ui/menu.rs` | macOS menu bar as data: `menu_bar()`, tag → `Action`, `command_allowed`, pending-command queue |

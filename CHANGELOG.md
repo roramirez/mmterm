@@ -31,6 +31,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - collapse a config panel section with Space from any of its fields, not only from the first one
 - re-wrap restored session text to the window width; lines saved in a narrower window no longer stay cut after resizing or maximizing, and lines wider than the window are wrapped instead of truncated
 - type spaces in the command palette query; the space bar did nothing, so `new tab` could not be typed
+- type spaces in the scrollback search query and in the screenshot name prompt; the space bar did nothing there, so `foo bar` could not be searched
 - a middle click on the tab bar no longer pastes the clipboard into the active pane
 
 ### Documentation
