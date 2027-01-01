@@ -1506,3 +1506,468 @@ fn decrqm_reports_synchronized_output() {
     p.process(b"\x1b[?2026h\x1b[?2026$p");
     assert_eq!(p.grid.pending_responses, b"\x1b[?2026;1$y");
 }
+
+// ── Tab stops (HT / HTS / TBC / CHT / CBT) ──────────────────────────────────
+
+#[test]
+fn hts_sets_a_tab_stop_that_ht_honours() {
+    let mut p = make_parser(40, 5);
+    // Stop at column 3 (0-based), then back to the start of the line.
+    p.process(b"abc\x1bH\r\t");
+    assert_eq!(p.grid.cursor_col, 3);
+    // The default stops are still there.
+    p.process(b"\t");
+    assert_eq!(p.grid.cursor_col, 8);
+}
+
+#[test]
+fn tbc_clears_the_stop_at_the_cursor() {
+    let mut p = make_parser(40, 5);
+    // `CSI g` at column 8, `CSI 0 g` at column 16.
+    p.process(b"\x1b[9G\x1b[g\x1b[17G\x1b[0g\r\t");
+    assert_eq!(p.grid.cursor_col, 24);
+}
+
+#[test]
+fn tbc_3_clears_all_stops_so_ht_goes_to_the_last_column() {
+    let mut p = make_parser(40, 5);
+    p.process(b"\x1b[3g\t");
+    assert_eq!(p.grid.cursor_col, 39);
+    // New stops can be set on the now empty line.
+    p.process(b"\x1b[6G\x1bH\r\t");
+    assert_eq!(p.grid.cursor_col, 5);
+}
+
+#[test]
+fn tbc_with_an_unknown_parameter_changes_nothing() {
+    let mut p = make_parser(40, 5);
+    p.process(b"\x1b[9G\x1b[2g\x1b[5g\r\t");
+    assert_eq!(p.grid.cursor_col, 8);
+}
+
+#[test]
+fn cht_moves_forward_n_stops() {
+    let mut p = make_parser(80, 5);
+    p.process(b"\x1b[I");
+    assert_eq!(p.grid.cursor_col, 8);
+    p.process(b"\x1b[0I");
+    assert_eq!(p.grid.cursor_col, 16);
+    p.process(b"\x1b[3I");
+    assert_eq!(p.grid.cursor_col, 40);
+    // Never past the last column.
+    p.process(b"\x1b[500I");
+    assert_eq!(p.grid.cursor_col, 79);
+}
+
+#[test]
+fn cbt_moves_backward_n_stops() {
+    let mut p = make_parser(80, 5);
+    p.process(b"\x1b[30G\x1b[Z");
+    assert_eq!(p.grid.cursor_col, 24);
+    // From a stop, it goes to the previous one.
+    p.process(b"\x1b[0Z");
+    assert_eq!(p.grid.cursor_col, 16);
+    p.process(b"\x1b[2Z");
+    assert_eq!(p.grid.cursor_col, 0);
+    p.process(b"\x1b[30G\x1b[500Z");
+    assert_eq!(p.grid.cursor_col, 0);
+}
+
+#[test]
+fn ht_at_the_last_column_stays_there() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\t\t\t");
+    assert_eq!(p.grid.cursor_col, 9);
+    assert_eq!(p.grid.cursor_row, 0);
+}
+
+#[test]
+fn ris_restores_default_tab_stops() {
+    let mut p = make_parser(40, 5);
+    p.process(b"\x1b[3g\x1b[4G\x1bH\x1bc\t");
+    assert_eq!(p.grid.cursor_col, 8);
+}
+
+#[test]
+fn tab_stops_are_shared_with_the_alternate_screen() {
+    let mut p = make_parser(40, 5);
+    p.process(b"\x1b[4G\x1bH\x1b[?1049h\t");
+    assert_eq!(p.grid.cursor_col, 3);
+    p.process(b"\x1b[?1049l\r\t");
+    assert_eq!(p.grid.cursor_col, 3);
+}
+
+// ── SCOSC / SCORC (CSI s / CSI u) ───────────────────────────────────────────
+
+#[test]
+fn scosc_scorc_save_and_restore_the_position_only() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10H\x1b[s\x1b[1m\x1b[20;40H\x1b[u");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (4, 9));
+    // Attributes set after the save survive the restore.
+    assert!(p.grid.bold);
+    // The saved position can be restored again.
+    p.process(b"\x1b[H\x1b[u");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (4, 9));
+}
+
+#[test]
+fn scorc_without_a_save_does_nothing() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10H\x1b[u");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (4, 9));
+}
+
+#[test]
+fn scosc_is_separate_from_decsc() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[2;2H\x1b7\x1b[3;3H\x1b[s\x1b[9;9H\x1b8");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (1, 1));
+    p.process(b"\x1b[u");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (2, 2));
+}
+
+#[test]
+fn csi_s_with_parameters_is_not_a_save() {
+    let mut p = make_parser(80, 24);
+    // Save at (4, 9), then DECSLRM (`CSI Pl ; Pr s`) elsewhere must not
+    // overwrite the saved position.
+    p.process(b"\x1b[5;10H\x1b[s\x1b[20;40H\x1b[1;40s\x1b[5s\x1b[u");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (4, 9));
+}
+
+#[test]
+fn csi_u_of_the_keyboard_protocol_is_not_a_restore() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10H\x1b[s\x1b[20;40H");
+    // Push / pop / set / query flags and a key report: none restores.
+    p.process(b"\x1b[>1u\x1b[>u\x1b[<u\x1b[<1u\x1b[=1;1u\x1b[?u\x1b[97;5u\x1b[13u");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (19, 39));
+    assert!(p.grid.pending_responses.is_empty());
+    // Nor does `CSI > s` / `CSI ? s` save.
+    p.process(b"\x1b[>s\x1b[?s\x1b[H\x1b[u");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (4, 9));
+}
+
+#[test]
+fn scorc_clamps_to_a_smaller_screen() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[20;70H\x1b[s");
+    p.grid.resize(40, 10);
+    p.process(b"\x1b[H\x1b[u");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (9, 39));
+}
+
+#[test]
+fn ris_forgets_the_scosc_position() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10H\x1b[s\x1bc\x1b[3;3H\x1b[u");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (2, 2));
+}
+
+// ── Origin mode (DECOM, ?6) ─────────────────────────────────────────────────
+
+#[test]
+fn decom_makes_cup_relative_to_the_scroll_region() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10r\x1b[?6h");
+    // Setting the mode homes the cursor to the top of the region.
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (4, 0));
+    p.process(b"\x1b[2;3H");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (5, 2));
+    // HVP behaves like CUP.
+    p.process(b"\x1b[3;4f");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (6, 3));
+    // No parameters: home of the region.
+    p.process(b"\x1b[H");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (4, 0));
+}
+
+#[test]
+fn decom_confines_addressing_to_the_scroll_region() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10r\x1b[?6h\x1b[99;1H");
+    assert_eq!(p.grid.cursor_row, 9);
+    p.process(b"\x1b[99d");
+    assert_eq!(p.grid.cursor_row, 9);
+    p.process(b"\x1b[1d");
+    assert_eq!(p.grid.cursor_row, 4);
+    p.process(b"\x1b[3d");
+    assert_eq!(p.grid.cursor_row, 6);
+}
+
+#[test]
+fn decom_reset_homes_the_cursor_and_restores_absolute_addressing() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10r\x1b[?6h\x1b[3;3H\x1b[?6l");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (0, 0));
+    p.process(b"\x1b[2;3H");
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (1, 2));
+    p.process(b"\x1b[20d");
+    assert_eq!(p.grid.cursor_row, 19);
+}
+
+#[test]
+fn decom_without_a_scroll_region_addresses_the_whole_screen() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?6h\x1b[24;1H");
+    assert_eq!(p.grid.cursor_row, 23);
+}
+
+#[test]
+fn cpr_is_relative_to_the_region_in_origin_mode() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10r\x1b[?6h\x1b[2;3H\x1b[6n");
+    assert_eq!(p.grid.pending_responses, b"\x1b[2;3R");
+    p.grid.pending_responses.clear();
+    p.process(b"\x1b[?6l\x1b[6;3H\x1b[6n");
+    assert_eq!(p.grid.pending_responses, b"\x1b[6;3R");
+}
+
+#[test]
+fn decsc_decrc_save_and_restore_origin_mode() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10r\x1b[?6h\x1b[2;2H\x1b7\x1b[?6l\x1b8");
+    assert!(p.grid.origin_mode);
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (5, 1));
+    // And the other way round.
+    p.process(b"\x1b[?6l\x1b7\x1b[?6h\x1b8");
+    assert!(!p.grid.origin_mode);
+}
+
+#[test]
+fn decrqm_reports_origin_mode() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?6$p\x1b[?6h\x1b[?6$p\x1b[?6l\x1b[?6$p");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b[?6;2$y\x1b[?6;1$y\x1b[?6;2$y"
+    );
+}
+
+#[test]
+fn ris_resets_origin_mode() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10r\x1b[?6h\x1bc\x1b[2;2H");
+    assert!(!p.grid.origin_mode);
+    assert_eq!(p.grid.cursor_row, 1);
+}
+
+#[test]
+fn origin_mode_is_per_screen() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[5;10r\x1b[?6h\x1b[?1049h");
+    // The alternate screen starts with a full-screen region and absolute
+    // addressing.
+    assert!(!p.grid.origin_mode);
+    p.process(b"\x1b[2;2H");
+    assert_eq!(p.grid.cursor_row, 1);
+    p.process(b"\x1b[?1049l");
+    assert!(p.grid.origin_mode);
+    p.process(b"\x1b[1;1H");
+    assert_eq!(p.grid.cursor_row, 4);
+}
+
+// ── Reverse video (DECSCNM, ?5) ─────────────────────────────────────────────
+
+#[test]
+fn decscnm_sets_and_resets_reverse_video() {
+    let mut p = make_parser(80, 24);
+    assert!(!p.grid.reverse_video);
+    p.process(b"\x1b[?5h");
+    assert!(p.grid.reverse_video);
+    // The cursor and the cells are untouched: only the renderer reacts.
+    assert_eq!((p.grid.cursor_row, p.grid.cursor_col), (0, 0));
+    p.process(b"\x1b[?5l");
+    assert!(!p.grid.reverse_video);
+}
+
+#[test]
+fn decrqm_reports_reverse_video() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?5$p\x1b[?5h\x1b[?5$p");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?5;2$y\x1b[?5;1$y");
+}
+
+#[test]
+fn reverse_video_survives_the_alternate_screen_and_ends_with_ris() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?5h\x1b[?1049h");
+    assert!(p.grid.reverse_video);
+    p.process(b"\x1b[?1049l");
+    assert!(p.grid.reverse_video);
+    p.process(b"\x1bc");
+    assert!(!p.grid.reverse_video);
+}
+
+// ── XTVERSION (CSI > q) ─────────────────────────────────────────────────────
+
+#[test]
+fn xtversion_reports_name_and_version() {
+    let expected = format!("\x1bP>|mmterm {}\x1b\\", env!("MMTERM_VERSION"));
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>q");
+    assert_eq!(p.grid.pending_responses, expected.as_bytes());
+    p.grid.pending_responses.clear();
+    p.process(b"\x1b[>0q");
+    assert_eq!(p.grid.pending_responses, expected.as_bytes());
+}
+
+#[test]
+fn xtversion_ignores_other_parameters_and_forms() {
+    let mut p = make_parser(80, 24);
+    // Non-zero parameter, no `>` marker, and DECSCUSR must not reply.
+    p.process(b"\x1b[>1q\x1b[q\x1b[0q\x1b[2 q");
+    assert!(p.grid.pending_responses.is_empty());
+}
+
+// ── Palette: OSC 4 / OSC 104 ────────────────────────────────────────────────
+
+fn make_palette_parser() -> TestParser {
+    let mut palette = [Color::BLACK; 16];
+    for (i, c) in palette.iter_mut().enumerate() {
+        *c = Color::rgb(i as u8, 0x10 + i as u8, 0x20 + i as u8);
+    }
+    let mut p = make_parser(80, 24);
+    p.grid.set_theme_palette(palette);
+    p
+}
+
+#[test]
+fn osc4_query_replies_in_16_bit_rgb() {
+    let mut p = make_palette_parser();
+    p.process(b"\x1b]4;1;?\x1b\\");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b]4;1;rgb:0101/1111/2121\x1b\\"
+    );
+}
+
+#[test]
+fn osc4_query_reply_uses_the_terminator_of_the_query() {
+    let mut p = make_palette_parser();
+    p.process(b"\x1b]4;15;?\x07");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b]4;15;rgb:0f0f/1f1f/2f2f\x07"
+    );
+}
+
+#[test]
+fn osc4_query_covers_the_256_color_table() {
+    let mut p = make_palette_parser();
+    // 196 is pure red in the color cube, 232 the darkest gray.
+    p.process(b"\x1b]4;196;?\x1b\\\x1b]4;232;?\x1b\\");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b]4;196;rgb:ffff/0000/0000\x1b\\\x1b]4;232;rgb:0808/0808/0808\x1b\\"
+    );
+}
+
+#[test]
+fn osc4_sets_an_entry_from_both_spec_forms() {
+    let mut p = make_palette_parser();
+    p.process(b"\x1b]4;1;#ff8000\x1b\\");
+    assert_eq!(p.grid.palette[1], Color::rgb(0xff, 0x80, 0x00));
+    p.process(b"\x1b]4;2;rgb:12/34/56\x07");
+    assert_eq!(p.grid.palette[2], Color::rgb(0x12, 0x34, 0x56));
+    // The 16-bit form of the replies round-trips, and short forms scale.
+    p.process(b"\x1b]4;3;rgb:abab/cdcd/efef\x07\x1b]4;4;rgb:f/0/8\x07");
+    assert_eq!(p.grid.palette[3], Color::rgb(0xab, 0xcd, 0xef));
+    assert_eq!(p.grid.palette[4], Color::rgb(0xff, 0x00, 0x88));
+    // Nothing is answered to a set.
+    assert!(p.grid.pending_responses.is_empty());
+}
+
+#[test]
+fn osc4_new_color_is_used_by_sgr() {
+    let mut p = make_palette_parser();
+    p.process(b"\x1b]4;1;#ff8000\x1b\\\x1b[31mX");
+    assert_eq!(p.grid.cell(0, 0).fg, Color::rgb(0xff, 0x80, 0x00));
+}
+
+#[test]
+fn osc4_handles_several_pairs_in_one_sequence() {
+    let mut p = make_palette_parser();
+    p.process(b"\x1b]4;1;#010203;2;?;3;rgb:0a/0b/0c\x1b\\");
+    assert_eq!(p.grid.palette[1], Color::rgb(1, 2, 3));
+    assert_eq!(p.grid.palette[3], Color::rgb(0x0a, 0x0b, 0x0c));
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b]4;2;rgb:0202/1212/2222\x1b\\"
+    );
+}
+
+#[test]
+fn osc4_ignores_bad_indices_and_specs() {
+    let mut p = make_palette_parser();
+    let before = p.grid.palette;
+    p.process(b"\x1b]4;16;#ffffff\x1b\\"); // beyond the stored palette
+    p.process(b"\x1b]4;256;?\x1b\\"); // beyond the table
+    p.process(b"\x1b]4;x;#ffffff\x1b\\");
+    p.process(b"\x1b]4;1;red\x1b\\");
+    p.process(b"\x1b]4;1;#fff\x1b\\");
+    p.process(b"\x1b]4;1;#gggggg\x1b\\");
+    p.process(b"\x1b]4;1;rgb:12/34\x1b\\");
+    p.process(b"\x1b]4;1;rgb:12/34/56/78\x1b\\");
+    p.process(b"\x1b]4;1;rgb:12345/0/0\x1b\\");
+    p.process(b"\x1b]4;1;rgb://\x1b\\");
+    p.process(b"\x1b]4;1\x1b\\"); // index without a spec
+    p.process(b"\x1b]4\x1b\\");
+    assert_eq!(p.grid.palette, before);
+    assert!(p.grid.pending_responses.is_empty());
+}
+
+#[test]
+fn osc104_resets_one_entry() {
+    let mut p = make_palette_parser();
+    let theme = p.grid.palette;
+    p.process(b"\x1b]4;1;#ffffff;2;#ffffff\x1b\\\x1b]104;1\x1b\\");
+    assert_eq!(p.grid.palette[1], theme[1]);
+    assert_eq!(p.grid.palette[2], Color::rgb(0xff, 0xff, 0xff));
+}
+
+#[test]
+fn osc104_resets_several_entries_and_ignores_bad_ones() {
+    let mut p = make_palette_parser();
+    let theme = p.grid.palette;
+    p.process(b"\x1b]4;1;#ffffff;2;#ffffff;3;#ffffff\x1b\\\x1b]104;1;99;x;3\x07");
+    assert_eq!(p.grid.palette[1], theme[1]);
+    assert_eq!(p.grid.palette[2], Color::rgb(0xff, 0xff, 0xff));
+    assert_eq!(p.grid.palette[3], theme[3]);
+}
+
+#[test]
+fn osc104_without_an_index_resets_everything() {
+    let mut p = make_palette_parser();
+    let theme = p.grid.palette;
+    p.process(b"\x1b]4;1;#ffffff;9;#ffffff\x1b\\\x1b]104\x1b\\");
+    assert_eq!(p.grid.palette, theme);
+    p.process(b"\x1b]4;1;#ffffff\x1b\\\x1b]104;\x07");
+    assert_eq!(p.grid.palette, theme);
+}
+
+#[test]
+fn ris_resets_the_palette_to_the_theme() {
+    let mut p = make_palette_parser();
+    let theme = p.grid.palette;
+    p.process(b"\x1b]4;1;#ffffff\x1b\\\x1bc");
+    assert_eq!(p.grid.palette, theme);
+}
+
+#[test]
+fn palette_changes_are_kept_across_the_alternate_screen() {
+    let mut p = make_palette_parser();
+    p.process(b"\x1b]4;1;#ffffff\x1b\\\x1b[?1049h\x1b[?1049l");
+    assert_eq!(p.grid.palette[1], Color::rgb(0xff, 0xff, 0xff));
+}
+
+#[test]
+fn osc10_and_osc11_queries_still_reply() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b]10;rgb:d8d8/d8d8/d8d8\x1b\\\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\"
+    );
+}

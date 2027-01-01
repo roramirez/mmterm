@@ -369,7 +369,7 @@ impl App {
         for tab in &mut self.state.tabs {
             for entry in tab.panes.values_mut() {
                 if let Some(mut g) = entry.pane.grid_write() {
-                    g.palette = t.palette;
+                    g.set_theme_palette(t.palette);
                     g.default_fg = t.foreground;
                     g.default_bg = t.background;
                     g.cursor_color = t.cursor;

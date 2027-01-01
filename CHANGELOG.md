@@ -20,6 +20,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - native macOS menu bar (mmterm, Shell, Edit, View, Window) listing the main commands with their `Cmd` shortcuts, plus About, Services, Hide, Minimize and Zoom
 - use the mouse on the tab bar: click a tab to switch to it, double-click to rename it, middle-click to close it, click the `‹` / `›` chevrons or turn the wheel to walk through tabs, and double-click the empty part of the bar for a new tab
 - switch tabs from the command palette: every open tab is listed after the commands, so typing its name or `tab 3` and pressing Enter jumps to it
+- real tab stops: HTS (`ESC H`) sets one, TBC (`CSI g` / `CSI 3 g`) clears them, and CHT (`CSI Ps I`) / CBT (`CSI Ps Z`) move forward / backward by tab stops
+- SCOSC / SCORC (`CSI s` / `CSI u`): save and restore the cursor position
+- origin mode DECOM (`?6`): cursor addressing relative to the scroll region and confined to it
+- reverse video DECSCNM (`?5`): swap the default foreground and background of the whole screen
+- XTVERSION (`CSI > q`): report `mmterm <version>` so programs can identify the terminal
+- OSC 4 to query or change the 16 ANSI palette colors and OSC 104 to reset them to the theme's
 
 ### Changed
 - open a new tab right after the active one instead of at the end of the bar

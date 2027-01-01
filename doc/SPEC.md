@@ -91,6 +91,36 @@ vim-style modal input, split panes, and multi-tab sessions.
 - DECAWM (`?7h/l`): autowrap mode toggle; when disabled, characters written at
   the right margin overwrite the last cell and the cursor stays at the margin
   instead of advancing to the next line.
+- Tab stops: a stop every 8 columns by default. HTS (`ESC H`) sets a stop at
+  the cursor column, TBC clears the one at the cursor (`CSI g` / `CSI 0 g`) or
+  all of them (`CSI 3 g`), HT (`0x09`) and CHT (`CSI Ps I`) move forward and
+  CBT (`CSI Ps Z`) backward by tab stops, stopping at the last / first column.
+  Stops are shared by the primary and alternate screens; on resize the existing
+  columns keep their stops and new columns get the default ones; RIS restores
+  the defaults.
+- SCOSC/SCORC (`CSI s` / `CSI u`): save and restore the cursor **position
+  only**, in a slot separate from DECSC/DECRC. Only the bare form counts:
+  `CSI Pl ; Pr s` (DECSLRM) and the keyboard-protocol forms `CSI > … u`,
+  `CSI < … u`, `CSI = … u`, `CSI ? u` and `CSI Ps u` are ignored.
+- DECOM (`?6h/l`): origin mode. While set, CUP / HVP / VPA rows are relative
+  to the top of the scroll region and cannot leave it, and CPR (`CSI 6 n`)
+  reports the row relative to it. Setting or resetting the mode homes the
+  cursor. DECSC/DECRC save and restore it; it is kept per screen (the
+  alternate screen starts with it reset) and RIS resets it.
+- DECSCNM (`?5h/l`): reverse video. While set, every cell swaps the default
+  foreground and background (pane gutters included); colors a program set
+  explicitly are unchanged. Render-only: cell contents are not modified.
+- XTVERSION (`CSI > q` / `CSI > 0 q`): replies `DCS > | mmterm <version> ST`.
+- OSC 4 palette: `OSC 4 ; c ; ? ST` replies `OSC 4 ; c ; rgb:RRRR/GGGG/BBBB`
+  for any of the 256 colors, ended with the terminator (BEL or ST) of the
+  query; `OSC 4 ; c ; spec` sets ANSI color `c` (0–15) for the specs `#RRGGBB`
+  and `rgb:R/G/B` with 1–4 hex digits per component. Several `c ; spec` pairs
+  may be given. Colors 16–255 are computed and cannot be changed. A changed
+  color applies to text written afterwards.
+- OSC 104: `OSC 104 ; c ST` resets ANSI color `c` (several may be given) to the
+  theme's, and `OSC 104 ST` resets all of them. RIS and a theme change also
+  drop the changes.
+- DECRQM (`CSI ? Ps $ p`) also reports `?5` and `?6`.
 
 ### Rendering
 - CPU-only pixel buffer (no GPU, no OpenGL, no Vulkan).
