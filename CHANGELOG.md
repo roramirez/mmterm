@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- macOS editing keys: `Cmd+←`/`Cmd+→` jump to the start/end of the line, `Option+←`/`Option+→` move by word, `Cmd+Backspace` deletes to the start of the line and `Cmd+K` clears the scrollback
 - jump to a tab by position with `Cmd+1`..`Cmd+9` on macOS
 - support the Cmd key as a Ctrl equivalent for keybindings on macOS; Cmd+V pastes and an unmapped Cmd+key is not sent to the shell
 - add `window.opacity` for a transparent background (compositor-dependent)
