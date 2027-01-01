@@ -236,7 +236,7 @@ On macOS, `Cmd` works as an alternative to `Ctrl` for every mmterm shortcut belo
 | `Ctrl+T` | New tab |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next tab |
 | `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` | Move tab left / right |
-| `Ctrl+Shift+W` | Close tab |
+| `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
 | `Ctrl+Shift+R` | Rename tab |
 | `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position |
 | `Ctrl++` / `Ctrl+=` | Increase font size (current tab) |
@@ -261,7 +261,7 @@ On macOS, `Cmd` works as an alternative to `Ctrl` for every mmterm shortcut belo
 | `Ctrl+W a` | Auto-split (along longest dimension) |
 | `Ctrl+W h/j/k/l` | Focus left / down / up / right |
 | `Ctrl+W w` | Cycle focus |
-| `Ctrl+W q` | Close pane |
+| `Ctrl+W q` | Close pane — on the last pane of the last tab it behaves like `Ctrl+Q` |
 | `Ctrl+W z` | Toggle pane zoom |
 | `Ctrl+W p` | Enter screenshot mode |
 | `Ctrl+Shift+←/→` | Grow/shrink active pane horizontally |

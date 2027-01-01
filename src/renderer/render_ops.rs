@@ -51,6 +51,13 @@ pub(super) fn draw_overlays(
     if state.quit_pending {
         renderer.draw_quit_confirm(pixels, w, h, &state.theme);
     }
+    if state.close_tab_pending {
+        let pane_count = state
+            .tabs
+            .get(state.active_tab)
+            .map_or(0, |t| t.panes.len());
+        renderer.draw_close_tab_confirm(pixels, w, h, pane_count, &state.theme);
+    }
     if matches!(state.mode(), InputMode::QuitSave) {
         renderer.draw_save_session_confirm(pixels, w, h, &state.theme);
     }

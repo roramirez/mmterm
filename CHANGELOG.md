@@ -21,6 +21,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
 ### Fixed
+- ask before `Ctrl+Shift+W` closes a tab that holds several panes, and route closing the last tab (or `Ctrl+W q` on the last pane) through the `Ctrl+Q` quit flow; it used to exit at once without offering to save the session
 - start the shell as a login shell on macOS, like Terminal.app and iTerm: `~/.zprofile` now runs, so a `PATH` set up there (Homebrew's, for instance) is available when mmterm is opened from Finder or the Dock
 - detect a pane's working directory on macOS: new splits and tabs open in the current directory and saved sessions restore each pane's directory instead of falling back to `$HOME`
 - use the bundled JetBrains Mono when the configured font family is not installed; the system's generic monospace font (Courier New on macOS) was picked silently instead. Set `family = "monospace"` to ask for the system one
