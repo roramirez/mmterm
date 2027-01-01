@@ -56,6 +56,22 @@ fn sgr_should_reset(ps: &[u16]) -> bool {
     ps.is_empty() || (ps.len() == 1 && ps[0] == 0)
 }
 
+/// Colon-form colour: `38:5:n`, `38:2:r:g:b` or `38:2::r:g:b` (with colour-space id).
+fn parse_color_from_subparams(g: &[u16], palette: &[Color; 16]) -> Option<Color> {
+    match g.get(1)? {
+        5 => g.get(2).map(|&n| color256(n as u8, palette)),
+        2 => {
+            // 6 entries means the colour-space id slot is present and must be skipped.
+            let start = if g.len() >= 6 { 3 } else { 2 };
+            let r = *g.get(start)? as u8;
+            let gr = *g.get(start + 1)? as u8;
+            let b = *g.get(start + 2)? as u8;
+            Some(Color::rgb(r, gr, b))
+        }
+        _ => None,
+    }
+}
+
 struct Performer<'a> {
     grid: &'a mut Grid,
     dcs_kind: Option<DcsKind>,
@@ -66,29 +82,50 @@ struct Performer<'a> {
 
 impl Performer<'_> {
     fn handle_dec_private_modes(&mut self, action: char, p0: u16) {
+        // DECRQM (CSI ? Ps $ p): reply CSI ? Ps ; Pm $ y.
+        if action == 'p' {
+            let resp = format!("\x1b[?{};{}$y", p0, self.decrqm_state(p0));
+            self.grid
+                .pending_responses
+                .extend_from_slice(resp.as_bytes());
+            return;
+        }
+        // Only DECSET (h) / DECRST (l) toggle modes; `on` is meaningless otherwise
+        // and the `('h' | 'l', _)` patterns keep other actions out of these arms.
+        let on = action == 'h';
         match (action, p0) {
-            ('h', 1) => self.grid.application_cursor_keys = true,
-            ('l', 1) => self.grid.application_cursor_keys = false,
-            ('h', 7) => self.grid.autowrap = true,
-            ('l', 7) => self.grid.autowrap = false,
-            ('h', 25) => self.grid.cursor_visible = true,
-            ('l', 25) => self.grid.cursor_visible = false,
-            ('h', 1000) => self.grid.mouse_mode = 1000,
-            ('l', 1000) => self.grid.mouse_mode = 0,
-            ('h', 1002) => self.grid.mouse_mode = 1002,
-            ('l', 1002) => self.grid.mouse_mode = 0,
-            ('h', 1003) => self.grid.mouse_mode = 1003,
-            ('l', 1003) => self.grid.mouse_mode = 0,
-            ('h', 1004) => self.grid.focus_report = true,
-            ('l', 1004) => self.grid.focus_report = false,
-            ('h', 1006) => self.grid.mouse_sgr = true,
-            ('l', 1006) => self.grid.mouse_sgr = false,
+            ('h' | 'l', 1) => self.grid.application_cursor_keys = on,
+            ('h' | 'l', 7) => self.grid.autowrap = on,
+            ('h' | 'l', 25) => self.grid.cursor_visible = on,
+            ('h' | 'l', 1000 | 1002 | 1003) => self.grid.mouse_mode = if on { p0 } else { 0 },
+            ('h' | 'l', 1004) => self.grid.focus_report = on,
+            ('h' | 'l', 1006) => self.grid.mouse_sgr = on,
+            ('h' | 'l', 2004) => self.grid.bracketed_paste = on,
+            ('h' | 'l', 2026) => self
+                .grid
+                .set_synchronized_output(on, std::time::Instant::now()),
             ('h', 1049) => self.grid.enter_alternate_screen(),
             ('l', 1049) => self.grid.exit_alternate_screen(),
-            ('h', 2004) => self.grid.bracketed_paste = true,
-            ('l', 2004) => self.grid.bracketed_paste = false,
             _ => {}
         }
+    }
+
+    // DECRQM reply state for a DEC private mode: 0 = not recognized, 1 = set, 2 = reset.
+    fn decrqm_state(&self, mode: u16) -> u8 {
+        let g = &self.grid;
+        let set = match mode {
+            1 => g.application_cursor_keys,
+            7 => g.autowrap,
+            25 => g.cursor_visible,
+            1000 | 1002 | 1003 => g.mouse_mode == mode,
+            1004 => g.focus_report,
+            1006 => g.mouse_sgr,
+            1049 => g.in_alternate_screen(),
+            2004 => g.bracketed_paste,
+            2026 => g.synchronized_output,
+            _ => return 0,
+        };
+        2 - u8::from(set)
     }
 
     fn erase_partial_row(&mut self, row: usize, col_start: usize, col_end: usize) {
@@ -158,19 +195,34 @@ impl Performer<'_> {
         }
     }
 
-    fn handle_sgr(&mut self, ps: &[u16]) {
+    /// `groups[i]` holds parameter `i` with its colon-separated subparameters;
+    /// `ps[i] == groups[i][0]` is the flat view used by the legacy semicolon forms.
+    fn handle_sgr(&mut self, ps: &[u16], groups: &[&[u16]]) {
         if sgr_should_reset(ps) {
             self.grid.reset_sgr();
             return;
         }
         let mut i = 0;
         while i < ps.len() {
+            let sub = groups.get(i).map(|g| &g[..]).unwrap_or(&[]);
             match ps[i] {
                 0 => self.grid.reset_sgr(),
+                // `4:0` disables underline; `4:1`..`4:5` pick a style we render as a
+                // plain underline. A bare `4` (no subparameter) also enables it.
+                4 => self.grid.underline = sub.get(1).copied().unwrap_or(1) != 0,
+                // Colon form of 38/48 — the whole colour lives in this one parameter.
+                38 | 48 if sub.len() > 1 => {
+                    if let Some(c) = parse_color_from_subparams(sub, &self.grid.palette) {
+                        if ps[i] == 38 {
+                            self.grid.fg = c;
+                        } else {
+                            self.grid.bg = c;
+                        }
+                    }
+                }
                 1 => self.grid.bold = true,
                 2 => self.grid.dim = true,
                 3 => self.grid.italic = true,
-                4 => self.grid.underline = true,
                 5 => self.grid.blink = true,
                 7 => self.grid.reverse = true,
                 9 => self.grid.strikethrough = true,
@@ -265,11 +317,14 @@ impl Perform for Performer<'_> {
     }
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], _ignore: bool, action: char) {
-        let ps: Vec<u16> = params.iter().map(|p| p[0]).collect();
+        let groups: Vec<&[u16]> = params.iter().collect();
+        let ps: Vec<u16> = groups.iter().map(|g| g[0]).collect();
         let p0 = ps.first().copied().unwrap_or(0);
         let p1 = ps.get(1).copied().unwrap_or(0);
 
-        if intermediates == b"?" {
+        // All `?`-prefixed sequences (set/reset with h/l, and DECRQM query with
+        // `$ p`) are handled together; vte reports the `$` in the intermediates.
+        if intermediates.first() == Some(&b'?') {
             self.handle_dec_private_modes(action, p0);
             return;
         }
@@ -292,7 +347,7 @@ impl Perform for Performer<'_> {
             }
             'J' => self.handle_erase_display(p0),
             'K' => self.handle_erase_line(p0),
-            'm' => self.handle_sgr(&ps),
+            'm' => self.handle_sgr(&ps, &groups),
             'S' => self.grid.scroll_up(param_or_one(p0)),
             'T' => self.grid.scroll_down(param_or_one(p0)),
             // Insert Line
@@ -339,6 +394,7 @@ impl Perform for Performer<'_> {
         osc_set_cwd(self.grid, params);
         osc_set_hyperlink(self.grid, params);
         osc_clipboard(self.grid, params);
+        osc_color_query(self.grid, params);
         osc_shell_integration(self.grid, params);
         osc_notification(self.grid, params);
     }
@@ -507,9 +563,30 @@ fn osc_shell_integration(grid: &mut Grid, params: &[&[u8]]) {
                 .and_then(|s| s.parse::<i32>().ok());
             grid.shell_state = ShellState::Finished;
             grid.last_exit_code = code;
+            if code.is_some() {
+                grid.pending_command_exit = code;
+            }
         }
         _ => {}
     }
+}
+
+/// Respond to OSC 10 (foreground) / OSC 11 (background) color *queries*
+/// (`OSC 10 ; ? ST`). Reports the active theme color in the xterm
+/// `rgb:RRRR/GGGG/BBBB` 16-bit format so TUIs (Neovim's `background=auto`, etc.)
+/// can auto-detect a dark/light theme. Color *set* requests are ignored.
+fn osc_color_query(grid: &mut Grid, params: &[&[u8]]) {
+    let [code, b"?"] = params else { return };
+    let (n, color) = match *code {
+        b"10" => (10, grid.default_fg),
+        b"11" => (11, grid.default_bg),
+        _ => return,
+    };
+    let resp = format!(
+        "\x1b]{};rgb:{:02x}{:02x}/{:02x}{:02x}/{:02x}{:02x}\x1b\\",
+        n, color.r, color.r, color.g, color.g, color.b, color.b,
+    );
+    grid.pending_responses.extend_from_slice(resp.as_bytes());
 }
 
 fn osc_notification(grid: &mut Grid, params: &[&[u8]]) {

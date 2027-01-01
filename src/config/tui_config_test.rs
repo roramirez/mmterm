@@ -10,8 +10,8 @@ fn make_panel() -> ConfigPanel {
 #[test]
 fn from_config_has_correct_field_count() {
     let panel = make_panel();
-    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 cursor style = 42
-    assert_eq!(panel.fields.len(), 42);
+    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style = 43
+    assert_eq!(panel.fields.len(), 43);
 }
 
 #[test]
@@ -305,6 +305,7 @@ fn distinct_config() -> Config {
             cursor_blink_ms: 523,
             inactive_dim: 0.42,
             detect_urls: true,
+            opacity: 0.8,
             cursor_style: "beam".into(),
         },
         shell: ShellConfig {
@@ -376,6 +377,7 @@ fn field_index_sanity() {
         F_AUTO_UPDATE_INSTALL,
         F_SHELL_INTEGRATION,
         F_DESKTOP_NOTIFICATIONS,
+        F_OPACITY,
         F_CURSOR_STYLE,
     ];
     occupied.extend((0..16).map(|i| F_PALETTE + i));
@@ -433,6 +435,37 @@ fn build_config_roundtrip_toggles_desktop_notifications() {
     } else {
         panic!("expected Save action");
     }
+}
+
+#[test]
+fn build_config_preserves_opacity() {
+    let mut panel = make_panel();
+    panel.fields[F_OPACITY].value = "0.75".to_string();
+    if let ConfigAction::Save(cfg) = panel.save() {
+        assert_eq!(cfg.window.opacity, 0.75);
+    } else {
+        panic!("expected Save action");
+    }
+}
+
+#[test]
+fn build_config_clamps_opacity_above_one() {
+    let mut panel = make_panel();
+    panel.fields[F_OPACITY].value = "2.5".to_string();
+    let cfg = panel
+        .build_config()
+        .expect("opacity clamps, does not error");
+    assert_eq!(cfg.window.opacity, 1.0);
+}
+
+#[test]
+fn build_config_clamps_opacity_below_zero() {
+    let mut panel = make_panel();
+    panel.fields[F_OPACITY].value = "-1.0".to_string();
+    let cfg = panel
+        .build_config()
+        .expect("opacity clamps, does not error");
+    assert_eq!(cfg.window.opacity, 0.0);
 }
 
 #[test]
@@ -709,8 +742,8 @@ fn palette_collapsed_by_default() {
 #[test]
 fn visible_indices_hides_palette_body() {
     let panel = make_panel();
-    // 42 total - 15 palette body fields = 27 visible
-    assert_eq!(panel.visible_indices().len(), 27);
+    // 43 total - 15 palette body fields = 28 visible
+    assert_eq!(panel.visible_indices().len(), 28);
 }
 
 #[test]
@@ -719,7 +752,7 @@ fn toggle_on_palette_header_expands() {
     panel.selected = F_PALETTE;
     panel.toggle_collapse();
     assert!(!panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 42);
+    assert_eq!(panel.visible_indices().len(), 43);
 }
 
 #[test]
@@ -729,7 +762,7 @@ fn toggle_twice_restores_collapsed() {
     panel.toggle_collapse();
     panel.toggle_collapse();
     assert!(panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 27);
+    assert_eq!(panel.visible_indices().len(), 28);
 }
 
 #[test]

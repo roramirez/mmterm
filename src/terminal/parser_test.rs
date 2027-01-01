@@ -291,6 +291,15 @@ fn bracketed_paste_mode() {
 }
 
 #[test]
+fn synchronized_output_mode() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[?2026h");
+    assert!(p.grid.synchronized_output);
+    p.process(b"\x1b[?2026l");
+    assert!(!p.grid.synchronized_output);
+}
+
+#[test]
 fn scroll_region_sets_top_and_bottom() {
     let mut p = make_parser(10, 10);
     p.process(b"\x1b[2;5r");
@@ -469,6 +478,63 @@ fn sgr_underline_off_code_24() {
     p.process(b"\x1b[4m");
     p.process(b"\x1b[24m");
     assert!(!p.grid.underline);
+}
+
+#[test]
+fn sgr_underline_style_subparam_enables() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4:3m"); // curly underline
+    assert!(p.grid.underline);
+}
+
+#[test]
+fn sgr_underline_subparam_zero_disables() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4:3m");
+    p.process(b"\x1b[4:0m"); // style "none" turns underline off
+    assert!(!p.grid.underline);
+}
+
+#[test]
+fn sgr_underline_subparam_zero_disables_within_group() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4m");
+    p.process(b"\x1b[1;4:0;3m"); // mixed params around the colon form
+    assert!(!p.grid.underline);
+    assert!(p.grid.bold);
+    assert!(p.grid.italic);
+}
+
+#[test]
+fn sgr_underline_colon_style_does_not_leak_into_italic() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4:3m"); // the ":3" must not be read as SGR 3
+    assert!(!p.grid.italic);
+}
+
+#[test]
+fn sgr_truecolor_colon_form_foreground() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[38:2:255:128:0m");
+    p.process(b"X");
+    assert_eq!(p.grid.cell(0, 0).fg, Color::rgb(255, 128, 0));
+}
+
+#[test]
+fn sgr_truecolor_colon_form_with_colorspace_id() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[38:2::255:128:0m");
+    p.process(b"X");
+    assert_eq!(p.grid.cell(0, 0).fg, Color::rgb(255, 128, 0));
+}
+
+#[test]
+fn sgr_256_colon_form_background() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[48:5:21m");
+    p.process(b"X");
+    let expected = color256(21, &[Color::BLACK; 16]);
+    assert_eq!(p.grid.cell(0, 0).bg, expected);
 }
 
 #[test]
@@ -1000,6 +1066,22 @@ fn osc52_write_with_st_terminator() {
 }
 
 #[test]
+fn osc52_write_handles_payload_larger_than_1kb() {
+    let mut p = make_parser(80, 24);
+    // ~1 KB of text -> ~1.3 KB of base64, past vte's 1024-byte OSC buffer
+    let text = "x".repeat(981);
+    let encoded = BASE64.encode(text.as_bytes());
+    let mut seq = b"\x1b]52;c;".to_vec();
+    seq.extend_from_slice(encoded.as_bytes());
+    seq.extend_from_slice(b"\x07");
+    p.process(&seq);
+    assert_eq!(
+        p.grid.pending_clipboard_write.as_deref(),
+        Some(text.as_str())
+    );
+}
+
+#[test]
 fn dec_line_drawing_box_chars() {
     let mut p = make_parser(80, 24);
     // ESC ( 0 activates DEC Special Graphics; l q k / x x / m q j draws a box
@@ -1336,4 +1418,91 @@ fn rep_repeats_most_recent_char_only() {
     assert_eq!(p.grid.cell(2, 0).c, 'b');
     assert_eq!(p.grid.cell(3, 0).c, 'b');
     assert_eq!(p.grid.cell(4, 0).c, ' ');
+}
+
+#[test]
+fn osc_133_d_with_a_code_queues_it_for_the_main_thread() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b]133;D;2\x07");
+    assert_eq!(p.grid.pending_command_exit, Some(2));
+    // A later success replaces it: the latest result is what gets reported.
+    p.process(b"\x1b]133;D;0\x07");
+    assert_eq!(p.grid.pending_command_exit, Some(0));
+}
+
+#[test]
+fn osc_133_d_without_a_code_queues_nothing() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b]133;D\x07");
+    assert_eq!(p.grid.pending_command_exit, None);
+    // Prompt and command start do not report a result either.
+    p.process(b"\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C\x07");
+    assert_eq!(p.grid.pending_command_exit, None);
+}
+
+#[test]
+fn osc10_query_reports_foreground() {
+    let mut p = make_parser(80, 24);
+    // make_parser seeds fg = Color::WHITE (#d8d8d8).
+    p.process(b"\x1b]10;?\x1b\\");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b]10;rgb:d8d8/d8d8/d8d8\x1b\\"
+    );
+}
+
+#[test]
+fn osc11_query_reports_background() {
+    let mut p = make_parser(80, 24);
+    // make_parser seeds bg = Color::BLACK (#1e1e2e).
+    p.process(b"\x1b]11;?\x1b\\");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\"
+    );
+}
+
+#[test]
+fn osc_color_set_is_ignored() {
+    let mut p = make_parser(80, 24);
+    // A *set* request (not `?`) must not produce a response.
+    p.process(b"\x1b]10;#ff0000\x1b\\");
+    assert!(p.grid.pending_responses.is_empty());
+}
+
+#[test]
+fn synchronized_output_records_when_it_started_and_clears_on_reset() {
+    let mut p = make_parser(10, 5);
+    assert!(p.grid.synchronized_since.is_none());
+    p.process(b"\x1b[?2026h");
+    assert!(p.grid.synchronized_since.is_some());
+    p.process(b"\x1b[?2026l");
+    assert!(p.grid.synchronized_since.is_none());
+    // A full reset (RIS) also drops a hold left behind by a crashed program.
+    p.process(b"\x1b[?2026h\x1bc");
+    assert!(!p.grid.synchronized_output);
+    assert!(p.grid.synchronized_since.is_none());
+}
+
+#[test]
+fn decrqm_reports_mode_state() {
+    let mut p = make_parser(80, 24);
+    // reset by default (2), set (1) without the query toggling it, reset after
+    // disable (2), and unknown mode (0).
+    p.process(b"\x1b[?2004$p\x1b[?2004h\x1b[?2004$p\x1b[?1000h\x1b[?1000l\x1b[?1000$p\x1b[?9999$p");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b[?2004;2$y\x1b[?2004;1$y\x1b[?1000;2$y\x1b[?9999;0$y"
+    );
+    assert!(p.grid.bracketed_paste);
+}
+
+#[test]
+fn decrqm_reports_synchronized_output() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[?2026$p");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?2026;2$y");
+    p.grid.pending_responses.clear();
+    p.process(b"\x1b[?2026h\x1b[?2026$p");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?2026;1$y");
 }
