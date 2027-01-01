@@ -170,10 +170,25 @@ pub fn truncate_start(s: &str, max_cols: usize) -> String {
     std::iter::once('…').chain(kept.into_iter().rev()).collect()
 }
 
+/// Short name for a tab from its working directory: the last folder of the
+/// path, `~` for the home directory and `/` for the root. `None` when the
+/// path is empty.
+pub fn cwd_tab_name(cwd: &str, home: &str) -> Option<String> {
+    let trimmed = cwd.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return cwd.starts_with('/').then(|| "/".to_string());
+    }
+    if !home.is_empty() && trimmed == home.trim_end_matches('/') {
+        return Some("~".to_string());
+    }
+    trimmed.rsplit('/').next().map(str::to_string)
+}
+
 /// Builds the display label for a tab entry in the tab bar.
 ///
 /// `rename_buf` — `Some(buf)` when the tab is being renamed (overrides all other names).
-/// `osc_title`  — OSC 0/2 title set by the running process (pre-filtered: no `/` or `~` prefix).
+/// `osc_title`  — OSC 0/2 title set by the running process (pre-filtered: no `/` or `~` prefix),
+///                or the working directory's folder name when there is none.
 /// `name`       — user-assigned tab name.
 /// A named tab reads `" {index+1}: {name} "`, so the position used by the
 /// `Alt+N` / `Cmd+N` shortcuts is always on screen; without a name it is just

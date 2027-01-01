@@ -439,3 +439,47 @@ fn tab_label_number_follows_the_position_not_the_name() {
 fn tab_label_rename_prompt_shows_only_the_text_being_typed() {
     assert_eq!(tab_label(4, Some("old"), None, true, Some("ne")), " ne| ");
 }
+
+// ── cwd_tab_name ──────────────────────────────────────────────────────────────
+
+#[test]
+fn cwd_tab_name_is_the_last_folder() {
+    assert_eq!(
+        cwd_tab_name("/Users/me/code/mmterm", "/Users/me").as_deref(),
+        Some("mmterm")
+    );
+    assert_eq!(
+        cwd_tab_name("/Users/me/code/mmterm/", "/Users/me").as_deref(),
+        Some("mmterm")
+    );
+}
+
+#[test]
+fn cwd_tab_name_shows_home_as_tilde() {
+    assert_eq!(cwd_tab_name("/Users/me", "/Users/me").as_deref(), Some("~"));
+    assert_eq!(
+        cwd_tab_name("/Users/me/", "/Users/me").as_deref(),
+        Some("~")
+    );
+    // A folder that merely starts like the home path is not the home.
+    assert_eq!(
+        cwd_tab_name("/Users/meow", "/Users/me").as_deref(),
+        Some("meow")
+    );
+}
+
+#[test]
+fn cwd_tab_name_handles_root_and_empty() {
+    assert_eq!(cwd_tab_name("/", "/Users/me").as_deref(), Some("/"));
+    assert_eq!(cwd_tab_name("", "/Users/me"), None);
+    // Unknown home: nothing is treated as `~`.
+    assert_eq!(cwd_tab_name("/srv/app", "").as_deref(), Some("app"));
+}
+
+#[test]
+fn cwd_tab_name_keeps_folder_names_with_spaces_and_unicode() {
+    assert_eq!(
+        cwd_tab_name("/tmp/mis cosas/añadidos", "/Users/me").as_deref(),
+        Some("añadidos")
+    );
+}
