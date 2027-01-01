@@ -51,6 +51,7 @@ fn visual_mode_does_not_leak_to_other_tab() {
         cur_col: 2,
         cur_row: 1,
         anchored: true,
+        linewise: false,
     });
     assert!(matches!(s.mode(), InputMode::Visual { .. }));
     s.next_tab();
@@ -421,6 +422,7 @@ fn dispatch_visual_anchor_sets_anchored() {
         cur_col: 3,
         cur_row: 1,
         anchored: false,
+        linewise: false,
     };
     s.dispatch_action(Action::VisualAnchor);
     if let &InputMode::Visual {
@@ -448,6 +450,7 @@ fn dispatch_visual_swap_anchor_swaps_start_and_cur() {
         cur_col: 5,
         cur_row: 3,
         anchored: true,
+        linewise: false,
     };
     s.dispatch_action(Action::VisualSwapAnchor);
     if let &InputMode::Visual {
@@ -620,6 +623,32 @@ fn update_search_matches_finds_content() {
     assert!(!s.search_matches.is_empty());
 }
 
+#[test]
+fn toggling_case_insensitive_changes_match_count() {
+    let mut s = make_state_with_pane();
+    let active = s.tab().active;
+    if let Some(e) = s.tab_mut().panes.get_mut(&active) {
+        for c in "Needle needle NEEDLE".chars() {
+            e.pane.grid.write().unwrap().write_char(c);
+        }
+    }
+    s.tab_mut().mode = InputMode::Search {
+        query: "needle".to_string(),
+        history_pos: None,
+    };
+
+    // Case-sensitive (default): only the exact lowercase "needle" matches.
+    s.update_search_matches();
+    let sensitive = s.search_matches.len();
+    assert_eq!(sensitive, 1);
+
+    // Flip the flag and recompute: all three case variants match.
+    s.search_case_insensitive = true;
+    s.update_search_matches();
+    assert!(s.search_matches.len() > sensitive);
+    assert_eq!(s.search_matches.len(), 3);
+}
+
 /// Poison the active pane's grid lock (simulating a parser thread that panicked
 /// while holding the write lock) and confirm the main-thread read paths degrade
 /// instead of panicking in cascade. Before the poison-tolerant `grid_read`
@@ -703,6 +732,7 @@ fn dispatch_visual_word_forward_with_pane_does_not_panic() {
         cur_col: 0,
         cur_row: 0,
         anchored: false,
+        linewise: false,
     };
     s.dispatch_action(Action::VisualWordForward);
     if let &InputMode::Visual { cur_col, .. } = s.mode() {
@@ -725,6 +755,7 @@ fn dispatch_visual_yank_line_exits_visual_mode() {
         cur_col: 4,
         cur_row: 0,
         anchored: true,
+        linewise: false,
     };
     s.dispatch_action(Action::VisualYankLine);
     assert!(matches!(s.mode(), InputMode::Insert));
@@ -745,6 +776,7 @@ fn dispatch_copy_with_anchored_selection_exits_visual() {
         cur_col: 4,
         cur_row: 0,
         anchored: true,
+        linewise: false,
     };
     s.dispatch_action(Action::Copy);
     assert!(matches!(s.mode(), InputMode::Insert));
@@ -773,6 +805,7 @@ fn visual_boundary_up_start_row_grows_beyond_one_page() {
         cur_col: 0,
         cur_row: 0,
         anchored: true,
+        linewise: false,
     };
     // Scroll up two full pages via boundary scroll
     s.dispatch_action(Action::VisualBoundaryUp(grid_rows));
@@ -808,6 +841,7 @@ fn dispatch_visual_boundary_up_scrolls_pane() {
         cur_col: 0,
         cur_row: 0,
         anchored: true,
+        linewise: false,
     };
     s.dispatch_action(Action::VisualBoundaryUp(2));
     let off = s
@@ -844,6 +878,7 @@ fn dispatch_visual_word_backward_moves_cursor() {
         cur_col: 6,
         cur_row: 0,
         anchored: false,
+        linewise: false,
     };
     s.dispatch_action(Action::VisualWordBackward);
     if let &InputMode::Visual {
@@ -874,6 +909,7 @@ fn dispatch_visual_word_end_moves_cursor_forward() {
         cur_col: 0,
         cur_row: 0,
         anchored: false,
+        linewise: false,
     };
     s.dispatch_action(Action::VisualWordEnd);
     if let &InputMode::Visual { cur_col, .. } = s.mode() {
@@ -906,6 +942,7 @@ fn dispatch_visual_boundary_down_scrolls_pane() {
         cur_col: 0,
         cur_row: 5,
         anchored: true,
+        linewise: false,
     };
     s.dispatch_action(Action::VisualBoundaryDown(2));
     let off = s
@@ -941,6 +978,7 @@ fn dispatch_scroll_up_adjusts_visual_coords() {
         cur_col: 0,
         cur_row: 3,
         anchored: true,
+        linewise: false,
     };
     s.dispatch_action(Action::ScrollUp(2));
     if let &InputMode::Visual {
@@ -970,6 +1008,7 @@ fn dispatch_scroll_down_adjusts_visual_coords() {
         cur_col: 0,
         cur_row: 6,
         anchored: true,
+        linewise: false,
     };
     s.dispatch_action(Action::ScrollDown(2));
     if let &InputMode::Visual {
@@ -1000,6 +1039,7 @@ fn viewport_scroll_up_adjusts_visual_selection() {
         cur_col: 3,
         cur_row: 4,
         anchored: true,
+        linewise: false,
     };
     s.viewport_scroll(3.0); // positive = scroll up
     let &InputMode::Visual {
@@ -1028,6 +1068,7 @@ fn viewport_scroll_down_adjusts_visual_selection() {
         cur_col: 3,
         cur_row: 8,
         anchored: true,
+        linewise: false,
     };
     s.viewport_scroll(-2.0); // negative = scroll down
     let &InputMode::Visual {
@@ -1522,4 +1563,488 @@ fn click_count_resets_after_window_expires() {
         1,
         "a slow second click is a new single"
     );
+}
+
+// ── Close tab / close pane confirmation ───────────────────────────────────
+
+fn close_key(s: &str) -> Key {
+    Key::Character(s.into())
+}
+
+#[test]
+fn close_tab_on_last_tab_asks_to_save_session() {
+    let mut s = make_state_with_tabs(1);
+    assert!(s.config.general.restore_session);
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    assert!(matches!(s.mode(), InputMode::QuitSave));
+}
+
+#[test]
+fn close_tab_on_last_tab_without_restore_quits_like_ctrl_q() {
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+}
+
+#[test]
+fn close_single_pane_tab_among_several_needs_no_confirmation() {
+    let mut s = make_state_with_tabs(2);
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+    assert!(!s.close_tab_pending);
+}
+
+#[test]
+fn close_pane_on_last_pane_of_last_tab_asks_to_save_session() {
+    let mut s = make_state_with_tabs(1);
+    let effects = s.dispatch_action(Action::ClosePane);
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+    assert!(matches!(s.mode(), InputMode::QuitSave));
+}
+
+#[test]
+fn close_pane_with_other_tabs_open_closes_directly() {
+    let mut s = make_state_with_tabs(2);
+    let effects = s.dispatch_action(Action::ClosePane);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+}
+
+#[test]
+fn close_tab_confirm_y_closes_the_tab() {
+    for key in ["y", "Y"] {
+        let mut s = make_state_with_tabs(2);
+        s.close_tab_pending = true;
+        let effects = s.resolve_close_tab_confirm(&close_key(key));
+        assert!(effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+        assert!(!s.close_tab_pending);
+    }
+}
+
+#[test]
+fn close_tab_confirm_any_other_key_cancels() {
+    let keys = [
+        close_key("n"),
+        close_key("w"),
+        Key::Named(winit::keyboard::NamedKey::Escape),
+        Key::Named(winit::keyboard::NamedKey::Enter),
+    ];
+    for key in keys {
+        let mut s = make_state_with_tabs(2);
+        s.close_tab_pending = true;
+        let effects = s.resolve_close_tab_confirm(&key);
+        assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+        assert!(!s.close_tab_pending);
+        assert_eq!(s.tabs.len(), 2);
+    }
+}
+
+#[test]
+fn close_tab_confirm_is_inert_when_no_dialog_is_open() {
+    let mut s = make_state_with_tabs(2);
+    assert!(s.resolve_close_tab_confirm(&close_key("y")).is_empty());
+}
+
+/// Needs real panes (spawns `/bin/true`), so it only runs where that exists.
+#[test]
+fn close_tab_with_several_panes_opens_the_confirmation() {
+    let mut s = make_state_with_pane();
+    s.add_test_pane();
+    s.add_empty_tab();
+    s.active_tab = 0;
+    assert!(s.tab().panes.len() > 1);
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+    assert!(s.close_tab_pending);
+}
+
+// ── Rename prompt: spaces and pasted text ─────────────────────────────────
+
+fn rename_buf(s: &AppState) -> String {
+    match s.mode() {
+        InputMode::RenameTab { buf } => buf.clone(),
+        other => panic!("not renaming: {other:?}"),
+    }
+}
+
+#[test]
+fn apply_rename_key_space_bar_inserts_a_space() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::RenameTab);
+    s.apply_rename_key(&rename_key("a"));
+    s.apply_rename_key(&rename_named(winit::keyboard::NamedKey::Space));
+    s.apply_rename_key(&rename_key("b"));
+    assert_eq!(rename_buf(&s), "a b");
+    s.apply_rename_key(&rename_named(winit::keyboard::NamedKey::Enter));
+    assert_eq!(s.tab().name.as_deref(), Some("a b"));
+}
+
+#[test]
+fn rename_insert_text_appends_only_the_first_line() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::RenameTab);
+    s.rename_insert_text("api server\nsecond line");
+    assert_eq!(rename_buf(&s), "api server");
+}
+
+#[test]
+fn rename_insert_text_is_inert_outside_the_prompt() {
+    let mut s = make_state_with_tabs(1);
+    s.rename_insert_text("nope");
+    assert!(matches!(s.mode(), InputMode::Insert));
+    assert_eq!(s.tab().name, None);
+}
+
+// ── tab_of_pane ───────────────────────────────────────────────────────────
+
+#[test]
+fn tab_of_pane_is_none_for_an_unknown_pane() {
+    assert_eq!(make_state().tab_of_pane(0), None);
+    assert_eq!(make_state_with_tabs(3).tab_of_pane(42), None);
+}
+
+/// Needs real panes (spawns `/bin/true`), so it only runs where that exists.
+#[test]
+fn tab_of_pane_follows_the_pane_when_tabs_to_its_left_are_removed() {
+    let mut s = make_state();
+    for _ in 0..3 {
+        s.add_empty_tab();
+        s.add_test_pane();
+    }
+    let last_pane = s.tabs[2].active;
+    assert_eq!(s.tab_of_pane(last_pane), Some(2));
+    s.tabs.remove(0);
+    assert_eq!(s.tab_of_pane(last_pane), Some(1));
+}
+
+// ── tab_bar_mouse_blocked ─────────────────────────────────────────────────
+
+#[test]
+fn tab_bar_mouse_is_live_in_the_everyday_modes() {
+    let mut s = make_state_with_tabs(2);
+    assert!(!s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Normal;
+    assert!(!s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 0,
+        anchored: false,
+        linewise: false,
+    };
+    assert!(!s.tab_bar_mouse_blocked());
+}
+
+#[test]
+fn tab_bar_mouse_is_blocked_while_a_dialog_or_prompt_is_open() {
+    let mut s = make_state_with_tabs(2);
+    s.quit_pending = true;
+    assert!(s.tab_bar_mouse_blocked());
+    s.quit_pending = false;
+
+    s.close_tab_pending = true;
+    assert!(s.tab_bar_mouse_blocked());
+    s.close_tab_pending = false;
+
+    s.dispatch_action(Action::RenameTab);
+    assert!(s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::QuitSave;
+    assert!(s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Insert;
+
+    s.dispatch_action(Action::SearchOpen);
+    assert!(s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Insert;
+
+    s.dispatch_action(Action::OpenCommandPalette);
+    assert!(s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Insert;
+
+    s.dispatch_action(Action::OpenConfig);
+    assert!(s.tab_bar_mouse_blocked());
+}
+
+#[test]
+fn quit_dismisses_an_open_close_tab_dialog() {
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    s.add_empty_tab();
+    s.close_tab_pending = true;
+    let effects = s.dispatch_action(Action::Quit);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::QuitPending)));
+    assert!(s.quit_pending);
+    assert!(!s.close_tab_pending);
+}
+
+// ── Last used tab ─────────────────────────────────────────────────────────
+
+#[test]
+fn last_tab_toggles_between_the_two_most_recent_tabs() {
+    let mut s = make_state_with_tabs(4);
+    s.active_tab = 0;
+    s.dispatch_action(Action::GoToTab(3));
+    assert_eq!((s.active_tab, s.last_tab), (3, Some(0)));
+    s.dispatch_action(Action::LastTab);
+    assert_eq!((s.active_tab, s.last_tab), (0, Some(3)));
+    s.dispatch_action(Action::LastTab);
+    assert_eq!((s.active_tab, s.last_tab), (3, Some(0)));
+}
+
+#[test]
+fn last_tab_does_nothing_before_any_switch() {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 1;
+    s.last_tab = None;
+    s.dispatch_action(Action::LastTab);
+    assert_eq!(s.active_tab, 1);
+}
+
+#[test]
+fn next_and_prev_tab_record_the_tab_they_leave() {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 0;
+    s.dispatch_action(Action::NextTab);
+    assert_eq!((s.active_tab, s.last_tab), (1, Some(0)));
+    s.dispatch_action(Action::PrevTab);
+    assert_eq!((s.active_tab, s.last_tab), (0, Some(1)));
+}
+
+#[test]
+fn going_to_the_tab_already_in_front_keeps_the_last_tab() {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 0;
+    s.dispatch_action(Action::GoToTab(2));
+    s.dispatch_action(Action::GoToTab(2));
+    assert_eq!((s.active_tab, s.last_tab), (2, Some(0)));
+    // Out of range: nothing changes.
+    s.dispatch_action(Action::GoToTab(9));
+    assert_eq!((s.active_tab, s.last_tab), (2, Some(0)));
+}
+
+#[test]
+fn moving_a_tab_keeps_last_tab_pointing_at_the_same_tab() {
+    let mut s = make_state_with_tabs(3);
+    s.tabs[0].name = Some("a".into());
+    s.tabs[1].name = Some("b".into());
+    s.tabs[2].name = Some("c".into());
+    s.active_tab = 0;
+    s.dispatch_action(Action::GoToTab(1)); // front: b, last: a
+    s.dispatch_action(Action::MoveTabLeft); // b swaps with a
+    assert_eq!(s.tab().name.as_deref(), Some("b"));
+    let last = s.last_tab.expect("last tab kept");
+    assert_eq!(s.tabs[last].name.as_deref(), Some("a"));
+    s.dispatch_action(Action::LastTab);
+    assert_eq!(s.tab().name.as_deref(), Some("a"));
+}
+
+// ── Visual LINE mode ──────────────────────────────────────────────────────
+
+#[test]
+fn dispatch_visual_line_anchor_from_visual_sets_linewise() {
+    let mut s = make_state_with_pane();
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 5,
+        start_row: 2,
+        cur_col: 3,
+        cur_row: 4,
+        anchored: false,
+        linewise: false,
+    };
+    s.dispatch_action(Action::VisualLineAnchor);
+    if let &InputMode::Visual {
+        start_col,
+        start_row,
+        cur_row,
+        anchored,
+        linewise,
+        ..
+    } = s.mode()
+    {
+        assert!(anchored);
+        assert!(linewise);
+        assert_eq!(start_col, 0);
+        assert_eq!(start_row, 4);
+        assert_eq!(cur_row, 4);
+    } else {
+        panic!("expected Visual mode");
+    }
+}
+
+#[test]
+fn dispatch_visual_line_anchor_from_normal_enters_linewise() {
+    let mut s = make_state_with_pane();
+    s.tab_mut().mode = InputMode::Normal;
+    s.dispatch_action(Action::VisualLineAnchor);
+    assert!(matches!(
+        s.mode(),
+        InputMode::Visual {
+            anchored: true,
+            linewise: true,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn dispatch_visual_anchor_clears_linewise() {
+    let mut s = make_state_with_pane();
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 0,
+        start_row: 1,
+        cur_col: 2,
+        cur_row: 3,
+        anchored: true,
+        linewise: true,
+    };
+    s.dispatch_action(Action::VisualAnchor);
+    assert!(matches!(
+        s.mode(),
+        InputMode::Visual {
+            anchored: true,
+            linewise: false,
+            ..
+        }
+    ));
+}
+
+/// Read back what a linewise Copy would place on the clipboard, without
+/// touching the real system clipboard.
+fn linewise_selection_text(s: &crate::app_state::AppState) -> String {
+    let active = s.tab().active;
+    let e = s.tab().panes.get(&active).unwrap();
+    let g = e.pane.grid.read().unwrap();
+    match s.mode() {
+        &InputMode::Visual {
+            start_row, cur_row, ..
+        } => g.selected_text(
+            0,
+            start_row,
+            g.cols.saturating_sub(1),
+            cur_row,
+            e.pane.scroll_offset,
+        ),
+        _ => panic!("expected Visual mode"),
+    }
+}
+
+#[test]
+fn linewise_copy_takes_whole_rows_not_columns() {
+    let mut s = make_state_with_pane();
+    let active = s.tab().active;
+    if let Some(e) = s.tab_mut().panes.get_mut(&active) {
+        let mut g = e.pane.grid.write().unwrap();
+        for c in "hello".chars() {
+            g.write_char(c);
+        }
+        g.cursor_col = 0;
+        g.cursor_row = 1;
+        for c in "world".chars() {
+            g.write_char(c);
+        }
+    }
+    // A narrow charwise span, but linewise must still yield both full rows.
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 2,
+        start_row: 0,
+        cur_col: 1,
+        cur_row: 1,
+        anchored: true,
+        linewise: true,
+    };
+    assert_eq!(linewise_selection_text(&s), "hello\nworld");
+    s.dispatch_action(Action::Copy);
+    assert!(matches!(s.mode(), InputMode::Insert));
+}
+
+#[test]
+fn linewise_single_row_matches_triple_click_text() {
+    let mut s = make_state_with_pane();
+    let active = s.tab().active;
+    if let Some(e) = s.tab_mut().panes.get_mut(&active) {
+        for c in "hello".chars() {
+            e.pane.grid.write().unwrap().write_char(c);
+        }
+    }
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 0,
+        anchored: true,
+        linewise: true,
+    };
+    let via_v = linewise_selection_text(&s);
+    // Triple-click builds exactly (0, row) → (cols-1, row).
+    let via_triple_click = {
+        let e = s.tab().panes.get(&active).unwrap();
+        let g = e.pane.grid.read().unwrap();
+        g.selected_text(0, 0, g.cols.saturating_sub(1), 0, e.pane.scroll_offset)
+    };
+    assert_eq!(via_v, via_triple_click);
+    assert_eq!(via_v, "hello");
+}
+
+#[test]
+fn visual_boundary_scroll_preserves_linewise() {
+    let mut s = make_state_with_pane();
+    let active = s.tab().active;
+    let grid_rows = s
+        .tab()
+        .panes
+        .get(&active)
+        .map(|e| e.pane.grid.read().unwrap().rows)
+        .unwrap_or(1);
+    if let Some(e) = s.tab_mut().panes.get_mut(&active) {
+        for _ in 0..(grid_rows * 2) {
+            e.pane.grid.write().unwrap().scroll_up(1);
+        }
+    }
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 0,
+        anchored: true,
+        linewise: true,
+    };
+    s.dispatch_action(Action::VisualBoundaryUp(1));
+    assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
+    s.dispatch_action(Action::VisualBoundaryDown(1));
+    assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
+}
+
+#[test]
+fn visual_scroll_preserves_linewise() {
+    let mut s = make_state_with_pane();
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 0,
+        start_row: 1,
+        cur_col: 0,
+        cur_row: 2,
+        anchored: true,
+        linewise: true,
+    };
+    s.viewport_scroll(1.0);
+    assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
+    s.viewport_scroll(-1.0);
+    assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
+}
+
+#[test]
+fn visual_swap_anchor_preserves_linewise() {
+    let mut s = make_state_with_pane();
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 0,
+        start_row: 1,
+        cur_col: 4,
+        cur_row: 3,
+        anchored: true,
+        linewise: true,
+    };
+    s.dispatch_action(Action::VisualSwapAnchor);
+    assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }

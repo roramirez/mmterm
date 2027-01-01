@@ -14,28 +14,9 @@ use crate::App;
 fn make_event_loop() -> Option<winit::event_loop::EventLoop<()>> {
     #[cfg(target_os = "linux")]
     {
-        use winit::event_loop::EventLoopBuilder;
-
-        #[cfg(feature = "x11")]
-        {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            if let Ok(el) = EventLoopBuilder::new().with_any_thread(true).build() {
-                return Some(el);
-            }
-        }
-
-        #[cfg(feature = "wayland")]
-        {
-            use winit::platform::wayland::EventLoopBuilderExtWayland;
-            if let Ok(el) = EventLoopBuilder::new().with_any_thread(true).build() {
-                return Some(el);
-            }
-        }
-
-        {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            EventLoopBuilder::new().with_any_thread(true).build().ok()
-        }
+        use winit::event_loop::EventLoop;
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        EventLoop::builder().with_any_thread(true).build().ok()
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -69,6 +50,8 @@ fn empty_tab() -> TabState {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: None,
         bell_cooldown_until: None,
@@ -107,12 +90,14 @@ fn select_line_at_anchors_full_row_visual() {
             cur_col,
             cur_row,
             anchored,
+            linewise,
         } => {
             assert_eq!(*start_col, 0, "line selection starts at column 0");
             assert_eq!(*cur_col, 79, "line selection ends at the last column");
             assert_eq!(*start_row, 0);
             assert_eq!(*cur_row, 0);
             assert!(*anchored, "line selection is anchored/highlighted");
+            assert!(*linewise, "triple-click enters Visual LINE");
         }
         other => panic!("expected anchored Visual selection, got {other:?}"),
     }

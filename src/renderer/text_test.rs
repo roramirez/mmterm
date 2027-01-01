@@ -1,5 +1,6 @@
 use super::{
     PaneView, Renderer, blend, cell_url_hovered, color_u32, dim_color, get_cell, mode_style,
+    natural_cell,
 };
 use crate::InputMode;
 use crate::config::Config;
@@ -8,6 +9,7 @@ use crate::dpi::Physical;
 use crate::terminal::Grid;
 use crate::terminal::grid::{Color, CursorShape, GridColors, ShellState};
 use crate::theme::default_theme;
+use crate::ui::tabs::TabMark;
 
 // ── Task 20 proxy tests — pure arithmetic, no rendering ──────────────────────
 
@@ -146,6 +148,7 @@ fn mode_style_returns_badge_for_each_mode() {
             cur_col: 0,
             cur_row: 0,
             anchored: false,
+            linewise: false,
         },
         false,
         &theme,
@@ -180,6 +183,7 @@ fn draw_empty_buffer_does_not_panic() {
         &[],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -224,9 +228,10 @@ fn draw_pane_fills_background_color() {
         &[],
         &InputMode::Insert,
         false,
-        &[("shell".to_string(), true, false)],
+        &[("shell".to_string(), true, TabMark::None)],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -272,9 +277,10 @@ fn draw_with_partial_opacity_does_not_panic() {
         &[],
         &InputMode::Insert,
         false,
-        &[("shell".to_string(), true, false)],
+        &[("shell".to_string(), true, TabMark::None)],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -316,9 +322,10 @@ fn draw_with_partial_opacity_applies_alpha_inside_the_grid() {
         &[],
         &InputMode::Insert,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -365,11 +372,12 @@ fn draw_tab_bar_renders_without_panic() {
         &InputMode::Normal,
         false,
         &[
-            ("tab1".to_string(), true, false),
-            ("tab2".to_string(), false, true),
+            ("tab1".to_string(), true, TabMark::None),
+            ("tab2".to_string(), false, TabMark::Activity),
         ],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -404,6 +412,7 @@ fn draw_status_bar_renders_without_panic() {
         &[],
         3,
         1,
+        false,
         Some("/home/user"),
         None,
         0.55,
@@ -436,6 +445,7 @@ fn draw_status_bar_shell_indicators_render_without_panic() {
         &[],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -471,6 +481,7 @@ fn draw_status_bar_pane_title_centered() {
         &[],
         0,
         0,
+        false,
         None,
         Some("nvim src/main.rs"),
         0.55,
@@ -497,6 +508,7 @@ fn draw_status_bar_pane_title_centered() {
         &[],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -540,6 +552,7 @@ fn draw_status_bar_hovered_url_does_not_panic() {
             &[],
             0,
             0,
+            false,
             None,
             Some("nvim src/main.rs"),
             0.55,
@@ -581,6 +594,7 @@ fn draw_status_bar_pane_title_suppressed_in_search() {
         &[],
         0,
         0,
+        false,
         None,
         Some("nvim src/main.rs"),
         0.55,
@@ -610,6 +624,7 @@ fn draw_status_bar_pane_title_suppressed_in_search() {
         &[],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -673,6 +688,7 @@ fn draw_with_bell_flash_does_not_panic() {
         &[],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -705,6 +721,7 @@ fn draw_with_separator_does_not_panic() {
         &[],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -803,9 +820,10 @@ fn do_draw(r: &mut Renderer, panes: &[PaneView<'_>], mode: &InputMode) {
         &[],
         mode,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -887,6 +905,7 @@ fn draw_pane_visual_selection_does_not_panic() {
         cur_col: 2,
         cur_row: 0,
         anchored: true,
+        linewise: false,
     };
     do_draw(&mut r, &[pane], &mode);
 }
@@ -975,9 +994,10 @@ fn draw_pane_osc8_link_paints_underline_without_hover() {
         &[],
         &InputMode::Insert,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -1071,9 +1091,10 @@ fn draw_pane_reverse_video_swaps_background_to_fg_color() {
         &[],
         &InputMode::Insert,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -1184,6 +1205,7 @@ fn draw_pane_backwards_visual_selection_normalises_range() {
         cur_col: 0,
         cur_row: 0,
         anchored: true,
+        linewise: false,
     };
     do_draw(&mut r, &[pane], &mode);
 }
@@ -1305,6 +1327,7 @@ fn draw_status_bar_search_empty_query_shows_slash() {
         &[],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -1340,6 +1363,7 @@ fn draw_status_bar_search_no_matches_shows_label() {
         &[],
         0, // search_total = 0
         0,
+        false,
         None,
         None,
         0.55,
@@ -1428,6 +1452,7 @@ fn draw_pane_visual_mode_shows_cursor_at_cur_position() {
         cur_col: 2,
         cur_row: 0,
         anchored: false,
+        linewise: false,
     };
     let pane = PaneView {
         grid: &grid,
@@ -1459,6 +1484,7 @@ fn draw_pane_visual_mode_inactive_pane_no_cursor() {
         cur_col: 3,
         cur_row: 0,
         anchored: false,
+        linewise: false,
     };
     let pane = PaneView {
         grid: &grid,
@@ -1517,9 +1543,10 @@ fn pane_padding_leaves_top_left_corner_as_background() {
         &[],
         &InputMode::Insert,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
+        false,
         None,
         None,
         0.55,
@@ -1665,4 +1692,314 @@ fn draw_pane_sixel_transparent_pixels_preserved() {
     });
     let pane = make_pane(&grid, &m);
     do_draw(&mut r, &[pane], &InputMode::Insert);
+}
+
+#[test]
+fn natural_cell_rounds_row_up_and_centres_baseline() {
+    // SF Mono at 24 px: ascent 22.85, descent 5.79 → 29 px row, baseline 23.
+    assert_eq!(natural_cell(22.85, 5.79), (29, 23));
+    assert_eq!(natural_cell(20.0, 4.0), (24, 20));
+    assert_eq!(natural_cell(0.0, 0.0), (1, 1));
+}
+
+#[test]
+fn font_metrics_baseline_fits_inside_cell() {
+    let mut r = make_renderer();
+    for px in [6.0, 12.0, 24.0, 72.0] {
+        let m = r.make_metrics(Physical(px));
+        assert!(m.baseline < m.cell_height, "px {px}: {m:?}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_cell_uses_natural_line_height() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(24.0));
+    assert!(m.cell_height >= 24, "row must be at least one em: {m:?}");
+}
+
+/// Bounding box (min_x, max_x, min_y, max_y) of the pixels in the tab bar
+/// that differ from the active badge fill, i.e. the label's glyph pixels.
+fn active_tab_label_bbox(scale: f64) -> (u32, u32, u32, u32, u32, u32) {
+    let mut r = make_renderer();
+    r.scale = crate::dpi::Scale::new(scale);
+    let theme = default_theme();
+    let (w, h) = (800u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    r.draw_tab_bar(
+        &mut buf,
+        w,
+        &[(" mmterm ".to_string(), true, TabMark::None)],
+        &theme,
+    );
+
+    let tab_h = r.scale.chrome(crate::ui::layout::TAB_BAR_H);
+    let badge_bg = color_u32(theme.badge);
+    // Badge extent: the run of badge-coloured pixels on its first row (y=2).
+    let row = |y: u32| &buf[(y * w) as usize..((y + 1) * w) as usize];
+    let badge_x0 = row(2).iter().position(|&p| p == badge_bg).unwrap() as u32;
+    let badge_x1 = row(2).iter().rposition(|&p| p == badge_bg).unwrap() as u32;
+
+    let (mut x0, mut x1, mut y0, mut y1) = (u32::MAX, 0, u32::MAX, 0);
+    for y in 2..tab_h - 2 {
+        for x in badge_x0..=badge_x1 {
+            if buf[(y * w + x) as usize] != badge_bg {
+                x0 = x0.min(x);
+                x1 = x1.max(x);
+                y0 = y0.min(y);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    (
+        x0 - badge_x0,
+        badge_x1 - x1,
+        y0 - 2,
+        tab_h - 3 - y1,
+        badge_x1,
+        x1,
+    )
+}
+
+#[test]
+fn tab_label_stays_inside_badge_with_even_side_padding() {
+    for scale in [1.0, 2.0] {
+        let (left, right, _, _, badge_x1, text_x1) = active_tab_label_bbox(scale);
+        assert!(
+            text_x1 < badge_x1,
+            "label must not reach the badge's right edge (scale {scale})"
+        );
+        assert!(
+            left.abs_diff(right) <= 4,
+            "side padding uneven at scale {scale}: left {left}, right {right}"
+        );
+    }
+}
+
+#[test]
+fn tab_label_is_vertically_centred_in_badge() {
+    for scale in [1.0, 2.0] {
+        let (_, _, top, bottom, _, _) = active_tab_label_bbox(scale);
+        // "mmterm" has an ascender (t) but no descender, so its ink sits a
+        // little above the cap-height centre; allow that plus rounding.
+        assert!(
+            top.abs_diff(bottom) <= (4.0 * scale) as u32,
+            "label off-centre at scale {scale}: top gap {top}, bottom gap {bottom}"
+        );
+    }
+}
+
+/// Width in pixels of the active tab's badge for `label`.
+fn active_badge_width(label: &str) -> u32 {
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let (w, h) = (800u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    r.draw_tab_bar(
+        &mut buf,
+        w,
+        &[(label.to_string(), true, TabMark::None)],
+        &theme,
+    );
+    let badge_bg = color_u32(theme.badge);
+    let row = &buf[(2 * w) as usize..(3 * w) as usize];
+    let x0 = row.iter().position(|&p| p == badge_bg).unwrap();
+    let x1 = row.iter().rposition(|&p| p == badge_bg).unwrap();
+    (x1 - x0 + 1) as u32
+}
+
+#[test]
+fn tab_badge_reserves_two_cells_for_wide_characters() {
+    // Two CJK characters take the room of four narrow ones.
+    assert_eq!(active_badge_width(" 日本 "), active_badge_width(" abcd "));
+    assert!(active_badge_width(" 日本 ") > active_badge_width(" ab "));
+}
+
+#[test]
+fn draw_tab_bar_records_where_each_tab_was_drawn() {
+    use crate::ui::tabs::TabBarHit;
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let (w, h) = (800u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    let tabs = [
+        (" 1: one ".to_string(), false, TabMark::None),
+        (" 2: two ".to_string(), true, TabMark::None),
+        (" 3 ".to_string(), false, TabMark::None),
+    ];
+    r.draw_tab_bar(&mut buf, w, &tabs, &theme);
+
+    let layout = r.tab_bar_layout.clone();
+    assert_eq!(layout.tabs.len(), 3);
+    assert!(layout.left_chevron.is_none() && layout.right_chevron.is_none());
+    for (i, x0, x1) in &layout.tabs {
+        assert!(x0 < x1);
+        assert_eq!(layout.hit((x0 + x1) / 2), TabBarHit::Tab(*i));
+    }
+    // The active badge's pixels sit inside the span recorded for tab 1.
+    let badge_bg = color_u32(theme.badge);
+    let row = &buf[(2 * w) as usize..(3 * w) as usize];
+    let first = row.iter().position(|&p| p == badge_bg).unwrap() as u32;
+    assert_eq!(layout.hit(first), TabBarHit::Tab(1));
+    // Right of the last tab there is nothing.
+    assert_eq!(layout.hit(w - 10), TabBarHit::Empty);
+}
+
+#[test]
+fn draw_tab_bar_records_chevrons_when_tabs_overflow() {
+    use crate::ui::tabs::TabBarHit;
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let (w, h) = (300u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    let tabs: Vec<crate::ui::tabs::TabTitle> = (0..12)
+        .map(|i| (format!(" {}: some-tab ", i + 1), i == 6, TabMark::None))
+        .collect();
+    r.draw_tab_bar(&mut buf, w, &tabs, &theme);
+
+    let layout = r.tab_bar_layout.clone();
+    let (lx0, lx1) = layout.left_chevron.expect("left chevron");
+    let (rx0, rx1) = layout.right_chevron.expect("right chevron");
+    assert_eq!(layout.hit((lx0 + lx1) / 2), TabBarHit::ScrollLeft);
+    assert_eq!(layout.hit((rx0 + rx1) / 2), TabBarHit::ScrollRight);
+    // Only the visible tabs are clickable, and the active one is among them.
+    assert!(layout.tabs.len() < 12);
+    assert!(layout.tabs.iter().any(|(i, _, _)| *i == 6));
+}
+
+#[test]
+fn draw_tab_bar_with_no_tabs_clears_the_recorded_layout() {
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let mut buf = vec![0u32; 800 * 200];
+    r.draw_tab_bar(
+        &mut buf,
+        800,
+        &[(" 1 ".to_string(), true, TabMark::None)],
+        &theme,
+    );
+    assert_eq!(r.tab_bar_layout.tabs.len(), 1);
+    r.draw_tab_bar(&mut buf, 800, &[], &theme);
+    assert!(r.tab_bar_layout.tabs.is_empty());
+}
+
+/// Pixels of `color` inside the tab bar after drawing one inactive tab with `mark`
+/// next to an active one.
+fn mark_pixels(mark: TabMark, color: u32, scale: f64) -> usize {
+    let mut r = make_renderer();
+    r.scale = crate::dpi::Scale::new(scale);
+    let theme = default_theme();
+    let (w, h) = (800u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    let tabs = [
+        (" 1: a ".to_string(), true, TabMark::None),
+        (" 2: b ".to_string(), false, mark),
+    ];
+    r.draw_tab_bar(&mut buf, w, &tabs, &theme);
+    let tab_h = r.scale.chrome(crate::ui::layout::TAB_BAR_H);
+    buf[..(tab_h * w) as usize]
+        .iter()
+        .filter(|&&p| p == color)
+        .count()
+}
+
+#[test]
+fn tab_marks_are_drawn_in_their_own_colour_and_shape() {
+    let theme = default_theme();
+    let red = color_u32(theme.palette[1]);
+    let yellow = color_u32(theme.palette[3]);
+    let dot = super::TAB_MARK_DOT as usize;
+
+    assert_eq!(mark_pixels(TabMark::None, red, 1.0), 0);
+    assert_eq!(mark_pixels(TabMark::None, yellow, 1.0), 0);
+
+    // Activity: a red square. Bell: the same square in yellow.
+    assert_eq!(mark_pixels(TabMark::Activity, red, 1.0), dot * dot);
+    assert_eq!(mark_pixels(TabMark::Activity, yellow, 1.0), 0);
+    assert_eq!(mark_pixels(TabMark::Bell, yellow, 1.0), dot * dot);
+    assert_eq!(mark_pixels(TabMark::Bell, red, 1.0), 0);
+
+    // Failed command: a red line as wide as the badge, so far more than a dot.
+    assert!(mark_pixels(TabMark::Failed, red, 1.0) > dot * dot * 2);
+    assert_eq!(mark_pixels(TabMark::Failed, yellow, 1.0), 0);
+}
+
+#[test]
+fn tab_marks_grow_with_the_display_scale() {
+    let theme = default_theme();
+    let red = color_u32(theme.palette[1]);
+    let yellow = color_u32(theme.palette[3]);
+    let dot = super::TAB_MARK_DOT as usize;
+    // At 2x the square has twice the side, so four times the pixels.
+    assert_eq!(mark_pixels(TabMark::Activity, red, 2.0), dot * dot * 4);
+    assert_eq!(mark_pixels(TabMark::Bell, yellow, 2.0), dot * dot * 4);
+    assert!(mark_pixels(TabMark::Failed, red, 2.0) > mark_pixels(TabMark::Failed, red, 1.0) * 2);
+}
+
+#[test]
+fn draw_pane_linewise_visual_selection_does_not_panic() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
+    let mut grid = make_grid(cols, rows);
+    for c in "AB".chars() {
+        grid.write_char(c);
+    }
+    grid.cursor_col = 0;
+    grid.cursor_row = 1;
+    for c in "CD".chars() {
+        grid.write_char(c);
+    }
+    let pane = PaneView {
+        grid: &grid,
+        rect: [0, 22, 800, 600 - 44],
+        scroll_offset: 0,
+        is_active: true,
+        show_cursor: false,
+        blink_visible: true,
+        search_matches: &[],
+        search_current: None,
+        hovered_url: None,
+        cursor_shape: CursorShape::Block,
+        metrics: &m,
+    };
+    // Narrow columns, but linewise must highlight the full rows.
+    let mode = InputMode::Visual {
+        start_col: 1,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 1,
+        anchored: true,
+        linewise: true,
+    };
+    do_draw(&mut r, &[pane], &mode);
+}
+
+#[test]
+fn mode_style_reports_v_line_for_linewise_visual() {
+    let theme = default_theme();
+    let charwise = InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 0,
+        anchored: true,
+        linewise: false,
+    };
+    let linewise = InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 0,
+        anchored: true,
+        linewise: true,
+    };
+    let (charwise_label, charwise_color) =
+        crate::renderer::draw_fns::mode_style(&charwise, false, &theme);
+    let (linewise_label, linewise_color) =
+        crate::renderer::draw_fns::mode_style(&linewise, false, &theme);
+    assert_eq!(charwise_label, "VISUAL");
+    assert_eq!(linewise_label, "V-LINE");
+    assert_eq!(charwise_color, linewise_color);
 }

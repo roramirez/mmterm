@@ -39,10 +39,20 @@ impl App {
                         }
                     }
                 }
+                let pane_commands = id_order
+                    .iter()
+                    .map(|id| {
+                        tab.panes
+                            .get(id)
+                            .and_then(|e| e.session_command.clone())
+                            .unwrap_or_default()
+                    })
+                    .collect();
                 session::SavedTab {
                     name: tab.name.clone(),
                     active_pane: active_slot,
                     pane_cwds,
+                    pane_commands,
                     layout: node,
                 }
             })
@@ -60,6 +70,22 @@ impl App {
                     height: sz.height,
                 }
             }),
+        }
+    }
+
+    /// Save the session in response to an unattended termination signal
+    /// (SIGTERM/SIGHUP/SIGINT). Respects the `general.restore_session` gate and
+    /// routes through the scope-aware `session_path()`, so reopening with the
+    /// same `--scope` restores the tabs/panes/layout/cwds/theme. Unlike the
+    /// interactive `Ctrl+Q` flow this never prompts — a shutdown must not block.
+    pub(super) fn save_session_on_shutdown(&self) {
+        if !self.state.config.general.restore_session {
+            return;
+        }
+        let s = self.build_saved_session();
+        let path = self.session_path();
+        if let Err(e) = session::save_to(&path, &s) {
+            log::warn!("shutdown session save failed: {e}");
         }
     }
 
@@ -84,6 +110,8 @@ impl App {
                 name: tab_sess.name.clone(),
                 zoomed: false,
                 has_activity: false,
+                has_bell: false,
+                has_failed: false,
                 bell_flash_start: None,
                 bell_flash_until: None,
                 bell_cooldown_until: None,
@@ -91,10 +119,13 @@ impl App {
                 mode: InputMode::Insert,
             });
             let rect = [0, tab_h, win_w, win_h.saturating_sub(tab_h + status_h)];
-            let slot_to_id: Vec<usize> = tab_sess
+            // (slot, pane id) of every pane that started. The slot is kept so a
+            // failed spawn never shifts a session command onto another pane.
+            let spawned: Vec<(usize, usize)> = tab_sess
                 .pane_cwds
                 .iter()
-                .filter_map(|cwd| {
+                .enumerate()
+                .filter_map(|(slot, cwd)| {
                     let cwd_opt = if cwd.as_os_str().is_empty() {
                         Some(home.clone())
                     } else if cwd.exists() {
@@ -103,8 +134,10 @@ impl App {
                         Some(home.clone())
                     };
                     self.spawn_pane_into(tab_idx, rect, cwd_opt)
+                        .map(|id| (slot, id))
                 })
                 .collect();
+            let slot_to_id: Vec<usize> = spawned.iter().map(|&(_, id)| id).collect();
             if !self.restore_tab_layout(tab_idx, tab_sess, &slot_to_id, rect, win_w, win_h) {
                 // Tab dropped (no pane could be spawned): skip its sizing/scrollback.
                 continue;
@@ -124,6 +157,7 @@ impl App {
                     g.restore_screen(&lines);
                 }
             }
+            self.run_session_commands(tab_idx, tab_sess, &spawned);
         }
         self.state.active_tab = saved
             .active_tab
@@ -140,6 +174,28 @@ impl App {
             }
         }
         true
+    }
+
+    /// Types each restored pane's session command into its shell and remembers
+    /// it on the pane, so saving the session again writes it back. A fallback
+    /// pane (not in `spawned`) runs nothing.
+    fn run_session_commands(
+        &mut self,
+        tab_idx: usize,
+        tab_sess: &session::SavedTab,
+        spawned: &[(usize, usize)],
+    ) {
+        let to_run =
+            session::commands_to_run(&tab_sess.pane_commands, tab_sess.pane_cwds.len(), spawned);
+        for (pane_id, command) in to_run {
+            let Some(entry) = self.state.tabs[tab_idx].panes.get_mut(&pane_id) else {
+                continue;
+            };
+            entry.session_command = Some(command.to_string());
+            if let Err(e) = entry.pty.write_input(&session::command_input(command)) {
+                log::warn!("could not run session command in pane {pane_id}: {e}");
+            }
+        }
     }
 
     /// Wires the layout and active pane for a restored tab from the panes that
