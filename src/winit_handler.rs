@@ -3,11 +3,11 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use crate::input::keybindings::Action;
-use crate::{TabState, session};
+use crate::{StartupWindowMode, TabState, session};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
-use winit::window::{CursorIcon, Icon, Window, WindowId};
+use winit::window::{CursorIcon, Fullscreen, Icon, Window, WindowId};
 
 use super::App;
 
@@ -37,13 +37,52 @@ impl ApplicationHandler for App {
             .ok()
             .flatten();
 
-        let attrs = Window::default_attributes()
+        let session_path = self.session_path();
+        // Load the session once up front so the saved window geometry can be
+        // applied to the attributes before the window is mapped (avoids a
+        // visible post-map resize); the same value seeds tab restore below.
+        let saved = if self.state.config.general.restore_session {
+            session::load_from(&session_path)
+        } else {
+            None
+        };
+
+        let mut attrs = Window::default_attributes()
             .with_title(self.state.config.window.title.clone())
-            .with_inner_size(winit::dpi::LogicalSize::new(
-                self.state.config.window.width,
-                self.state.config.window.height,
-            ))
             .with_window_icon(icon);
+        // Request a transparent window when a sub-1.0 background opacity is set.
+        // Whether it takes effect depends on the platform compositor.
+        if self.state.config.window.opacity < 1.0 {
+            attrs = attrs.with_transparent(true);
+        }
+        // A `--maximized` / `--fullscreen` flag takes precedence over the saved
+        // session geometry, which in turn overrides the config window size.
+        match self.startup_window {
+            Some(StartupWindowMode::Fullscreen) => {
+                attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(None)));
+            }
+            Some(StartupWindowMode::Maximized) => {
+                attrs = attrs.with_maximized(true);
+            }
+            None => match saved.as_ref().and_then(|s| s.window_state) {
+                Some(ws) if ws.fullscreen => {
+                    attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(None)));
+                }
+                Some(ws) if ws.maximized => {
+                    attrs = attrs.with_maximized(true);
+                }
+                Some(ws) => {
+                    attrs =
+                        attrs.with_inner_size(winit::dpi::LogicalSize::new(ws.width, ws.height));
+                }
+                None => {
+                    attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(
+                        self.state.config.window.width,
+                        self.state.config.window.height,
+                    ));
+                }
+            },
+        }
 
         let window = Arc::new(event_loop.create_window(attrs).unwrap());
         window.set_cursor(CursorIcon::Text);
@@ -57,11 +96,9 @@ impl ApplicationHandler for App {
         self.renderer.scale = self.scale;
 
         let size = window.inner_size();
-        let session_path = self.session_path();
-        let did_restore = self.state.config.general.restore_session
-            && session::load_from(&session_path)
-                .map(|s| self.restore_session(s, size.width, size.height))
-                .unwrap_or(false);
+        let did_restore = saved
+            .map(|s| self.restore_session(s, size.width, size.height))
+            .unwrap_or(false);
         if !did_restore {
             self.new_tab(size.width, size.height);
         }
@@ -79,6 +116,8 @@ impl ApplicationHandler for App {
 
         self.surface = Some(surface);
         self.window = Some(window.clone());
+        #[cfg(target_os = "macos")]
+        crate::macos_menu::install(self.proxy.clone());
         window.request_redraw();
     }
 
@@ -111,10 +150,10 @@ impl ApplicationHandler for App {
                 self.handle_cursor_moved(position.x, position.y);
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                self.handle_mouse_input(state, button);
+                self.handle_mouse_input(state, button, event_loop);
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                self.handle_mouse_wheel(delta);
+                self.handle_mouse_wheel(delta, event_loop);
             }
             WindowEvent::RedrawRequested => {
                 self.handle_redraw_requested(event_loop);
@@ -129,8 +168,17 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
+        // A termination signal (SIGTERM/SIGHUP/SIGINT) was caught by the watcher
+        // thread. Save the session (scope-aware, gated on restore_session) and
+        // exit without prompting — an unattended shutdown must not block.
+        if self.shutdown_requested.load(Ordering::Acquire) {
+            self.save_session_on_shutdown();
+            event_loop.exit();
+            return;
+        }
         self.wakeup_pending.store(false, Ordering::Release);
+        self.run_menu_commands(event_loop);
         if let Some(window) = &self.window {
             window.request_redraw();
         }

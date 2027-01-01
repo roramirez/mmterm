@@ -145,9 +145,11 @@ fn roundtrip_single_pane() {
             name: None,
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
+            pane_commands: vec![],
             layout: leaf(0),
         }],
         theme: None,
+        window_state: None,
     };
     let toml = toml::to_string_pretty(&session).expect("serialize");
     let back: SavedSession = toml::from_str(&toml).expect("deserialize");
@@ -165,9 +167,11 @@ fn roundtrip_h_split() {
             name: Some("build".into()),
             active_pane: 1,
             pane_cwds: vec![PathBuf::from("/home"), PathBuf::from("/tmp")],
+            pane_commands: vec![],
             layout: split(SavedSplitDir::H, 0.6, leaf(0), leaf(1)),
         }],
         theme: None,
+        window_state: None,
     };
     let toml = toml::to_string_pretty(&session).expect("serialize");
     let back: SavedSession = toml::from_str(&toml).expect("deserialize");
@@ -202,9 +206,11 @@ fn roundtrip_three_pane_tree() {
                 PathBuf::from("/b"),
                 PathBuf::from("/c"),
             ],
+            pane_commands: vec![],
             layout,
         }],
         theme: None,
+        window_state: None,
     };
     let toml = toml::to_string_pretty(&session).expect("serialize");
     let back: SavedSession = toml::from_str(&toml).expect("deserialize");
@@ -226,16 +232,19 @@ fn roundtrip_multiple_tabs() {
                 name: Some("one".into()),
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/a")],
+                pane_commands: vec![],
                 layout: leaf(0),
             },
             SavedTab {
                 name: Some("two".into()),
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/b"), PathBuf::from("/c")],
+                pane_commands: vec![],
                 layout: split(SavedSplitDir::V, 0.4, leaf(0), leaf(1)),
             },
         ],
         theme: None,
+        window_state: None,
     };
     let toml = toml::to_string_pretty(&session).expect("serialize");
     let back: SavedSession = toml::from_str(&toml).expect("deserialize");
@@ -271,9 +280,11 @@ fn simple_session() -> SavedSession {
             name: None,
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
+            pane_commands: vec![],
             layout: leaf(0),
         }],
         theme: None,
+        window_state: None,
     }
 }
 
@@ -287,9 +298,11 @@ fn theme_field_roundtrips_through_toml() {
             name: None,
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
+            pane_commands: vec![],
             layout: leaf(0),
         }],
         theme: Some("ereader".into()),
+        window_state: None,
     };
     let toml = toml::to_string_pretty(&session).expect("serialize");
     let back: SavedSession = toml::from_str(&toml).expect("deserialize");
@@ -320,6 +333,72 @@ fn theme_field_skipped_when_none() {
         !toml.contains("theme"),
         "theme key should be absent when None"
     );
+}
+
+// ── window_state field tests ──────────────────────────────────────────────────
+
+#[test]
+fn window_state_field_roundtrips_through_toml() {
+    let mut session = simple_session();
+    session.window_state = Some(SavedWindowState {
+        maximized: true,
+        fullscreen: false,
+        width: 1280,
+        height: 800,
+    });
+    let toml = toml::to_string_pretty(&session).expect("serialize");
+    let back: SavedSession = toml::from_str(&toml).expect("deserialize");
+    assert_eq!(
+        back.window_state,
+        Some(SavedWindowState {
+            maximized: true,
+            fullscreen: false,
+            width: 1280,
+            height: 800,
+        })
+    );
+}
+
+#[test]
+fn window_state_field_absent_deserializes_as_none() {
+    // Old session files without a window_state key must still load cleanly.
+    let raw = r#"
+active_tab = 0
+[[tabs]]
+active_pane = 0
+pane_cwds = ["/tmp"]
+[tabs.layout]
+type = "Leaf"
+slot = 0
+"#;
+    let session: SavedSession = toml::from_str(raw).expect("deserialize");
+    assert!(session.window_state.is_none());
+}
+
+#[test]
+fn window_state_field_skipped_when_none() {
+    let session = simple_session(); // window_state = None
+    let toml = toml::to_string_pretty(&session).expect("serialize");
+    assert!(
+        !toml.contains("window_state"),
+        "window_state key should be absent when None"
+    );
+}
+
+#[test]
+fn window_state_fullscreen_roundtrips_through_save_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.toml");
+    let mut session = simple_session();
+    session.window_state = Some(SavedWindowState {
+        maximized: false,
+        fullscreen: true,
+        width: 640,
+        height: 480,
+    });
+    super::save_to(&path, &session).expect("save_to failed");
+    let loaded = super::load_from(&path).expect("load_from returned None");
+    assert_eq!(loaded.window_state.map(|w| w.fullscreen), Some(true));
 }
 
 #[test]
@@ -385,9 +464,11 @@ fn save_to_overwrites_existing_file() {
             name: Some("first".into()),
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/a")],
+            pane_commands: vec![],
             layout: leaf(0),
         }],
         theme: None,
+        window_state: None,
     };
     super::save_to(&path, &first).unwrap();
 
@@ -398,16 +479,19 @@ fn save_to_overwrites_existing_file() {
                 name: None,
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/b")],
+                pane_commands: vec![],
                 layout: leaf(0),
             },
             SavedTab {
                 name: None,
                 active_pane: 0,
                 pane_cwds: vec![PathBuf::from("/c")],
+                pane_commands: vec![],
                 layout: leaf(0),
             },
         ],
         theme: None,
+        window_state: None,
     };
     super::save_to(&path, &second).unwrap();
 
@@ -426,9 +510,11 @@ fn roundtrip_with_empty_cwd() {
             name: None,
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("")],
+            pane_commands: vec![],
             layout: leaf(0),
         }],
         theme: None,
+        window_state: None,
     };
     super::save_to(&path, &session).unwrap();
     let loaded = super::load_from(&path).unwrap();
@@ -445,9 +531,11 @@ fn roundtrip_active_tab_out_of_bounds_preserved() {
             name: None,
             active_pane: 0,
             pane_cwds: vec![PathBuf::from("/tmp")],
+            pane_commands: vec![],
             layout: leaf(0),
         }],
         theme: None,
+        window_state: None,
     };
     super::save_to(&path, &session).unwrap();
     let loaded = super::load_from(&path).unwrap();
@@ -519,4 +607,130 @@ fn scrollback_save_empty_slice_produces_empty_load() {
     let path = dir.path().join("empty.txt");
     super::save_scrollback(&path, &[]).unwrap();
     assert!(super::load_scrollback(&path).is_empty());
+}
+
+// ── pane_commands ─────────────────────────────────────────────────────────────
+
+fn tab_with_commands(cwds: usize, commands: &[&str]) -> SavedTab {
+    SavedTab {
+        name: None,
+        active_pane: 0,
+        pane_cwds: (0..cwds).map(|_| PathBuf::from("/tmp")).collect(),
+        pane_commands: commands.iter().map(|c| c.to_string()).collect(),
+        layout: leaf(0),
+    }
+}
+
+fn session_of(tab: SavedTab) -> SavedSession {
+    SavedSession {
+        active_tab: 0,
+        tabs: vec![tab],
+        theme: None,
+        window_state: None,
+    }
+}
+
+#[test]
+fn pane_commands_survive_a_round_trip() {
+    let session = session_of(tab_with_commands(3, &["htop", "", "cargo watch -x test"]));
+    let toml = toml::to_string_pretty(&session).expect("serialize");
+    assert!(toml.contains("pane_commands"), "{toml}");
+    let back: SavedSession = toml::from_str(&toml).expect("deserialize");
+    assert_eq!(
+        back.tabs[0].pane_commands,
+        vec!["htop", "", "cargo watch -x test"]
+    );
+}
+
+#[test]
+fn pane_commands_are_left_out_of_the_file_when_no_pane_has_one() {
+    for commands in [&[][..], &["", ""][..], &["  ", "\t"][..]] {
+        let session = session_of(tab_with_commands(2, commands));
+        let toml = toml::to_string_pretty(&session).expect("serialize");
+        assert!(!toml.contains("pane_commands"), "{commands:?}: {toml}");
+    }
+}
+
+#[test]
+fn a_session_file_without_pane_commands_still_loads() {
+    let toml = toml::to_string_pretty(&session_of(tab_with_commands(2, &[]))).expect("serialize");
+    assert!(!toml.contains("pane_commands"));
+    let back: SavedSession = toml::from_str(&toml).expect("deserialize");
+    assert!(back.tabs[0].pane_commands.is_empty());
+    assert_eq!(back.tabs[0].pane_cwds.len(), 2);
+}
+
+#[test]
+fn command_for_slot_treats_blank_and_missing_entries_as_a_plain_shell() {
+    let commands = vec!["htop".to_string(), String::new(), "   ".to_string()];
+    assert_eq!(command_for_slot(&commands, 0), Some("htop"));
+    assert_eq!(command_for_slot(&commands, 1), None);
+    assert_eq!(command_for_slot(&commands, 2), None);
+    assert_eq!(command_for_slot(&commands, 3), None);
+    assert_eq!(command_for_slot(&[], 0), None);
+}
+
+#[test]
+fn command_input_is_the_command_followed_by_enter() {
+    assert_eq!(command_input("ls -la"), b"ls -la\r");
+    assert_eq!(command_input("echo ñ"), "echo ñ\r".as_bytes());
+}
+
+#[test]
+fn every_pane_runs_when_all_of_them_started() {
+    assert_eq!(panes_running_commands(3, &[10, 11, 12]), &[10, 11, 12]);
+}
+
+#[test]
+fn only_the_visible_survivor_runs_after_a_partial_spawn_failure() {
+    assert_eq!(panes_running_commands(3, &[11, 12]), &[11]);
+    assert_eq!(panes_running_commands(3, &[12]), &[12]);
+}
+
+#[test]
+fn nothing_runs_when_no_pane_started() {
+    assert!(panes_running_commands::<usize>(3, &[]).is_empty());
+    assert!(panes_running_commands::<usize>(0, &[]).is_empty());
+}
+
+#[test]
+fn commands_go_to_the_pane_saved_in_their_slot() {
+    let commands = vec!["a".to_string(), String::new(), "c".to_string()];
+    let spawned = [(0, 10), (1, 11), (2, 12)];
+    assert_eq!(
+        commands_to_run(&commands, 3, &spawned),
+        vec![(10, "a"), (12, "c")]
+    );
+}
+
+#[test]
+fn a_failed_spawn_does_not_shift_commands_onto_another_pane() {
+    let commands = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+    // Slot 0 failed: the survivor shown is slot 1, which runs its own command.
+    assert_eq!(
+        commands_to_run(&commands, 3, &[(1, 11), (2, 12)]),
+        vec![(11, "b")]
+    );
+    // The survivor has no command of its own: nothing runs.
+    let commands = vec!["a".to_string(), String::new(), "c".to_string()];
+    assert!(commands_to_run(&commands, 3, &[(1, 11), (2, 12)]).is_empty());
+}
+
+#[test]
+fn more_commands_than_panes_ignores_the_extra_ones() {
+    let commands = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+    assert_eq!(
+        commands_to_run(&commands, 2, &[(0, 10), (1, 11)]),
+        vec![(10, "a"), (11, "b")]
+    );
+}
+
+#[test]
+fn fewer_commands_than_panes_leaves_the_rest_as_plain_shells() {
+    let commands = vec!["a".to_string()];
+    assert_eq!(
+        commands_to_run(&commands, 3, &[(0, 10), (1, 11), (2, 12)]),
+        vec![(10, "a")]
+    );
+    assert!(commands_to_run(&[], 2, &[(0, 10), (1, 11)]).is_empty());
 }
