@@ -1,6 +1,7 @@
 use crate::config::tui_config::ConfigPanel;
 use crate::theme::ResolvedTheme;
 use crate::ui::layout::STATUS_BAR_H;
+use crate::ui::tabs::{display_cols, truncate_end, truncate_start};
 
 use super::text::{Renderer, blend, color_u32, dim_buffer, draw_rect_border, fill_rect};
 
@@ -212,10 +213,56 @@ fn blit_glyph_badge(
     }
 }
 
+/// Pixel width of `s` when drawn by `draw_str` with a pen advance of `cw`:
+/// display columns (wide characters count two, zero-width ones none), not
+/// bytes or chars.
+fn text_px(s: &str, cw: u32) -> u32 {
+    (display_cols(s) as u32).saturating_mul(cw)
+}
+
+/// Left x of a text `text_w` pixels wide whose right end sits `pad` pixels
+/// inside a panel starting at `px` and `panel_w` wide. Never left of the
+/// panel's own left padding, so a text wider than the panel cannot wrap
+/// around zero.
+fn right_aligned_x(px: u32, panel_w: u32, pad: u32, text_w: u32) -> u32 {
+    (px + panel_w)
+        .saturating_sub(pad)
+        .saturating_sub(text_w)
+        .max(px + pad)
+}
+
+/// Splits a palette row `inner_cols` columns wide between its label and its
+/// shortcut. The shortcut is kept whole when it fits and the label gets what
+/// is left after a one-column gap; returns `(label_cols, shortcut_cols)`.
+fn palette_row_cols(inner_cols: usize, shortcut_cols: usize) -> (usize, usize) {
+    let shortcut = shortcut_cols.min(inner_cols);
+    let gap = usize::from(shortcut > 0);
+    (inner_cols.saturating_sub(shortcut + gap), shortcut)
+}
+
+/// `s` cut to `max_cols` columns with a trailing ellipsis; empty when there
+/// is no room at all, so not even the ellipsis is drawn over a neighbour.
+fn fit_end(s: &str, max_cols: usize) -> String {
+    if max_cols == 0 {
+        return String::new();
+    }
+    truncate_end(s, max_cols)
+}
+
 impl Renderer {
+    /// Pen advance per character of overlay text at `fp`, the value
+    /// `draw_str` steps by (regular or bold, whichever is wider). The glyph
+    /// bitmap of `M` is narrower than its advance, so measuring text with it
+    /// places right-aligned strings past the edge they are aligned to.
+    fn overlay_char_w(&self, fp: f32) -> u32 {
+        self.str_advance(fp, false)
+            .max(self.str_advance(fp, true))
+            .max(1)
+    }
+
     fn panel_font_metrics(&mut self) -> (f32, u32, u32) {
         let fp = self.status_font_px();
-        let cw = self.glyphs.rasterize('M', fp, false).1;
+        let cw = self.overlay_char_w(fp);
         let row_h = (fp * 1.6) as u32 + 4;
         (fp, cw, row_h)
     }
@@ -266,7 +313,7 @@ impl Renderer {
         );
         let indicator = collapse_indicator(is_collapsed);
         let ind_color = if i == l.sel { l.c.label_sel } else { l.c.dim };
-        let ind_x = l.px + l.panel_w - l.cw * indicator.len() as u32 - l.pad;
+        let ind_x = right_aligned_x(l.px, l.panel_w, l.pad, text_px(indicator, l.cw));
         self.draw_str(
             buf,
             bw,
@@ -318,7 +365,7 @@ impl Renderer {
         let title = "CONFIGURATION";
         self.draw_str(buf, bw, bh, px + pad, py + 4, title, fp, true, c.title);
         let ver = format!("  v{}", panel.version);
-        let ver_x = px + pad + cw * title.len() as u32;
+        let ver_x = px + pad + text_px(title, cw);
         self.draw_str(buf, bw, bh, ver_x, py + 4, &ver, fp, false, c.dim);
 
         // Scroll window: keep selected in view (using visible indices)
@@ -329,7 +376,7 @@ impl Renderer {
 
         // Scroll indicator shows position within visible set
         let scroll_info = format!("{}/{}", sel_pos + 1, vis.len());
-        let si_x = px + panel_w - cw * scroll_info.len() as u32 - pad;
+        let si_x = right_aligned_x(px, panel_w, pad, text_px(&scroll_info, cw));
         self.draw_str(buf, bw, bh, si_x, py + 4, &scroll_info, fp, false, c.dim);
 
         let layout = FieldRowLayout {
@@ -448,18 +495,9 @@ impl Renderer {
         l: &FieldRowLayout,
         y: u32,
     ) {
-        let ex = l.px + l.panel_w - l.cw * 7 - l.pad;
-        self.draw_str(
-            buf,
-            bw,
-            bh,
-            ex,
-            y + 2,
-            "[editing]",
-            l.fp,
-            false,
-            l.c.editing,
-        );
+        let label = "[editing]";
+        let ex = right_aligned_x(l.px, l.panel_w, l.pad, text_px(label, l.cw));
+        self.draw_str(buf, bw, bh, ex, y + 2, label, l.fp, false, l.c.editing);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -474,7 +512,7 @@ impl Renderer {
         y: u32,
     ) {
         let ind = collapse_indicator(panel.collapsed.contains(sec));
-        let bx = l.px + l.panel_w - l.cw * ind.len() as u32 - l.pad;
+        let bx = right_aligned_x(l.px, l.panel_w, l.pad, text_px(ind, l.cw));
         self.draw_str(buf, bw, bh, bx, y + 2, ind, l.fp, false, l.c.label_sel);
     }
 
@@ -556,25 +594,34 @@ impl Renderer {
             fill_rect(buf, bw, px + 1, row_y, 1, row_h, c.border);
         }
         let label_color = if is_sel { c.label_sel } else { c.label_unsel };
+        // The label starts 4 px inside the padding; the shortcut ends at the
+        // right padding. Whatever does not fit is cut with an ellipsis, the
+        // label first, so the two never overlap and neither crosses the border.
+        let label_x = px + pad + 4;
+        let inner_w = (px + panel_w).saturating_sub(pad + label_x);
+        let (label_cols, shortcut_cols) =
+            palette_row_cols((inner_w / cw.max(1)) as usize, display_cols(shortcut));
+        let label = fit_end(label, label_cols);
+        let shortcut = fit_end(shortcut, shortcut_cols);
         self.draw_str(
             buf,
             bw,
             bh,
-            px + pad + 4,
+            label_x,
             row_y + 2,
-            label,
+            &label,
             fp,
             is_sel,
             label_color,
         );
-        let shortcut_x = px + panel_w - cw * shortcut.len() as u32 - pad;
+        let shortcut_x = right_aligned_x(px, panel_w, pad, text_px(&shortcut, cw));
         self.draw_str(
             buf,
             bw,
             bh,
             shortcut_x,
             row_y + 2,
-            shortcut,
+            &shortcut,
             fp,
             false,
             c.dim,
@@ -612,8 +659,19 @@ impl Renderer {
         fill_rect(buf, bw, px, py, panel_w, panel_h, c.panel_bg);
         draw_rect_border(buf, bw, px, py, panel_w, panel_h, c.border);
 
-        // Query input row
-        let query_display = format!("> {query}_");
+        // Entry count indicator, right-aligned on the query row
+        let count_str = format!("{}/{}", entries.len(), total);
+        let count_w = text_px(&count_str, cw);
+        let count_x = right_aligned_x(px, panel_w, pad, count_w);
+
+        // Query input row. A query too long for the row keeps its end (where
+        // the cursor is) and never runs into the counter.
+        let query_cols = (panel_w.saturating_sub(pad * 2 + count_w + cw) / cw.max(1)) as usize;
+        let query_display = if query_cols == 0 {
+            String::new()
+        } else {
+            truncate_start(&format!("> {query}_"), query_cols)
+        };
         self.draw_str(
             buf,
             bw,
@@ -626,9 +684,6 @@ impl Renderer {
             c.query_text,
         );
 
-        // Entry count indicator
-        let count_str = format!("{}/{}", entries.len(), total);
-        let count_x = px + panel_w - cw * count_str.len() as u32 - pad;
         self.draw_str(buf, bw, bh, count_x, py + 4, &count_str, fp, false, c.dim);
 
         // Separator line under query row
@@ -741,10 +796,10 @@ impl Renderer {
     ) {
         let hint = "\u{2191}\u{2193}\u{2190}\u{2192} resize   Shift+\u{2191}\u{2193}\u{2190}\u{2192} move   Enter capture   Esc cancel";
         let fp = self.status_font_px();
-        let cw = self.glyphs.rasterize('M', fp, false).1;
+        let cw = self.overlay_char_w(fp);
         let line_h = (fp * 1.6) as u32;
         let text_y = hint_text_y(top, bottom, line_h, bh);
-        let text_w = hint.chars().count() as u32 * cw;
+        let text_w = text_px(hint, cw);
         let text_x = left
             .saturating_add(sel_w / 2)
             .saturating_sub(text_w / 2)
@@ -781,7 +836,7 @@ impl Renderer {
 
         let label = "Name: ";
         let display = format!("{}{}_", label, name);
-        let box_w = (display.chars().count() as u32).max(30) * cw + pad * 2;
+        let box_w = text_px(&display, cw).max(30 * cw) + pad * 2;
         let box_h = row_h + pad;
         let bx = bw.saturating_sub(box_w) / 2;
         let by = bh.saturating_sub(box_h + 8);
@@ -801,7 +856,7 @@ impl Renderer {
         );
 
         let hint = "Enter save  (empty = mmterm-<timestamp>.png)   Esc cancel";
-        let hint_w = hint.chars().count() as u32 * cw;
+        let hint_w = text_px(hint, cw);
         let hint_x = bw.saturating_sub(hint_w) / 2;
         let hint_y = by.saturating_sub(row_h + 2);
         self.draw_str(buf, bw, bh, hint_x, hint_y, hint, fp, false, c.dim);
@@ -934,12 +989,12 @@ impl Renderer {
         border: u32,
     ) {
         let fp = self.status_font_px();
-        let cw = self.glyphs.rasterize('M', fp, false).1;
+        let cw = self.overlay_char_w(fp);
         let line_h = (fp * 1.8) as u32;
         let pad_x = cw * 3;
         let pad_y = line_h;
-        let max_chars = lines.iter().map(|l| l.len() as u32).max().unwrap_or(1);
-        let box_w = max_chars * cw + pad_x * 2;
+        let max_w = lines.iter().map(|l| text_px(l, cw)).max().unwrap_or(cw);
+        let box_w = max_w + pad_x * 2;
         let box_h = lines.len() as u32 * line_h + pad_y * 2;
         let bx = bw.saturating_sub(box_w) / 2;
         let by = bh.saturating_sub(box_h) / 2;
