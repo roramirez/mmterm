@@ -426,6 +426,208 @@ fn draw_screenshot_name_input_draws_something() {
     );
 }
 
+// ── text width helpers ────────────────────────────────────────────────────────
+
+#[test]
+fn text_px_counts_display_columns_not_bytes() {
+    assert_eq!(text_px("", 9), 0);
+    assert_eq!(text_px("Ctrl+T", 9), 54);
+    // Arrows are three bytes each but one column.
+    assert_eq!(text_px("Ctrl+Shift+\u{2192}", 9), 12 * 9);
+    assert_eq!(text_px("\u{2191}\u{2193}", 9), 18);
+    // Wide characters take two columns.
+    assert_eq!(text_px("\u{65e5}\u{672c}", 9), 36);
+}
+
+#[test]
+fn right_aligned_x_ends_at_the_right_padding() {
+    // Panel 100..500, pad 10: text 90 px wide ends at 490.
+    assert_eq!(right_aligned_x(100, 400, 10, 90), 400);
+    assert_eq!(right_aligned_x(100, 400, 10, 0), 490);
+}
+
+#[test]
+fn right_aligned_x_never_goes_left_of_the_left_padding() {
+    assert_eq!(right_aligned_x(100, 400, 10, 380), 110);
+    assert_eq!(right_aligned_x(100, 400, 10, 5000), 110);
+    assert_eq!(right_aligned_x(0, 10, 4, 5000), 4);
+}
+
+#[test]
+fn palette_row_cols_keeps_the_shortcut_and_gives_the_label_the_rest() {
+    assert_eq!(palette_row_cols(40, 15), (24, 15));
+    // No shortcut: no gap, the label gets the whole row.
+    assert_eq!(palette_row_cols(40, 0), (40, 0));
+    // Shortcut fills the row: nothing left for the label.
+    assert_eq!(palette_row_cols(15, 15), (0, 15));
+    assert_eq!(palette_row_cols(16, 15), (0, 15));
+    // Shortcut wider than the row is itself cut.
+    assert_eq!(palette_row_cols(10, 15), (0, 10));
+    assert_eq!(palette_row_cols(0, 15), (0, 0));
+}
+
+#[test]
+fn fit_end_cuts_with_ellipsis_and_is_empty_without_room() {
+    assert_eq!(fit_end("Split Vertical", 20), "Split Vertical");
+    assert_eq!(fit_end("Split Vertical", 6), "Split\u{2026}");
+    assert_eq!(fit_end("Split Vertical", 1), "\u{2026}");
+    assert_eq!(fit_end("Split Vertical", 0), "");
+}
+
+#[test]
+fn overlay_char_w_is_the_draw_str_advance() {
+    let mut r = make_renderer();
+    let (fp, cw, _) = r.panel_font_metrics();
+    assert!(cw >= r.str_advance(fp, false));
+    assert!(cw >= r.str_advance(fp, true));
+}
+
+// ── palette right column stays inside the panel ───────────────────────────────
+
+/// Geometry `draw_command_palette` uses for a `bw` wide buffer.
+fn palette_geometry(r: &mut crate::renderer::Renderer, bw: u32, bh: u32) -> (u32, u32, u32, u32) {
+    let (_, _, row_h) = r.panel_font_metrics();
+    let panel_w = (bw as f32 * 0.62) as u32;
+    let px = (bw - panel_w) / 2;
+    (px, bh / 4, panel_w, row_h)
+}
+
+/// Renders the palette with one unselected entry (a second, selected entry is
+/// scrolled to so the first row has the plain background) and returns, for
+/// the first entry row, the columns whose pixels are not the panel background.
+fn palette_first_row_ink(bw: u32, bh: u32, label: &str, shortcut: &str) -> (Vec<u32>, u32, u32) {
+    let mut r = make_renderer();
+    let theme = crate::theme::default_theme();
+    let bg = OverlayColors::from_theme(&theme).panel_bg;
+    let mut buf = vec![0u32; (bw * bh) as usize];
+    let entries = [(label, shortcut), ("Other", "")];
+    r.draw_command_palette(&mut buf, bw, bh, "", &entries, 2, 1, &theme);
+    let (px, py, panel_w, row_h) = palette_geometry(&mut r, bw, bh);
+    let row_y = py + row_h + 1;
+    let mut cols = Vec::new();
+    // Every column of the buffer from the panel's left interior to the right
+    // edge of the buffer, so ink past the border is seen too. Outside the panel the background is
+    // the dimmed empty buffer, the same value as the top-left pixel.
+    for x in (px + 1)..bw {
+        if x == px + panel_w - 1 {
+            continue; // the border column itself
+        }
+        let outside = x >= px + panel_w;
+        let inked = (row_y..row_y + row_h).any(|y| {
+            let p = buf[(y * bw + x) as usize];
+            if outside { p != buf[0] } else { p != bg }
+        });
+        if inked {
+            cols.push(x);
+        }
+    }
+    (cols, px, panel_w)
+}
+
+fn assert_shortcut_inside_panel(bw: u32, shortcut: &str) {
+    let (cols, px, panel_w) = palette_first_row_ink(bw, 600, "New Tab", shortcut);
+    let border = px + panel_w - 1;
+    let rightmost = cols.iter().copied().max().expect("row must have ink");
+    assert!(
+        rightmost < border,
+        "{shortcut:?} drawn up to column {rightmost}, border at {border}"
+    );
+    // The shortcut is actually there: ink in the right half of the panel.
+    assert!(
+        rightmost > px + panel_w / 2,
+        "{shortcut:?} not drawn in the right column"
+    );
+}
+
+#[test]
+fn palette_ascii_shortcut_stays_inside_the_right_border() {
+    for bw in [640, 800, 1000, 1337] {
+        assert_shortcut_inside_panel(bw, "Ctrl+Shift+PgUp");
+        assert_shortcut_inside_panel(bw, "Ctrl+T");
+    }
+}
+
+#[test]
+fn palette_arrow_shortcut_stays_inside_the_right_border() {
+    for bw in [640, 800, 1000, 1337] {
+        assert_shortcut_inside_panel(bw, "Ctrl+Shift+\u{2192}");
+        assert_shortcut_inside_panel(bw, "\u{2191}");
+    }
+}
+
+#[test]
+fn palette_shortcut_keeps_a_margin_from_the_border() {
+    let mut r = make_renderer();
+    let (_, cw, _) = r.panel_font_metrics();
+    let (cols, px, panel_w) = palette_first_row_ink(1000, 600, "New Tab", "Ctrl+Shift+PgUp");
+    let rightmost = cols.iter().copied().max().expect("row must have ink");
+    assert!(rightmost + cw / 2 < px + panel_w);
+}
+
+#[test]
+fn palette_long_label_is_cut_before_the_shortcut() {
+    let mut r = make_renderer();
+    let (_, cw, _) = r.panel_font_metrics();
+    let bw = 400;
+    let long = "A very long command label that cannot possibly fit in this row at all";
+    let shortcut = "Ctrl+Shift+PgUp";
+    let (cols, px, panel_w) = palette_first_row_ink(bw, 600, long, shortcut);
+    let shortcut_x = right_aligned_x(px, panel_w, cw, text_px(shortcut, cw));
+    // A clear gap of background separates the label from the shortcut.
+    let gap: Vec<u32> = (shortcut_x.saturating_sub(cw / 2)..shortcut_x).collect();
+    assert!(
+        gap.iter().all(|x| !cols.contains(x)),
+        "label ink runs into the shortcut at {shortcut_x}"
+    );
+    let rightmost = cols.iter().copied().max().expect("row must have ink");
+    assert!(rightmost < px + panel_w - 1);
+    // The label is still drawn (cut, not dropped).
+    assert!(cols.iter().any(|&x| x < shortcut_x.saturating_sub(cw)));
+}
+
+#[test]
+fn palette_narrow_buffer_does_not_panic_or_cross_the_border() {
+    for bw in [40, 80, 120, 200] {
+        let (cols, px, panel_w) =
+            palette_first_row_ink(bw, 300, "A very long command label", "Ctrl+Shift+\u{2192}");
+        if let Some(rightmost) = cols.iter().copied().max() {
+            assert!(rightmost < px + panel_w - 1, "bw={bw}");
+        }
+    }
+}
+
+#[test]
+fn palette_counter_stays_inside_the_right_border() {
+    let mut r = make_renderer();
+    let theme = crate::theme::default_theme();
+    let bg = OverlayColors::from_theme(&theme).panel_bg;
+    let (bw, bh) = (1000u32, 600u32);
+    let mut buf = vec![0u32; (bw * bh) as usize];
+    let long_query = "q".repeat(300);
+    let entries = [("New Tab", "Ctrl+T")];
+    r.draw_command_palette(&mut buf, bw, bh, &long_query, &entries, 123, 0, &theme);
+    let (px, py, panel_w, row_h) = palette_geometry(&mut r, bw, bh);
+    let (_, cw, _) = r.panel_font_metrics();
+    let inked = |x: u32| {
+        (py + 1..py + row_h).any(|y| {
+            let p = buf[(y * bw + x) as usize];
+            if x >= px + panel_w {
+                p != buf[0]
+            } else {
+                p != bg
+            }
+        })
+    };
+    let rightmost = ((px + 1)..bw)
+        .filter(|&x| x != px + panel_w - 1 && inked(x))
+        .max()
+        .expect("query row must have ink");
+    assert!(rightmost < px + panel_w - 1);
+    // The long query is cut before the counter: a background gap precedes it.
+    let count_x = right_aligned_x(px, panel_w, cw, text_px("1/123", cw));
+    assert!((count_x - cw / 2..count_x).all(|x| !inked(x)));
+}
+
 // ── panel_font_metrics ────────────────────────────────────────────────────────
 
 #[test]

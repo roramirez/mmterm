@@ -749,7 +749,7 @@ impl Renderer {
     }
 
     /// Horizontal pen advance `draw_str` uses per character at `px`.
-    fn str_advance(&self, px: f32, bold: bool) -> u32 {
+    pub(super) fn str_advance(&self, px: f32, bold: bool) -> u32 {
         self.glyphs.metrics('M', px, bold).advance_width.ceil() as u32
     }
 
