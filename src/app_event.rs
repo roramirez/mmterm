@@ -513,21 +513,33 @@ impl App {
         }
     }
 
-    fn active_grid_params(&self) -> (usize, usize, bool) {
+    /// Size and key-encoding modes of the active pane's grid:
+    /// `(cols, rows, application_cursor_keys, kitty keyboard flags)`.
+    fn active_grid_params(&self) -> (usize, usize, bool, u8) {
         let tab = self.tab();
         tab.panes
             .get(&tab.active)
             .and_then(|e| {
-                e.pane
-                    .grid_read()
-                    .map(|g| (g.cols, g.rows, g.application_cursor_keys))
+                e.pane.grid_read().map(|g| {
+                    (
+                        g.cols,
+                        g.rows,
+                        g.application_cursor_keys,
+                        g.kitty_keyboard.flags(),
+                    )
+                })
             })
-            .unwrap_or((80, 24, false))
+            .unwrap_or((80, 24, false, 0))
     }
 
     /// Handle keyboard input while in passthrough mode.
     /// Returns `true` if the event was consumed and the caller should return.
-    fn handle_passthrough_key(&mut self, event: &winit::event::KeyEvent, app_cursor: bool) -> bool {
+    fn handle_passthrough_key(
+        &mut self,
+        event: &winit::event::KeyEvent,
+        app_cursor: bool,
+        kitty_flags: u8,
+    ) -> bool {
         if event.state == ElementState::Pressed
             && (self.modifiers.state().control_key()
                 || crate::input::keybindings::cmd_held(&self.modifiers))
@@ -536,7 +548,7 @@ impl App {
             self.tab_mut().passthrough = false;
             self.request_redraw();
         } else {
-            let action = handle_key_passthrough(event, &self.modifiers, app_cursor);
+            let action = handle_key_passthrough(event, &self.modifiers, app_cursor, kitty_flags);
             if let crate::input::keybindings::Action::SendToPty(bytes) = action {
                 self.do_send_to_pty(bytes);
             }
@@ -562,11 +574,11 @@ impl App {
         self.state.cursor_blink = true;
         self.state.blink_last = Instant::now();
 
-        let (grid_cols, grid_rows, app_cursor) = self.active_grid_params();
+        let (grid_cols, grid_rows, app_cursor, kitty_flags) = self.active_grid_params();
 
         // Passthrough mode: Ctrl+B exits, everything else goes straight to the PTY.
         if self.tab().passthrough {
-            self.handle_passthrough_key(&event, app_cursor);
+            self.handle_passthrough_key(&event, app_cursor, kitty_flags);
             return;
         }
 
@@ -581,6 +593,7 @@ impl App {
             grid_cols,
             grid_rows,
             app_cursor,
+            kitty_flags,
         );
         self.execute_action(action, event_loop);
     }

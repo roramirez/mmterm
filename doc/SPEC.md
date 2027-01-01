@@ -110,6 +110,63 @@ vim-style modal input, split panes, and multi-tab sessions.
 - Mode cycle: `Ctrl+.` (Insert → Normal → Visual → Insert).
 - `Ctrl+\` as alternative entry to Normal mode.
 
+### Kitty Keyboard Protocol
+
+Level 1 of the [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)
+("disambiguate escape codes", progressive enhancement flag `1`), so programs
+can tell apart keys the legacy encoding merges: `Shift+Enter` from `Enter`,
+`Ctrl+I` from `Tab`, `Ctrl+M` from `Enter`, `Ctrl+[` from `Esc`, and a lone
+`Esc` from the start of an escape sequence. Neovim, Helix, fish and Claude Code
+request it. Nothing changes for a program that does not ask for it.
+
+**Negotiation** (per pane; `KittyKeyboard` in `src/terminal/kitty_keyboard.rs`,
+dispatched from `csi_dispatch` in `src/terminal/parser.rs`):
+
+| Sequence | Effect |
+|---|---|
+| `CSI ? u` | query: replies `CSI ? flags u` with the flags in effect |
+| `CSI > flags u` | push the current flags and make `flags` current (default `0`) |
+| `CSI < n u` | pop `n` entries (default `1`); popping past the bottom turns everything off |
+| `CSI = flags ; mode u` | change the current flags: mode `1` replace (default), `2` add bits, `3` remove bits |
+
+- The main and the alternate screen keep separate stacks (`Grid.kitty_keyboard`
+  is the one of the screen being shown); each holds at most 8 saved entries and
+  drops the oldest on overflow. RIS (`ESC c`) clears both.
+- Only flag `1` is implemented. The other flag bits (`2` event types, `4`
+  alternate keys, `8` all keys as escape codes, `16` associated text) are
+  accepted and remembered but have no effect, and the query reply reports only
+  the flags in effect — `0` or `1`.
+
+**Encoding with flag 1** (`src/input/kitty_keys.rs`, pure functions). The
+modifier value is `1 + bitmask` with shift `1`, alt `2`, ctrl `4`:
+
+| Key | Sent |
+|---|---|
+| text key alone or with `Shift` | its text, as before |
+| text key with `Ctrl` and/or `Alt` | `CSI code ; mods u` — `code` is the unshifted, lowercase key (`Ctrl+Shift+A` → `CSI 97 ; 6 u`) |
+| `Enter`, `Tab`, `Backspace` alone | legacy `\r`, `\t`, `0x7f` |
+| `Enter`, `Tab`, `Backspace` with modifiers | `CSI 13 ; mods u`, `CSI 9 ; mods u`, `CSI 127 ; mods u` |
+| `Esc` | `CSI 27 u` (`CSI 27 ; mods u` with modifiers) |
+| arrows, `Home`, `End` | `CSI A/B/C/D/H/F` (`SS3` under DECCKM); with modifiers `CSI 1 ; mods A…` |
+| `Insert`, `Delete`, `PageUp`, `PageDown`, `F5`–`F12` | `CSI number ~`; with modifiers `CSI number ; mods ~` |
+| `F1`–`F4` | `SS3 P/Q/R/S`; with modifiers `CSI 1 ; mods P/Q/S`, and `CSI 13 ; mods ~` for `F3` |
+
+- The encoding is applied only to keys that are already on their way to the
+  PTY (`Action::SendToPty`): every mmterm shortcut — `Ctrl+W` chords,
+  `Ctrl+Shift` combinations, `Ctrl+Tab`, `Ctrl+Enter`, `Alt+1`..`9`,
+  `Shift+PageUp`, mode keys — resolves to another action first and behaves the
+  same with the protocol on or off. To send one of those keys to the program,
+  use passthrough mode (`Ctrl+B`): there `Ctrl+Enter` is `CSI 13 ; 5 u`.
+- `Cmd` shortcuts on macOS are not key reports: `Cmd+←` / `Cmd+→` /
+  `Cmd+Backspace` still send `Ctrl-A` / `Ctrl-E` / `Ctrl-U`, and Super is never
+  reported as a modifier.
+- `Option+←` / `Option+→` on macOS are reported as `Alt+arrow`
+  (`CSI 1 ; 3 D` / `CSI 1 ; 3 C`) instead of the readline `ESC b` / `ESC f`
+  translation used in legacy mode.
+- Not implemented: keypad keys are reported as their main-keyboard
+  equivalents, and lock keys, key release / repeat events, alternate key codes
+  and associated text are not reported.
+
 ### Command Palette
 - `Ctrl+Shift+P` — open the command palette overlay (works in all modes).
 - Type to filter the list of all available actions by label or internal code (case-insensitive substring).

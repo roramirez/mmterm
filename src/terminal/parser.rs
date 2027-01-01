@@ -128,6 +128,27 @@ impl Performer<'_> {
         2 - u8::from(set)
     }
 
+    /// Kitty keyboard protocol negotiation: `CSI > flags u` (push),
+    /// `CSI < n u` (pop), `CSI = flags ; mode u` (set) and `CSI ? u` (query).
+    /// Returns false for any other `u` sequence.
+    fn handle_kitty_keyboard(&mut self, intermediates: &[u8], p0: u16, p1: u16) -> bool {
+        let keyboard = &mut self.grid.kitty_keyboard;
+        match intermediates {
+            b">" => keyboard.push(p0),
+            b"<" => keyboard.pop(param_or_one(p0)),
+            // The mode defaults to 1 (replace the flags).
+            b"=" => keyboard.set(p0, p1.max(1)),
+            b"?" => {
+                let resp = format!("\x1b[?{}u", keyboard.flags());
+                self.grid
+                    .pending_responses
+                    .extend_from_slice(resp.as_bytes());
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn erase_partial_row(&mut self, row: usize, col_start: usize, col_end: usize) {
         let cols = self.grid.cols;
         let blank = self.grid.erase_cell();
@@ -321,6 +342,10 @@ impl Perform for Performer<'_> {
         let ps: Vec<u16> = groups.iter().map(|g| g[0]).collect();
         let p0 = ps.first().copied().unwrap_or(0);
         let p1 = ps.get(1).copied().unwrap_or(0);
+
+        if action == 'u' && self.handle_kitty_keyboard(intermediates, p0, p1) {
+            return;
+        }
 
         // All `?`-prefixed sequences (set/reset with h/l, and DECRQM query with
         // `$ p`) are handled together; vte reports the `$` in the intermediates.

@@ -1,3 +1,4 @@
+use super::kitty_keyboard::KittyKeyboard;
 use super::sixel::SixelImage;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -205,6 +206,11 @@ pub struct Grid {
     pub palette: [Color; 16],
     // DECCKM: when true, arrow keys send SS3 sequences (\eOA) instead of CSI (\e[A)
     pub application_cursor_keys: bool,
+    // Kitty keyboard protocol flags requested on the screen being shown.
+    pub kitty_keyboard: KittyKeyboard,
+    // The same for the other screen: the main and alternate screens keep
+    // separate stacks, swapped on entering / leaving the alternate screen.
+    kitty_keyboard_other_screen: KittyKeyboard,
     // DECTCEM: cursor visibility
     pub cursor_visible: bool,
     // DECSCUSR: cursor shape set by the running program
@@ -326,6 +332,8 @@ impl Grid {
             selection_color,
             palette,
             application_cursor_keys: false,
+            kitty_keyboard: KittyKeyboard::default(),
+            kitty_keyboard_other_screen: KittyKeyboard::default(),
             cursor_visible: true,
             cursor_shape: CursorShape::Block,
             default_cursor_shape: CursorShape::Block,
@@ -393,6 +401,7 @@ impl Grid {
         self.reset_sgr();
         self.charset_drawing = false;
         self.images.clear();
+        self.swap_kitty_keyboard_screens();
     }
 
     pub fn exit_alternate_screen(&mut self) {
@@ -434,7 +443,15 @@ impl Grid {
             self.row_wrapped.resize(self.rows, false);
             self.current_url = saved.current_url;
             self.images.clear();
+            self.swap_kitty_keyboard_screens();
         }
+    }
+
+    fn swap_kitty_keyboard_screens(&mut self) {
+        std::mem::swap(
+            &mut self.kitty_keyboard,
+            &mut self.kitty_keyboard_other_screen,
+        );
     }
 
     #[allow(dead_code)]
@@ -990,6 +1007,8 @@ impl Grid {
         self.mouse_mode = 0;
         self.mouse_sgr = false;
         self.application_cursor_keys = false;
+        self.kitty_keyboard.reset();
+        self.kitty_keyboard_other_screen.reset();
         self.charset_drawing = false;
         self.focus_report = false;
         self.shell_state = ShellState::Unknown;

@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- support the kitty keyboard protocol "disambiguate escape codes" level, so programs that request it (Neovim, Helix, fish, Claude Code) can tell Shift+Enter from Enter, Ctrl+I from Tab and Ctrl+[ from Esc
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content
 - add `window.cursor_style` to set the default cursor shape (block, beam, or underline)
 - DECRQM (`CSI ? Ps $ p`): report whether a DEC private mode is set/reset, so programs can detect support for modes such as synchronized output

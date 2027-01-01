@@ -1506,3 +1506,185 @@ fn decrqm_reports_synchronized_output() {
     p.process(b"\x1b[?2026h\x1b[?2026$p");
     assert_eq!(p.grid.pending_responses, b"\x1b[?2026;1$y");
 }
+
+// ── Kitty keyboard protocol negotiation ─────────────────────────────────────
+
+#[test]
+fn kitty_keyboard_query_reports_zero_by_default() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?u");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?0u");
+}
+
+#[test]
+fn kitty_keyboard_push_enables_flag_and_query_reports_it() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>1u\x1b[?u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    assert_eq!(p.grid.pending_responses, b"\x1b[?1u");
+}
+
+#[test]
+fn kitty_keyboard_push_without_flags_pushes_zero() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>1u\x1b[>u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    p.process(b"\x1b[<u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+}
+
+#[test]
+fn kitty_keyboard_pop_defaults_to_one_entry() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>1u\x1b[>0u\x1b[>0u");
+    p.process(b"\x1b[<u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    p.process(b"\x1b[<1u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    p.process(b"\x1b[<u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+}
+
+#[test]
+fn kitty_keyboard_pop_count_pops_several_entries() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>1u\x1b[>1u\x1b[>0u\x1b[>0u");
+    p.process(b"\x1b[<2u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    p.process(b"\x1b[<99u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+}
+
+#[test]
+fn kitty_keyboard_pop_on_empty_stack_is_harmless() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[<u\x1b[<5u\x1b[?u");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?0u");
+}
+
+#[test]
+fn kitty_keyboard_stack_is_bounded() {
+    let mut p = make_parser(80, 24);
+    for _ in 0..1000 {
+        p.process(b"\x1b[>1u");
+    }
+    assert_eq!(
+        p.grid.kitty_keyboard.depth(),
+        crate::terminal::kitty_keyboard::MAX_STACK
+    );
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    p.process(b"\x1b[<1000u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    assert_eq!(p.grid.kitty_keyboard.depth(), 0);
+}
+
+#[test]
+fn kitty_keyboard_set_defaults_to_replace_mode() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[=1u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    p.process(b"\x1b[=0u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    p.process(b"\x1b[=1;1u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    p.process(b"\x1b[=u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+}
+
+#[test]
+fn kitty_keyboard_set_modes_two_and_three_add_and_remove_bits() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[=4;1u"); // only an unsupported bit
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    p.process(b"\x1b[=1;2u"); // add flag 1
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    p.process(b"\x1b[=4;3u"); // remove the other bit
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    p.process(b"\x1b[=1;3u"); // remove flag 1
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    p.process(b"\x1b[=1;2u\x1b[=0;9u"); // unknown mode is ignored
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+}
+
+#[test]
+fn kitty_keyboard_query_masks_unsupported_flags() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>31u\x1b[?u");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?1u");
+    p.grid.pending_responses.clear();
+    p.process(b"\x1b[=30u\x1b[?u");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?0u");
+}
+
+#[test]
+fn kitty_keyboard_screens_have_separate_stacks() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>1u"); // main screen: flag 1
+    p.process(b"\x1b[?1049h"); // alternate screen starts clean
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    p.process(b"\x1b[?u");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?0u");
+    p.process(b"\x1b[<u"); // popping here must not touch the main stack
+    p.process(b"\x1b[?1049l");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    assert_eq!(p.grid.kitty_keyboard.depth(), 1);
+}
+
+#[test]
+fn kitty_keyboard_alternate_screen_flags_do_not_leak_to_main() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?1049h\x1b[>1u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    p.process(b"\x1b[?1049l");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    // The alternate screen keeps its own state for the next visit.
+    p.process(b"\x1b[?1049h");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+}
+
+#[test]
+fn kitty_keyboard_repeated_alternate_screen_enter_does_not_swap_twice() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>1u\x1b[?1049h\x1b[?1049h");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    p.process(b"\x1b[?1049l\x1b[?1049l");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+}
+
+#[test]
+fn kitty_keyboard_ris_resets_both_screens() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>1u\x1b[?1049h\x1b[>1u");
+    p.process(b"\x1bc");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    assert_eq!(p.grid.kitty_keyboard.depth(), 0);
+    p.process(b"\x1b[?1049h");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 0);
+    p.process(b"\x1b[?1049l\x1b[?u");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?0u");
+}
+
+#[test]
+fn kitty_keyboard_query_then_device_attributes_answers_in_order() {
+    // The detection handshake programs use: query, then DA as a sentinel.
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?u\x1b[c");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?0u\x1b[?1;0c");
+}
+
+#[test]
+fn plain_csi_u_does_not_touch_kitty_keyboard_state() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[>1u\x1b[u\x1b[5u");
+    assert_eq!(p.grid.kitty_keyboard.flags(), 1);
+    assert_eq!(p.grid.kitty_keyboard.depth(), 1);
+    assert!(p.grid.pending_responses.is_empty());
+}
+
+#[test]
+fn dec_private_modes_still_work_next_to_kitty_keyboard_query() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?1h\x1b[?u\x1b[?2004$p");
+    assert!(p.grid.application_cursor_keys);
+    assert_eq!(p.grid.pending_responses, b"\x1b[?0u\x1b[?2004;2$y");
+}
