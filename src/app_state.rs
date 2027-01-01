@@ -42,6 +42,10 @@ pub struct TabState {
     pub name: Option<String>,
     pub zoomed: bool,
     pub has_activity: bool,
+    /// The bell rang while the tab was not in front. Cleared on focus.
+    pub has_bell: bool,
+    /// A command failed while the tab was not in front. Cleared on focus.
+    pub has_failed: bool,
     pub bell_flash_start: Option<Instant>,
     pub bell_flash_until: Option<Instant>,
     pub bell_cooldown_until: Option<Instant>,
@@ -1122,6 +1126,8 @@ impl AppState {
             name: None,
             zoomed: false,
             has_activity: false,
+            has_bell: false,
+            has_failed: false,
             bell_flash_start: None,
             bell_flash_until: None,
             bell_cooldown_until: None,

@@ -62,6 +62,8 @@ fn empty_tab() -> TabState {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: None,
         bell_cooldown_until: None,

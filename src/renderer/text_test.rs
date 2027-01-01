@@ -9,6 +9,7 @@ use crate::dpi::Physical;
 use crate::terminal::Grid;
 use crate::terminal::grid::{Color, CursorShape, GridColors, ShellState};
 use crate::theme::default_theme;
+use crate::ui::tabs::TabMark;
 
 // ── Task 20 proxy tests — pure arithmetic, no rendering ──────────────────────
 
@@ -225,7 +226,7 @@ fn draw_pane_fills_background_color() {
         &[],
         &InputMode::Insert,
         false,
-        &[("shell".to_string(), true, false)],
+        &[("shell".to_string(), true, TabMark::None)],
         0,
         0,
         None,
@@ -273,7 +274,7 @@ fn draw_with_partial_opacity_does_not_panic() {
         &[],
         &InputMode::Insert,
         false,
-        &[("shell".to_string(), true, false)],
+        &[("shell".to_string(), true, TabMark::None)],
         0,
         0,
         None,
@@ -317,7 +318,7 @@ fn draw_with_partial_opacity_applies_alpha_inside_the_grid() {
         &[],
         &InputMode::Insert,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
         None,
@@ -366,8 +367,8 @@ fn draw_tab_bar_renders_without_panic() {
         &InputMode::Normal,
         false,
         &[
-            ("tab1".to_string(), true, false),
-            ("tab2".to_string(), false, true),
+            ("tab1".to_string(), true, TabMark::None),
+            ("tab2".to_string(), false, TabMark::Activity),
         ],
         0,
         0,
@@ -804,7 +805,7 @@ fn do_draw(r: &mut Renderer, panes: &[PaneView<'_>], mode: &InputMode) {
         &[],
         mode,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
         None,
@@ -976,7 +977,7 @@ fn draw_pane_osc8_link_paints_underline_without_hover() {
         &[],
         &InputMode::Insert,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
         None,
@@ -1072,7 +1073,7 @@ fn draw_pane_reverse_video_swaps_background_to_fg_color() {
         &[],
         &InputMode::Insert,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
         None,
@@ -1518,7 +1519,7 @@ fn pane_padding_leaves_top_left_corner_as_background() {
         &[],
         &InputMode::Insert,
         false,
-        &[("t".to_string(), true, false)],
+        &[("t".to_string(), true, TabMark::None)],
         0,
         0,
         None,
@@ -1704,7 +1705,7 @@ fn active_tab_label_bbox(scale: f64) -> (u32, u32, u32, u32, u32, u32) {
     r.draw_tab_bar(
         &mut buf,
         w,
-        &[(" mmterm ".to_string(), true, false)],
+        &[(" mmterm ".to_string(), true, TabMark::None)],
         &theme,
     );
 
@@ -1770,7 +1771,12 @@ fn active_badge_width(label: &str) -> u32 {
     let theme = default_theme();
     let (w, h) = (800u32, 200u32);
     let mut buf = vec![0u32; (w * h) as usize];
-    r.draw_tab_bar(&mut buf, w, &[(label.to_string(), true, false)], &theme);
+    r.draw_tab_bar(
+        &mut buf,
+        w,
+        &[(label.to_string(), true, TabMark::None)],
+        &theme,
+    );
     let badge_bg = color_u32(theme.badge);
     let row = &buf[(2 * w) as usize..(3 * w) as usize];
     let x0 = row.iter().position(|&p| p == badge_bg).unwrap();
@@ -1793,9 +1799,9 @@ fn draw_tab_bar_records_where_each_tab_was_drawn() {
     let (w, h) = (800u32, 200u32);
     let mut buf = vec![0u32; (w * h) as usize];
     let tabs = [
-        (" 1: one ".to_string(), false, false),
-        (" 2: two ".to_string(), true, false),
-        (" 3 ".to_string(), false, false),
+        (" 1: one ".to_string(), false, TabMark::None),
+        (" 2: two ".to_string(), true, TabMark::None),
+        (" 3 ".to_string(), false, TabMark::None),
     ];
     r.draw_tab_bar(&mut buf, w, &tabs, &theme);
 
@@ -1822,8 +1828,8 @@ fn draw_tab_bar_records_chevrons_when_tabs_overflow() {
     let theme = default_theme();
     let (w, h) = (300u32, 200u32);
     let mut buf = vec![0u32; (w * h) as usize];
-    let tabs: Vec<(String, bool, bool)> = (0..12)
-        .map(|i| (format!(" {}: some-tab ", i + 1), i == 6, false))
+    let tabs: Vec<crate::ui::tabs::TabTitle> = (0..12)
+        .map(|i| (format!(" {}: some-tab ", i + 1), i == 6, TabMark::None))
         .collect();
     r.draw_tab_bar(&mut buf, w, &tabs, &theme);
 
@@ -1842,8 +1848,66 @@ fn draw_tab_bar_with_no_tabs_clears_the_recorded_layout() {
     let mut r = make_renderer();
     let theme = default_theme();
     let mut buf = vec![0u32; 800 * 200];
-    r.draw_tab_bar(&mut buf, 800, &[(" 1 ".to_string(), true, false)], &theme);
+    r.draw_tab_bar(
+        &mut buf,
+        800,
+        &[(" 1 ".to_string(), true, TabMark::None)],
+        &theme,
+    );
     assert_eq!(r.tab_bar_layout.tabs.len(), 1);
     r.draw_tab_bar(&mut buf, 800, &[], &theme);
     assert!(r.tab_bar_layout.tabs.is_empty());
+}
+
+/// Pixels of `color` inside the tab bar after drawing one inactive tab with `mark`
+/// next to an active one.
+fn mark_pixels(mark: TabMark, color: u32, scale: f64) -> usize {
+    let mut r = make_renderer();
+    r.scale = crate::dpi::Scale::new(scale);
+    let theme = default_theme();
+    let (w, h) = (800u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    let tabs = [
+        (" 1: a ".to_string(), true, TabMark::None),
+        (" 2: b ".to_string(), false, mark),
+    ];
+    r.draw_tab_bar(&mut buf, w, &tabs, &theme);
+    let tab_h = r.scale.chrome(crate::ui::layout::TAB_BAR_H);
+    buf[..(tab_h * w) as usize]
+        .iter()
+        .filter(|&&p| p == color)
+        .count()
+}
+
+#[test]
+fn tab_marks_are_drawn_in_their_own_colour_and_shape() {
+    let theme = default_theme();
+    let red = color_u32(theme.palette[1]);
+    let yellow = color_u32(theme.palette[3]);
+    let dot = super::TAB_MARK_DOT as usize;
+
+    assert_eq!(mark_pixels(TabMark::None, red, 1.0), 0);
+    assert_eq!(mark_pixels(TabMark::None, yellow, 1.0), 0);
+
+    // Activity: a red square. Bell: the same square in yellow.
+    assert_eq!(mark_pixels(TabMark::Activity, red, 1.0), dot * dot);
+    assert_eq!(mark_pixels(TabMark::Activity, yellow, 1.0), 0);
+    assert_eq!(mark_pixels(TabMark::Bell, yellow, 1.0), dot * dot);
+    assert_eq!(mark_pixels(TabMark::Bell, red, 1.0), 0);
+
+    // Failed command: a red line as wide as the badge, so far more than a dot.
+    assert!(mark_pixels(TabMark::Failed, red, 1.0) > dot * dot * 2);
+    assert_eq!(mark_pixels(TabMark::Failed, yellow, 1.0), 0);
+}
+
+#[test]
+fn tab_marks_grow_with_the_display_scale() {
+    let theme = default_theme();
+    let red = color_u32(theme.palette[1]);
+    let yellow = color_u32(theme.palette[3]);
+    let dot = super::TAB_MARK_DOT as usize;
+    // At 2x the square has twice the side, so four times the pixels.
+    assert_eq!(mark_pixels(TabMark::Activity, red, 2.0), dot * dot * 4);
+    assert_eq!(mark_pixels(TabMark::Bell, yellow, 2.0), dot * dot * 4);
+    assert!(mark_pixels(TabMark::Failed, red, 2.0) > mark_pixels(TabMark::Failed, red, 1.0) * 2);
 }

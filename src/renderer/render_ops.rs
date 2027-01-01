@@ -139,7 +139,13 @@ impl App {
             return;
         }
 
-        self.state.tabs[self.state.active_tab].has_activity = false;
+        {
+            // The active tab is on screen: whatever it had to report is seen.
+            let tab = &mut self.state.tabs[self.state.active_tab];
+            tab.has_activity = false;
+            tab.has_bell = false;
+            tab.has_failed = false;
+        }
 
         let (separators, zoomed, active_id) = {
             let tab = &self.state.tabs[self.state.active_tab];

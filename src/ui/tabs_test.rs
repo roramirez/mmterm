@@ -604,3 +604,30 @@ fn wheel_over_the_bar_is_rate_limited() {
     assert!(tab_wheel_ready(Some(t0), t0 + TAB_WHEEL_INTERVAL));
     assert!(tab_wheel_ready(Some(t0), t0 + Duration::from_secs(1)));
 }
+
+// ── tab_mark ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn active_tab_never_has_a_mark() {
+    assert_eq!(tab_mark(true, true, true, true), TabMark::None);
+    assert_eq!(tab_mark(true, false, false, true), TabMark::None);
+}
+
+#[test]
+fn inactive_tab_without_events_has_no_mark() {
+    assert_eq!(tab_mark(false, false, false, false), TabMark::None);
+}
+
+#[test]
+fn each_event_alone_gives_its_own_mark() {
+    assert_eq!(tab_mark(false, false, false, true), TabMark::Activity);
+    assert_eq!(tab_mark(false, false, true, false), TabMark::Failed);
+    assert_eq!(tab_mark(false, true, false, false), TabMark::Bell);
+}
+
+#[test]
+fn bell_outranks_failure_which_outranks_activity() {
+    assert_eq!(tab_mark(false, true, true, true), TabMark::Bell);
+    assert_eq!(tab_mark(false, false, true, true), TabMark::Failed);
+    assert_eq!(tab_mark(false, true, false, true), TabMark::Bell);
+}

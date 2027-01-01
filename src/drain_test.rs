@@ -43,6 +43,8 @@ fn make_tab() -> TabState {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: None,
         bell_cooldown_until: None,
@@ -343,4 +345,64 @@ fn bell_flash_set_after_bell_effect() {
         }
     }
     assert!(got_bell, "expected Bell effect");
+}
+
+/// Two tabs (0 active, 1 inactive), one controllable pane each; returns the
+/// sender feeding the inactive tab's pane.
+fn two_tabs_feeding_inactive(app: &mut crate::App) -> crossbeam_channel::Sender<Vec<u8>> {
+    let (entry0, _tx0) = make_pane_entry();
+    let mut tab0 = make_tab();
+    tab0.active = 1;
+    tab0.panes.insert(1, entry0);
+    let (entry1, tx1) = make_pane_entry();
+    let mut tab1 = make_tab();
+    tab1.active = 1;
+    tab1.panes.insert(1, entry1);
+    app.state.tabs.clear();
+    app.state.tabs.push(tab0);
+    app.state.tabs.push(tab1);
+    app.state.active_tab = 0;
+    tx1
+}
+
+#[test]
+fn failed_command_flags_inactive_tab_and_success_clears_it() {
+    let Some(mut app) = make_app() else { return };
+    app.state.config.general.shell_integration = true;
+    let tx1 = two_tabs_feeding_inactive(&mut app);
+
+    tx1.send(b"\x1b]133;D;1\x07".to_vec()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    app.drain_effects();
+    assert!(app.state.tabs[1].has_failed);
+    assert!(!app.state.tabs[0].has_failed);
+
+    tx1.send(b"\x1b]133;D;0\x07".to_vec()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    app.drain_effects();
+    assert!(!app.state.tabs[1].has_failed);
+}
+
+#[test]
+fn failed_command_is_ignored_without_shell_integration() {
+    let Some(mut app) = make_app() else { return };
+    app.state.config.general.shell_integration = false;
+    let tx1 = two_tabs_feeding_inactive(&mut app);
+
+    tx1.send(b"\x1b]133;D;1\x07".to_vec()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    app.drain_effects();
+    assert!(!app.state.tabs[1].has_failed);
+}
+
+#[test]
+fn bell_flags_inactive_tab() {
+    let Some(mut app) = make_app() else { return };
+    let tx1 = two_tabs_feeding_inactive(&mut app);
+
+    tx1.send(b"\x07".to_vec()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    app.drain_effects();
+    assert!(app.state.tabs[1].has_bell);
+    assert!(!app.state.tabs[0].has_bell);
 }

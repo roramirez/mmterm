@@ -1399,3 +1399,23 @@ fn rep_repeats_most_recent_char_only() {
     assert_eq!(p.grid.cell(3, 0).c, 'b');
     assert_eq!(p.grid.cell(4, 0).c, ' ');
 }
+
+#[test]
+fn osc_133_d_with_a_code_queues_it_for_the_main_thread() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b]133;D;2\x07");
+    assert_eq!(p.grid.pending_command_exit, Some(2));
+    // A later success replaces it: the latest result is what gets reported.
+    p.process(b"\x1b]133;D;0\x07");
+    assert_eq!(p.grid.pending_command_exit, Some(0));
+}
+
+#[test]
+fn osc_133_d_without_a_code_queues_nothing() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b]133;D\x07");
+    assert_eq!(p.grid.pending_command_exit, None);
+    // Prompt and command start do not report a result either.
+    p.process(b"\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C\x07");
+    assert_eq!(p.grid.pending_command_exit, None);
+}

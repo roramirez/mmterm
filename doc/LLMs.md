@@ -132,6 +132,7 @@ struct TabState {
     metrics: FontMetrics,       // session-only, NOT saved to config
     name: Option<String>,
     zoomed: bool,               // session-only, NOT saved to config
+    has_activity / has_bell / has_failed: bool, // unseen events on an inactive tab; cleared in redraw()
     bell_flash_start: Option<Instant>,   // set on BEL; drives fade intensity
     bell_flash_until: Option<Instant>,   // expiry for next_bell_wakeup scheduling
     bell_cooldown_until: Option<Instant>, // 500 ms guard against repeated BELs
@@ -318,7 +319,7 @@ Color sources in the renderer:
 - Mode badges (NORMAL/INSERT/VISUAL/SEARCH): `theme.palette[4/2/5/3]`
 - Scrollbar thumb (scrolled / live): `theme.palette[4]` / `theme.scrollbar`
 - Hyperlink underline: `theme.palette[4]`
-- Activity dot, REC badge: `theme.palette[1]`
+- Tab markers (`ui::tabs::TabMark`, inactive tabs only): activity square and failed-command line `theme.palette[1]`, bell square `theme.palette[3]`; REC badge `theme.palette[1]`
 
 Adding a new theme-driven color: add the field to `ResolvedTheme`,
 add it to `ThemeFile` (optional), provide a palette-derived default in
