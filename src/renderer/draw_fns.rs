@@ -23,6 +23,7 @@ pub(super) static BLANK_CELL: Cell = Cell {
     wide: false,
     wide_cont: false,
     url: None,
+    marks: None,
 };
 
 pub(super) fn get_cell(grid: &Grid, scroll_offset: usize, row: usize, col: usize) -> &Cell {
@@ -106,7 +107,7 @@ pub(super) fn cell_out_of_pane_bounds(
 }
 
 pub(super) fn should_draw_glyph(cell: &Cell, blink_visible: bool) -> bool {
-    cell.c != ' ' && (!cell.blink || blink_visible)
+    (cell.c != ' ' || cell.marks.is_some()) && (!cell.blink || blink_visible)
 }
 
 pub(super) fn cell_url_hovered(cell_url: Option<&str>, hovered_url: Option<&str>) -> bool {

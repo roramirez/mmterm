@@ -4,6 +4,7 @@ use super::glyph::GlyphCache;
 use crate::dpi::Physical;
 use crate::input::InputMode;
 use crate::terminal::grid::{Cell, CursorShape, ShellState};
+use crate::terminal::marks;
 use crate::terminal::sixel::SixelImage;
 use crate::terminal::{Color, Grid};
 use crate::theme::ResolvedTheme;
@@ -368,10 +369,96 @@ impl Renderer {
         m: &FontMetrics,
         clip: [u32; 4],
     ) {
-        let info = self.glyphs.get(cell.c, m.font_px, cell.bold, cell.italic);
+        let Some(mark_id) = cell.marks else {
+            self.draw_char_glyph(
+                buf,
+                buf_width,
+                cell,
+                cell.c,
+                false,
+                cell_x,
+                cell_y,
+                draw_w,
+                fg,
+                bg32,
+                pane_is_active,
+                dim_factor,
+                m,
+                clip,
+            );
+            return;
+        };
+        // Base with combining marks: draw the precomposed character when there
+        // is one, then any mark left over on top of the same cell.
+        let (base, overlay) = marks::compose(cell.c, marks::text(mark_id));
+        if base != ' ' {
+            self.draw_char_glyph(
+                buf,
+                buf_width,
+                cell,
+                base,
+                false,
+                cell_x,
+                cell_y,
+                draw_w,
+                fg,
+                bg32,
+                pane_is_active,
+                dim_factor,
+                m,
+                clip,
+            );
+        }
+        for mark in overlay {
+            // A mark no font has would draw a tofu box over the base.
+            if !self.glyphs.has_glyph(mark) {
+                continue;
+            }
+            self.draw_char_glyph(
+                buf,
+                buf_width,
+                cell,
+                mark,
+                true,
+                cell_x,
+                cell_y,
+                draw_w,
+                fg,
+                bg32,
+                pane_is_active,
+                dim_factor,
+                m,
+                clip,
+            );
+        }
+    }
+
+    /// Draw the glyph of `c` in the cell at (`cell_x`, `cell_y`) with the
+    /// cell's bold/italic attributes. `centered` places the glyph in the
+    /// middle of the cell instead of at its left edge; combining marks use it
+    /// because their bitmap carries no horizontal offset of its own.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_char_glyph(
+        &mut self,
+        buf: &mut [u32],
+        buf_width: u32,
+        cell: &Cell,
+        c: char,
+        centered: bool,
+        cell_x: u32,
+        cell_y: u32,
+        draw_w: u32,
+        fg: Color,
+        bg32: u32,
+        pane_is_active: bool,
+        dim_factor: f32,
+        m: &FontMetrics,
+        clip: [u32; 4],
+    ) {
+        let info = self.glyphs.get(c, m.font_px, cell.bold, cell.italic);
         let glyph_top = m.baseline as i32 - (info.height as i32 + info.ymin);
         let y_offset = glyph_top.max(0) as u32;
-        let x_base = if info.color && info.width < draw_w {
+        let x_base = if (info.color || centered) && info.width < draw_w {
             cell_x + (draw_w - info.width) / 2
         } else {
             cell_x

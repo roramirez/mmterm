@@ -1,3 +1,4 @@
+use super::marks::{self, MarkId};
 use super::sixel::SixelImage;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -86,6 +87,26 @@ pub struct Cell {
     pub wide_cont: bool,
     /// OSC 8 hyperlink URI, shared across all cells in the same link span.
     pub url: Option<Arc<String>>,
+    /// Zero-width characters written after `c` (combining accents, variation
+    /// selectors, ZWJ), interned so the field costs two bytes and no clone.
+    pub marks: Option<MarkId>,
+}
+
+impl Cell {
+    /// Append this cell's text — the base character followed by its marks in
+    /// the order they were written — to `out`.
+    pub fn push_text(&self, out: &mut String) {
+        out.push(self.c);
+        if let Some(id) = self.marks {
+            out.push_str(marks::text(id));
+        }
+    }
+
+    /// The one character standing for this cell where text is indexed by
+    /// column: the precomposed form when base and marks fold into one.
+    pub fn display_char(&self) -> char {
+        marks::display_char(self.c, self.marks)
+    }
 }
 
 impl Default for Cell {
@@ -105,6 +126,7 @@ impl Default for Cell {
             wide: false,
             wide_cont: false,
             url: None,
+            marks: None,
         }
     }
 }
@@ -125,6 +147,7 @@ fn cell_with_colors(c: char, fg: Color, bg: Color) -> Cell {
         wide: false,
         wide_cont: false,
         url: None,
+        marks: None,
     }
 }
 
@@ -446,7 +469,8 @@ impl Grid {
     /// Wide-continuation placeholders are never trimmed (they pair with the
     /// preceding wide cell).
     fn trim_line(line: &mut Vec<Cell>, default_bg: Color) {
-        while matches!(line.last(), Some(c) if c.c == ' ' && c.bg == default_bg && !c.wide_cont) {
+        while matches!(line.last(), Some(c) if c.c == ' ' && c.bg == default_bg && !c.wide_cont && c.marks.is_none())
+        {
             line.pop();
         }
     }
@@ -699,7 +723,11 @@ impl Grid {
 
     pub fn write_char(&mut self, c: char) {
         use unicode_width::UnicodeWidthChar;
-        let char_cols = UnicodeWidthChar::width(c).unwrap_or(1).max(1);
+        let char_cols = match UnicodeWidthChar::width(c) {
+            Some(0) => return self.attach_mark(c),
+            Some(w) => w,
+            None => 1,
+        };
         // Remember the original (pre-charset-translation) char so REP can re-feed it
         self.last_printed = Some(c);
 
@@ -736,6 +764,25 @@ impl Grid {
         if !self.autowrap {
             self.cursor_col = self.cursor_col.min(self.max_col());
         }
+    }
+
+    /// Attach a zero-width character (combining accent, variation selector,
+    /// ZWJ) to the cell written just before the cursor. The cursor does not
+    /// move. After a wide character the mark goes on its left half.
+    ///
+    /// With the cursor at column 0 there is no previous cell on the row, so
+    /// the mark is dropped: the cell under the cursor holds unrelated (often
+    /// stale) content that the mark must not decorate.
+    fn attach_mark(&mut self, c: char) {
+        let row = self.cursor_row;
+        let Some(mut col) = self.cursor_col.min(self.cols).checked_sub(1) else {
+            return;
+        };
+        if col > 0 && self.cell(col, row).wide_cont {
+            col -= 1;
+        }
+        let cell = self.cell_mut(col, row);
+        cell.marks = marks::append(cell.marks, c);
     }
 
     pub fn advance_row(&mut self) {
@@ -827,41 +874,48 @@ impl Grid {
     ) -> String {
         let mut line = String::new();
         for col in col_start..=col_end {
-            if let Some(c) = self.cell_char_at(row, col, scroll_offset) {
-                line.push(c);
+            match self.viewport_cell(row, col, scroll_offset) {
+                Some(Some(cell)) => cell.push_text(&mut line),
+                Some(None) => line.push(' '),
+                None => {}
             }
         }
         line
     }
 
-    fn scrollback_char_at(&self, abs_row: usize, col: usize) -> Option<char> {
+    /// Cell at an absolute row (scrollback first, then the live grid). The
+    /// inner `None` is a column past the end of a short scrollback row, which
+    /// reads as a blank; the outer `None` is a row below the live grid.
+    fn scrollback_cell_at(&self, abs_row: usize, col: usize) -> Option<Option<&Cell>> {
         let sb_len = self.scrollback.len();
         if abs_row < sb_len {
-            let line = &self.scrollback[abs_row];
-            Some(if col < line.len() { line[col].c } else { ' ' })
+            Some(self.scrollback[abs_row].get(col))
         } else {
             let live = abs_row.saturating_sub(sb_len);
-            (live < self.rows).then(|| self.cell(col, live).c)
+            (live < self.rows).then(|| Some(self.cell(col, live)))
         }
     }
 
-    pub(crate) fn cell_char_at(
-        &self,
-        row: usize,
-        col: usize,
-        scroll_offset: usize,
-    ) -> Option<char> {
+    /// Cell at a viewport position, honouring `scroll_offset`. See
+    /// [`Self::scrollback_cell_at`] for the two levels of `Option`.
+    fn viewport_cell(&self, row: usize, col: usize, scroll_offset: usize) -> Option<Option<&Cell>> {
         if col >= self.cols {
             return None;
         }
         let sb_start = self.scrollback.len().saturating_sub(scroll_offset);
         if scroll_offset > 0 {
-            self.scrollback_char_at(sb_start + row, col)
+            self.scrollback_cell_at(sb_start + row, col)
         } else if row < self.rows {
-            Some(self.cell(col, row).c)
+            Some(Some(self.cell(col, row)))
         } else {
             None
         }
+    }
+
+    /// Base character at a viewport position (marks are not included).
+    pub fn cell_char_at(&self, row: usize, col: usize, scroll_offset: usize) -> Option<char> {
+        self.viewport_cell(row, col, scroll_offset)
+            .map(|cell| cell.map_or(' ', |c| c.c))
     }
 
     pub fn max_row(&self) -> usize {

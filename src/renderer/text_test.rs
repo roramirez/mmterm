@@ -1,6 +1,6 @@
 use super::{
     PaneView, Renderer, blend, cell_url_hovered, color_u32, dim_color, get_cell, mode_style,
-    natural_cell,
+    natural_cell, should_draw_glyph,
 };
 use crate::InputMode;
 use crate::config::Config;
@@ -2002,4 +2002,101 @@ fn mode_style_reports_v_line_for_linewise_visual() {
     assert_eq!(charwise_label, "VISUAL");
     assert_eq!(linewise_label, "V-LINE");
     assert_eq!(charwise_color, linewise_color);
+}
+
+// ── Combining marks ───────────────────────────────────────────────────────────
+
+/// Render a small grid holding `text` at the top-left and return the frame.
+fn render_text(r: &mut Renderer, text: &str) -> Vec<u32> {
+    let m = r.make_metrics(Physical(16.0));
+    let mut grid = make_grid(20, 4);
+    for c in text.chars() {
+        grid.write_char(c);
+    }
+    let pane = PaneView {
+        grid: &grid,
+        rect: [0, 22, 400, 200 - 44],
+        scroll_offset: 0,
+        is_active: true,
+        show_cursor: false,
+        blink_visible: true,
+        search_matches: &[],
+        search_current: None,
+        hovered_url: None,
+        cursor_shape: CursorShape::Block,
+        metrics: &m,
+    };
+    let mut buf = vec![0u32; 400 * 200];
+    let theme = default_theme();
+    r.draw(
+        &mut buf,
+        400,
+        200,
+        &[pane],
+        &[],
+        &InputMode::Insert,
+        false,
+        &[("shell".to_string(), true, TabMark::None)],
+        0,
+        0,
+        false,
+        None,
+        None,
+        0.55,
+        None,
+        false,
+        false,
+        ShellState::Unknown,
+        None,
+        &theme,
+        None,
+        None,
+        1.0,
+    );
+    buf
+}
+
+#[test]
+fn decomposed_letter_renders_like_the_precomposed_one() {
+    let mut r = make_renderer();
+    let decomposed = render_text(&mut r, "cancio\u{0301}n");
+    let precomposed = render_text(&mut r, "canción");
+    assert!(decomposed == precomposed, "frames differ");
+}
+
+#[test]
+fn decomposed_letter_does_not_render_like_the_bare_base() {
+    let mut r = make_renderer();
+    let decomposed = render_text(&mut r, "cancio\u{0301}n");
+    let bare = render_text(&mut r, "cancion");
+    assert!(decomposed != bare, "the accent was not drawn");
+}
+
+#[test]
+fn mark_without_precomposed_form_is_drawn_over_its_base() {
+    let mut r = make_renderer();
+    if !r.glyphs.has_glyph('\u{0301}') {
+        // No installed font has the mark: the base is drawn alone.
+        return;
+    }
+    let with_mark = render_text(&mut r, "x\u{0301}y");
+    let bare = render_text(&mut r, "xy");
+    assert!(with_mark != bare, "the overlay mark was not drawn");
+}
+
+#[test]
+fn invisible_marks_do_not_change_the_frame() {
+    let mut r = make_renderer();
+    let with_zwj = render_text(&mut r, "a\u{200D}b");
+    let bare = render_text(&mut r, "ab");
+    assert!(with_zwj == bare, "a ZWJ must draw nothing");
+}
+
+#[test]
+fn should_draw_glyph_for_a_space_that_carries_a_mark() {
+    let mut grid = make_grid(5, 2);
+    grid.write_char(' ');
+    assert!(!should_draw_glyph(grid.cell(0, 0), true));
+    grid.write_char('\u{0301}');
+    assert!(should_draw_glyph(grid.cell(0, 0), true));
 }

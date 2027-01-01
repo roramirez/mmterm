@@ -190,3 +190,64 @@ fn extract_clamps_to_grid_cols() {
     let text = extract_match_text(&g, sb_len, 3, 10);
     assert_eq!(text.len(), 2); // cols 3 and 4
 }
+
+// ── Combining marks ───────────────────────────────────────────────────────────
+
+fn write_str(g: &mut Grid, s: &str) {
+    for c in s.chars() {
+        g.write_char(c);
+    }
+}
+
+#[test]
+fn precomposed_query_finds_decomposed_text() {
+    let mut g = make_grid(20, 3);
+    write_str(&mut g, "la cancio\u{0301}n.txt");
+    let matches = compute_search_matches(&g, "canción", false);
+    assert_eq!(matches, vec![(g.scrollback.len(), 3, 7)]);
+}
+
+#[test]
+fn decomposed_query_finds_decomposed_text() {
+    let mut g = make_grid(20, 3);
+    write_str(&mut g, "la cancio\u{0301}n.txt");
+    let matches = compute_search_matches(&g, "cancio\u{0301}n", false);
+    assert_eq!(matches, vec![(g.scrollback.len(), 3, 7)]);
+}
+
+#[test]
+fn match_columns_after_a_mark_are_cell_columns() {
+    let mut g = make_grid(20, 3);
+    write_str(&mut g, "e\u{0301}e\u{0301} txt");
+    let matches = compute_search_matches(&g, "txt", false);
+    assert_eq!(matches, vec![(g.scrollback.len(), 3, 3)]);
+}
+
+#[test]
+fn mark_without_precomposed_form_matches_on_the_base() {
+    let mut g = make_grid(20, 3);
+    write_str(&mut g, "ax\u{0301}b");
+    let matches = compute_search_matches(&g, "axb", false);
+    assert_eq!(matches, vec![(g.scrollback.len(), 0, 3)]);
+}
+
+#[test]
+fn search_finds_marked_text_in_scrollback() {
+    let mut g = make_grid(20, 2);
+    write_str(&mut g, "cancio\u{0301}n");
+    g.scroll_up(1);
+    let matches = compute_search_matches(&g, "canción", false);
+    assert_eq!(matches, vec![(0, 0, 7)]);
+}
+
+#[test]
+fn extract_match_text_returns_base_and_marks() {
+    let mut g = make_grid(20, 2);
+    write_str(&mut g, "la cancio\u{0301}n");
+    assert_eq!(
+        extract_match_text(&g, g.scrollback.len(), 3, 7),
+        "cancio\u{0301}n"
+    );
+    g.scroll_up(1);
+    assert_eq!(extract_match_text(&g, 0, 3, 7), "cancio\u{0301}n");
+}

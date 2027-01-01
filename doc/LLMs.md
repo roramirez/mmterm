@@ -16,6 +16,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/terminal/grid.rs` | `Grid`, `Cell`, `Color` — VT cell grid + scrollback |
 | `src/terminal/grid_persist.rs` | `impl Grid` — `scrollback_as_text`, `restore_screen`; plain-text save/restore for session persistence |
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
+| `src/terminal/marks.rs` | `MarkId` — interned combining marks of a cell; `append`, `text`, `compose` |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
 | `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization |
 | `src/ui/layout.rs` | `Layout`, `SplitDir`, `Node` (binary-tree pane splits) |
@@ -121,6 +122,15 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - Renderer draws cells with a non-None URL with blue underline (`#89b4fa`)
 - `App.hovered_url: Option<String>` — updated on `CursorMoved`; cursor switches to `Pointer` when hovering a link
 - Left-click on a linked cell opens the URL via `xdg-open` (Linux) / `open` (macOS)
+
+## Combining Characters (implemented)
+
+- `Cell.marks: Option<MarkId>` — zero-width characters written after `Cell.c`; two bytes, `Cell` stays 32 bytes and clones without touching the heap
+- `terminal::marks` keeps the mark strings in a process-wide intern table (grow-only, at most 65 535 sequences of at most `MAX_MARKS_PER_CELL = 8` chars)
+- `Grid::write_char` sends a width-0 char to `attach_mark`: it goes on the cell left of the cursor (the left half of a wide char), the cursor does not move, `last_printed` is untouched; at column 0 it is dropped
+- read a cell's text with `Cell::push_text(&mut String)` (base + marks) — never `cell.c` alone when producing text for the user (copy, session save, copy-match)
+- `Cell::display_char()` — one char per cell for column-indexed text (search): the precomposed form when there is one, else the base
+- renderer `draw_glyph`: `marks::compose(base, marks)` → precomposed char + leftover visible marks, each drawn centred over the cell when `GlyphCache::has_glyph`
 
 ## Core Types (abbreviated)
 
@@ -271,6 +281,7 @@ grid.resize(cols, rows)
 grid.enter_alternate_screen()
 grid.exit_alternate_screen()
 grid.selected_text(sc, sr, ec, er) -> String
+cell.push_text(&mut s)            // base char + combining marks
 grid.palette[n]                   // ANSI color 0–15 — never hardcode RGB
 grid.cols, grid.rows
 ```

@@ -219,6 +219,12 @@ impl GlyphCache {
         self.cache.get(&key).unwrap()
     }
 
+    /// Whether the primary font or a fallback has an outline glyph for `c`
+    /// (emoji renderers are not consulted).
+    pub fn has_glyph(&self, c: char) -> bool {
+        self.font.has_glyph(c) || self.fallbacks.iter().any(|fb| fb.has_glyph(c))
+    }
+
     /// Measure metrics for a character without caching the bitmap.
     pub fn metrics(&self, c: char, px: f32, bold: bool) -> Metrics {
         let font = if bold { &self.bold_font } else { &self.font };
