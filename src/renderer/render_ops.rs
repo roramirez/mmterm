@@ -51,6 +51,13 @@ pub(super) fn draw_overlays(
     if state.quit_pending {
         renderer.draw_quit_confirm(pixels, w, h, &state.theme);
     }
+    if state.close_tab_pending {
+        let pane_count = state
+            .tabs
+            .get(state.active_tab)
+            .map_or(0, |t| t.panes.len());
+        renderer.draw_close_tab_confirm(pixels, w, h, pane_count, &state.theme);
+    }
     if matches!(state.mode(), InputMode::QuitSave) {
         renderer.draw_save_session_confirm(pixels, w, h, &state.theme);
     }
@@ -132,7 +139,13 @@ impl App {
             return;
         }
 
-        self.state.tabs[self.state.active_tab].has_activity = false;
+        {
+            // The active tab is on screen: whatever it had to report is seen.
+            let tab = &mut self.state.tabs[self.state.active_tab];
+            tab.has_activity = false;
+            tab.has_bell = false;
+            tab.has_failed = false;
+        }
 
         let (separators, zoomed, active_id) = {
             let tab = &self.state.tabs[self.state.active_tab];
@@ -297,8 +310,19 @@ impl App {
     pub(crate) fn handle_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_update();
         let exited = self.drain_effects();
-        for (tab_idx, pane_id) in exited {
-            self.close_pane_on_tab(tab_idx, pane_id, event_loop);
+        if !exited.is_empty() {
+            let focused_before = self.state.tabs[self.state.active_tab].active;
+            for (_, pane_id) in exited {
+                self.close_exited_pane(pane_id, event_loop);
+            }
+            // Focus moved because the focused pane is gone: tell the pane that
+            // took its place (the keyboard paths do this in `execute_action`).
+            if let Some(tab) = self.state.tabs.get(self.state.active_tab)
+                && tab.active != focused_before
+            {
+                let (tab_idx, pane_id) = (self.state.active_tab, tab.active);
+                self.send_pane_focus_seq(tab_idx, pane_id, true);
+            }
         }
         self.redraw();
     }

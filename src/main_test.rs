@@ -6,31 +6,9 @@ use std::time::{Duration, Instant};
 fn make_event_loop() -> Option<winit::event_loop::EventLoop<()>> {
     #[cfg(target_os = "linux")]
     {
-        use winit::event_loop::EventLoopBuilder;
-
-        // Try X11 first
-        #[cfg(feature = "x11")]
-        {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            if let Ok(el) = EventLoopBuilder::new().with_any_thread(true).build() {
-                return Some(el);
-            }
-        }
-
-        // Try Wayland
-        #[cfg(feature = "wayland")]
-        {
-            use winit::platform::wayland::EventLoopBuilderExtWayland;
-            if let Ok(el) = EventLoopBuilder::new().with_any_thread(true).build() {
-                return Some(el);
-            }
-        }
-
-        // Try X11 unconditionally via the trait (always compiled on Linux)
-        {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            EventLoopBuilder::new().with_any_thread(true).build().ok()
-        }
+        use winit::event_loop::EventLoop;
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        EventLoop::builder().with_any_thread(true).build().ok()
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -367,6 +345,8 @@ fn next_bell_wakeup_no_active_bell_returns_default() {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: None,
         bell_cooldown_until: None,
@@ -392,6 +372,8 @@ fn next_bell_wakeup_active_bell_returns_earlier() {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: Some(bell_expiry),
         bell_cooldown_until: None,
@@ -422,6 +404,8 @@ fn next_bell_wakeup_returns_earliest_of_multiple() {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: expiry,
         bell_cooldown_until: None,

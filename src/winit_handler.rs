@@ -116,6 +116,8 @@ impl ApplicationHandler for App {
 
         self.surface = Some(surface);
         self.window = Some(window.clone());
+        #[cfg(target_os = "macos")]
+        crate::macos_menu::install(self.proxy.clone());
         window.request_redraw();
     }
 
@@ -148,10 +150,10 @@ impl ApplicationHandler for App {
                 self.handle_cursor_moved(position.x, position.y);
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                self.handle_mouse_input(state, button);
+                self.handle_mouse_input(state, button, event_loop);
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                self.handle_mouse_wheel(delta);
+                self.handle_mouse_wheel(delta, event_loop);
             }
             WindowEvent::RedrawRequested => {
                 self.handle_redraw_requested(event_loop);
@@ -166,8 +168,9 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
         self.wakeup_pending.store(false, Ordering::Release);
+        self.run_menu_commands(event_loop);
         if let Some(window) = &self.window {
             window.request_redraw();
         }

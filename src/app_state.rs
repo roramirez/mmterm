@@ -42,6 +42,10 @@ pub struct TabState {
     pub name: Option<String>,
     pub zoomed: bool,
     pub has_activity: bool,
+    /// The bell rang while the tab was not in front. Cleared on focus.
+    pub has_bell: bool,
+    /// A command failed while the tab was not in front. Cleared on focus.
+    pub has_failed: bool,
     pub bell_flash_start: Option<Instant>,
     pub bell_flash_until: Option<Instant>,
     pub bell_cooldown_until: Option<Instant>,
@@ -80,11 +84,17 @@ pub enum AppEffect {
 pub struct AppState {
     pub tabs: Vec<TabState>,
     pub active_tab: usize,
+    /// The tab that was in front before the active one, for `Action::LastTab`.
+    pub last_tab: Option<usize>,
     pub next_pane_id: usize,
     pub cursor_blink: bool,
     pub blink_last: Instant,
     pub ctrl_w_pending: bool,
     pub quit_pending: bool,
+    /// The "close this tab and its panes?" dialog is open for the active tab.
+    pub close_tab_pending: bool,
+    /// When the wheel over the tab bar last switched tabs (rate limit).
+    pub tab_wheel_last: Option<Instant>,
     pub config: Config,
     pub config_panel: Option<ConfigPanel>,
     pub clipboard: Option<Clipboard>,
@@ -144,11 +154,14 @@ impl AppState {
         Self {
             tabs: Vec::new(),
             active_tab: 0,
+            last_tab: None,
             next_pane_id: 0,
             cursor_blink: true,
             blink_last: Instant::now(),
             ctrl_w_pending: false,
             quit_pending: false,
+            close_tab_pending: false,
+            tab_wheel_last: None,
             config_panel: None,
             clipboard: Clipboard::new().ok(),
             mouse_pos: None,
@@ -195,20 +208,42 @@ impl AppState {
         }
     }
 
-    pub fn next_tab(&mut self) {
-        self.active_tab = crate::ui::tabs::next_tab_index(self.active_tab, self.tabs.len());
+    /// Bring the tab at `idx` to the front, remembering the one it replaces
+    /// as the last used tab. No-op when it is already in front or out of range.
+    pub fn set_active_tab(&mut self, idx: usize) {
+        if idx >= self.tabs.len() || idx == self.active_tab {
+            return;
+        }
+        self.last_tab = Some(self.active_tab);
+        self.active_tab = idx;
         self.on_active_tab_changed();
     }
 
+    pub fn next_tab(&mut self) {
+        self.set_active_tab(crate::ui::tabs::next_tab_index(
+            self.active_tab,
+            self.tabs.len(),
+        ));
+    }
+
     pub fn prev_tab(&mut self) {
-        self.active_tab = crate::ui::tabs::prev_tab_index(self.active_tab, self.tabs.len());
-        self.on_active_tab_changed();
+        self.set_active_tab(crate::ui::tabs::prev_tab_index(
+            self.active_tab,
+            self.tabs.len(),
+        ));
+    }
+
+    /// Switch to the last used tab; pressing it again comes back.
+    pub fn go_to_last_tab(&mut self) {
+        if let Some(idx) = self.last_tab {
+            self.set_active_tab(idx);
+        }
     }
 
     /// Called whenever the *focused* tab changes (not on tab reordering). The
     /// global `search_matches`/`search_current` describe only the active tab's
     /// grid, so drop them; recompute if the newly-focused tab is in Search mode.
-    fn on_active_tab_changed(&mut self) {
+    pub(crate) fn on_active_tab_changed(&mut self) {
         self.search_matches.clear();
         self.search_current = 0;
         if matches!(self.mode(), InputMode::Search { .. }) {
@@ -220,6 +255,8 @@ impl AppState {
         let new = crate::ui::tabs::move_tab_index(self.active_tab, self.tabs.len(), true);
         if new != self.active_tab {
             self.tabs.swap(self.active_tab, new);
+            self.last_tab =
+                crate::ui::tabs::last_tab_after_swap(self.last_tab, self.active_tab, new);
             self.active_tab = new;
         }
     }
@@ -228,6 +265,8 @@ impl AppState {
         let new = crate::ui::tabs::move_tab_index(self.active_tab, self.tabs.len(), false);
         if new != self.active_tab {
             self.tabs.swap(self.active_tab, new);
+            self.last_tab =
+                crate::ui::tabs::last_tab_after_swap(self.last_tab, self.active_tab, new);
             self.active_tab = new;
         }
     }
@@ -618,8 +657,7 @@ impl AppState {
 
     fn do_go_to_tab(&mut self, idx: usize) -> Vec<AppEffect> {
         if idx < self.tabs.len() {
-            self.active_tab = idx;
-            self.on_active_tab_changed();
+            self.set_active_tab(idx);
             vec![AppEffect::Redraw]
         } else {
             vec![]
@@ -710,7 +748,7 @@ impl AppState {
             Action::SplitH => vec![AppEffect::SplitPane(SplitDir::H)],
             Action::SplitV => vec![AppEffect::SplitPane(SplitDir::V)],
             Action::AutoSplit => vec![AppEffect::AutoSplitPane],
-            Action::ClosePane => vec![AppEffect::ClosePane],
+            Action::ClosePane => self.do_close_pane(),
             Action::FocusLeft => {
                 self.focus_dir(-1, 0);
                 vec![AppEffect::Redraw]
@@ -742,6 +780,10 @@ impl AppState {
                 self.prev_tab();
                 vec![AppEffect::Redraw]
             }
+            Action::LastTab => {
+                self.go_to_last_tab();
+                vec![AppEffect::Redraw]
+            }
             Action::GoToTab(idx) => self.do_go_to_tab(idx),
             Action::MoveTabLeft => {
                 self.move_tab_left();
@@ -751,7 +793,7 @@ impl AppState {
                 self.move_tab_right();
                 vec![AppEffect::Redraw]
             }
-            Action::CloseTab => vec![AppEffect::CloseTab],
+            Action::CloseTab => self.do_close_tab(),
             Action::RenameTab => {
                 self.do_rename_tab();
                 vec![AppEffect::Redraw]
@@ -919,13 +961,28 @@ impl AppState {
                 b.pop();
                 self.tab_mut().mode = InputMode::RenameTab { buf: b };
             }
-            Key::Character(s) => {
-                let mut b = buf;
-                b.push_str(s);
-                self.tab_mut().mode = InputMode::RenameTab { buf: b };
-            }
+            // The space bar arrives as a named key, not as a character.
+            Key::Named(NamedKey::Space) => self.rename_insert_text(" "),
+            Key::Character(s) => self.rename_insert_text(s),
             _ => {}
         }
+    }
+
+    /// Append typed or pasted text to the tab-rename prompt. No-op outside it.
+    pub(crate) fn rename_insert_text(&mut self, text: &str) {
+        if let InputMode::RenameTab { buf } = self.mode() {
+            let mut b = buf.clone();
+            b.push_str(&crate::ui::tabs::rename_input_text(text));
+            self.tab_mut().mode = InputMode::RenameTab { buf: b };
+        }
+    }
+
+    /// Index of the tab that currently holds `pane_id` (pane ids are unique
+    /// across tabs).
+    pub(crate) fn tab_of_pane(&self, pane_id: usize) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|t| t.panes.contains_key(&pane_id))
     }
 
     fn do_search_next(&mut self) {
@@ -1012,6 +1069,9 @@ impl AppState {
     }
 
     fn do_quit(&mut self) -> Vec<AppEffect> {
+        // Quit supersedes an open close-tab dialog (it can arrive from the
+        // menu bar while that dialog is up); never show both at once.
+        self.close_tab_pending = false;
         if self.config.general.restore_session {
             self.tab_mut().mode = crate::input::InputMode::QuitSave;
             return vec![AppEffect::Redraw];
@@ -1023,6 +1083,65 @@ impl AppState {
         } else {
             vec![AppEffect::Quit]
         }
+    }
+
+    fn active_pane_count(&self) -> usize {
+        self.tabs.get(self.active_tab).map_or(0, |t| t.panes.len())
+    }
+
+    /// Close the active tab. The last tab goes through the quit flow (so the
+    /// session can be saved), and a tab with several panes asks first.
+    fn do_close_tab(&mut self) -> Vec<AppEffect> {
+        use crate::ui::tabs::CloseTabDecision;
+        match crate::ui::tabs::close_tab_decision(self.tabs.len(), self.active_pane_count()) {
+            CloseTabDecision::Quit => self.do_quit(),
+            CloseTabDecision::Confirm => {
+                self.close_tab_pending = true;
+                vec![AppEffect::Redraw]
+            }
+            CloseTabDecision::Close => vec![AppEffect::CloseTab],
+        }
+    }
+
+    /// Close the active pane. Closing the only pane of the only tab would quit
+    /// the app, so it goes through the quit flow instead.
+    fn do_close_pane(&mut self) -> Vec<AppEffect> {
+        if crate::ui::tabs::close_pane_quits(self.tabs.len(), self.active_pane_count()) {
+            self.do_quit()
+        } else {
+            vec![AppEffect::ClosePane]
+        }
+    }
+
+    /// Answer the close-tab dialog with a key press: `y` closes the tab, any
+    /// other key cancels.
+    pub(crate) fn resolve_close_tab_confirm(&mut self, key: &Key) -> Vec<AppEffect> {
+        if !self.close_tab_pending {
+            return vec![];
+        }
+        self.close_tab_pending = false;
+        if matches!(key, Key::Character(s) if s.eq_ignore_ascii_case("y")) {
+            vec![AppEffect::CloseTab]
+        } else {
+            vec![AppEffect::Redraw]
+        }
+    }
+
+    /// Whether the tab bar should ignore the mouse: a dialog, the config
+    /// panel or a text prompt is open and owns the input.
+    pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
+        self.quit_pending
+            || self.close_tab_pending
+            || self.config_panel.is_some()
+            || matches!(
+                self.mode(),
+                InputMode::RenameTab { .. }
+                    | InputMode::Search { .. }
+                    | InputMode::CommandPalette { .. }
+                    | InputMode::ScreenshotName { .. }
+                    | InputMode::Screenshot { .. }
+                    | InputMode::QuitSave
+            )
     }
 
     // ── Test helpers ─────────────────────────────────────────────────────────
@@ -1039,6 +1158,8 @@ impl AppState {
             name: None,
             zoomed: false,
             has_activity: false,
+            has_bell: false,
+            has_failed: false,
             bell_flash_start: None,
             bell_flash_until: None,
             bell_cooldown_until: None,
