@@ -122,3 +122,88 @@ fn select_line_at_ignores_clicks_outside_any_pane() {
         "a click outside any pane leaves the mode unchanged"
     );
 }
+
+use super::extend_visual_mode;
+
+// ── Shift+Click extend-selection decision ────────────────────────────────────
+
+#[test]
+fn extend_from_anchored_visual_keeps_anchor_moves_cursor() {
+    let current = InputMode::Visual {
+        start_col: 3,
+        start_row: 1,
+        cur_col: 5,
+        cur_row: 2,
+        anchored: true,
+        linewise: false,
+    };
+    let extended = extend_visual_mode(&current, 10, 7).expect("extends an existing selection");
+    assert_eq!(
+        extended,
+        InputMode::Visual {
+            start_col: 3,
+            start_row: 1,
+            cur_col: 10,
+            cur_row: 7,
+            anchored: true,
+            linewise: false,
+        },
+        "anchor (start_*) is preserved and cursor (cur_*) jumps to the clicked cell"
+    );
+}
+
+#[test]
+fn extend_from_unanchored_visual_still_grows_from_anchor() {
+    // Even a not-yet-anchored Visual selection carries a start; shift-click
+    // anchors it and extends the cursor to the click point.
+    let current = InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 4,
+        cur_row: 0,
+        anchored: false,
+        linewise: false,
+    };
+    let extended = extend_visual_mode(&current, 8, 3).expect("extends the visual selection");
+    assert_eq!(
+        extended,
+        InputMode::Visual {
+            start_col: 0,
+            start_row: 0,
+            cur_col: 8,
+            cur_row: 3,
+            anchored: true,
+            linewise: false,
+        }
+    );
+}
+
+#[test]
+fn extend_with_no_selection_returns_none_for_fresh_start() {
+    // No prior Visual selection → caller should fall back to a fresh selection.
+    assert!(extend_visual_mode(&InputMode::Insert, 2, 2).is_none());
+    assert!(extend_visual_mode(&InputMode::Normal, 2, 2).is_none());
+}
+
+#[test]
+fn extending_a_whole_line_selection_keeps_it_whole_line() {
+    let current = InputMode::Visual {
+        start_col: 0,
+        start_row: 2,
+        cur_col: 0,
+        cur_row: 2,
+        anchored: true,
+        linewise: true,
+    };
+    let extended = extend_visual_mode(&current, 6, 5).expect("extends the line selection");
+    assert!(matches!(
+        extended,
+        InputMode::Visual {
+            start_row: 2,
+            cur_row: 5,
+            anchored: true,
+            linewise: true,
+            ..
+        }
+    ));
+}

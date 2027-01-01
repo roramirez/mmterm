@@ -862,6 +862,12 @@ impl App {
         match state {
             ElementState::Pressed => {
                 if let Some((mx, my)) = self.state.mouse_pos {
+                    // Shift+click grows the current selection from its anchor
+                    // instead of starting a new one.
+                    if self.modifiers.state().shift_key() {
+                        self.extend_mouse_selection(mx, my);
+                        return;
+                    }
                     match self.state.click_count(mx, my) {
                         3 => self.select_line_at(mx, my),
                         2 => self.select_word_at(mx, my),

@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- add Shift+Click to extend the current selection from its anchor
 - DECRQM (`CSI ? Ps $ p`): report whether a DEC private mode is set/reset, so programs can detect support for modes such as synchronized output
 - synchronized output (DEC mode `?2026`): frames are held while a program is mid-update, eliminating tearing; a hold never lasts more than a second and never hides mmterm's own dialogs
 - add Visual Line mode (`V`) to select whole lines
