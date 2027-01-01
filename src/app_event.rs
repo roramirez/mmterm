@@ -47,6 +47,14 @@ enum RenameChord {
     Edit,
 }
 
+/// Whether a key press in Search mode is Alt+C, the case-sensitivity toggle.
+/// `unmodified` is the key without modifiers: on macOS Option+C arrives as
+/// the composed character `ç`, so the logical key alone would miss it.
+fn search_case_toggle(alt: bool, logical: &Key, unmodified: &Key) -> bool {
+    let is_c = |k: &Key| matches!(k, Key::Character(s) if s.eq_ignore_ascii_case("c"));
+    alt && (is_c(logical) || is_c(unmodified))
+}
+
 fn rename_chord(key: &Key, ctrl_or_cmd: bool) -> RenameChord {
     match key {
         Key::Character(s) if ctrl_or_cmd && s.eq_ignore_ascii_case("v") => RenameChord::Paste,
@@ -75,6 +83,19 @@ impl App {
         } else {
             return;
         };
+        {
+            use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+            if search_case_toggle(
+                self.modifiers.state().alt_key(),
+                &event.logical_key,
+                &event.key_without_modifiers(),
+            ) {
+                // Alt+C toggles case-insensitive matching and recomputes live.
+                self.state.search_case_insensitive = !self.state.search_case_insensitive;
+                self.update_search_matches();
+                return;
+            }
+        }
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => {
                 self.state.push_search_history(query);
@@ -148,13 +169,6 @@ impl App {
                     query: q,
                     history_pos: None,
                 };
-                self.update_search_matches();
-            }
-            Key::Character(s)
-                if self.modifiers.state().alt_key() && s.eq_ignore_ascii_case("c") =>
-            {
-                // Alt+C toggles case-insensitive matching and recomputes live.
-                self.state.search_case_insensitive = !self.state.search_case_insensitive;
                 self.update_search_matches();
             }
             Key::Character(s) if s == "\x03" || s == "c" => {
