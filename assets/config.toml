@@ -39,6 +39,11 @@ right = "%pwd"
 # When true, quitting shows a prompt: [s] save and quit  [q] quit  [Esc] cancel
 restore_session = true
 
+# Also save the session every N seconds while running, so a crash, `kill -9` or
+# power loss keeps the tabs, splits and CWDs (not the scrollback text).
+# 0 = off. Values from 1 to 4 are raised to 5. Needs restore_session = true.
+session_autosave_seconds = 0
+
 # Show a screen flash on BEL in addition to the status bar indicator.
 # false = only the status bar "●" dot is shown (default).
 visual_bell = false

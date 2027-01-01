@@ -23,6 +23,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/config/mod.rs` | `Config`, `*Config` structs — TOML load/save |
 | `src/config/tui_config.rs` | `ConfigPanel`, `Field` — in-process config editor |
 | `src/session/mod.rs` | `SavedSession`, `SavedTab`, `SavedNode` — session persistence save/load |
+| `src/session/autosave.rs` | pure decisions of the periodic session autosave: `autosave_interval`, `autosave_due`, `next_autosave_wakeup`, `session_changed` |
 | `src/theme/mod.rs` | `ResolvedTheme`, `load_theme()`, `install_bundled_themes()` |
 | `src/theme/themes/*.toml` | 10 bundled theme files embedded via `include_str!` |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
@@ -110,6 +111,8 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `--list-scopes` prints sorted scope names (`*.toml` stems from `sessions/` dir) and exits — implemented via `session::list_scopes()` / `list_scopes_in(dir)` and `list_scopes_requested()` in `main.rs`
 - **Per-scope theme** — `SavedSession.theme: Option<String>` stores the theme name for the scope; `build_saved_session()` always populates it from `state.config.theme.name`; `restore_session()` applies it via `load_theme()` and `reseed_pane_palettes()` if present
 - **Theme isolation in `apply_config()`** — when `self.scope.is_some()`, the global `config.toml` is saved with the *old* theme name (scope theme must not bleed globally); the scope session file is immediately updated with the new theme via an eager `session::save_to()` call
+- **Autosave** — `general.session_autosave_seconds` (`u64`, `0` = off, clamped up to `session::autosave::MIN_AUTOSAVE_SECS` = 5; needs `restore_session`). `about_to_wait` calls `App::autosave_session_if_due(now)` (in `src/restore.rs`) and folds `next_autosave_wakeup` into its `ControlFlow::WaitUntil`. State on `App`: `autosave_last: Instant`, `autosave_written: Option<String>` (TOML last written; an identical session is not rewritten)
+- Autosave writes the session file only, via `App::build_session_layout()` + `session::to_toml` / `write_toml`; `build_saved_session()` = `save_pane_scrollbacks()` + `build_session_layout()` and stays on the quit / signal paths (scrollback is too expensive for a timer)
 - What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
 - **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset

@@ -734,3 +734,59 @@ fn fewer_commands_than_panes_leaves_the_rest_as_plain_shells() {
     );
     assert!(commands_to_run(&[], 2, &[(0, 10), (1, 11)]).is_empty());
 }
+
+// ── to_toml / write_toml (autosave building blocks) ──────────────────────────
+
+#[test]
+fn to_toml_is_stable_for_an_unchanged_session() {
+    let a = to_toml(&simple_session()).expect("serialize");
+    let b = to_toml(&simple_session()).expect("serialize");
+    assert_eq!(a, b);
+    assert!(!autosave::session_changed(Some(&a), &b));
+}
+
+#[test]
+fn to_toml_differs_when_a_cwd_changes() {
+    let before = to_toml(&simple_session()).expect("serialize");
+    let mut session = simple_session();
+    session.tabs[0].pane_cwds[0] = PathBuf::from("/var");
+    let after = to_toml(&session).expect("serialize");
+    assert!(autosave::session_changed(Some(&before), &after));
+}
+
+#[test]
+fn to_toml_differs_when_a_tab_is_added_or_selected() {
+    let before = to_toml(&simple_session()).expect("serialize");
+    let mut session = simple_session();
+    let extra = session.tabs[0].clone();
+    session.tabs.push(extra);
+    let added = to_toml(&session).expect("serialize");
+    assert!(autosave::session_changed(Some(&before), &added));
+    session.active_tab = 1;
+    let selected = to_toml(&session).expect("serialize");
+    assert!(autosave::session_changed(Some(&added), &selected));
+}
+
+#[test]
+fn write_toml_writes_what_save_to_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = dir.path().join("saved.toml");
+    let written = dir.path().join("sessions").join("written.toml");
+    let session = simple_session();
+    save_to(&saved, &session).expect("save_to failed");
+    write_toml(&written, &to_toml(&session).expect("serialize")).expect("write_toml failed");
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap(),
+        std::fs::read_to_string(&written).unwrap()
+    );
+    assert!(load_from(&written).is_some());
+}
+
+#[test]
+fn write_toml_leaves_no_temporary_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.toml");
+    write_toml(&path, "active_tab = 0\n").expect("write_toml failed");
+    assert!(path.exists());
+    assert!(!path.with_extension("toml.tmp").exists());
+}

@@ -1,3 +1,5 @@
+pub mod autosave;
+
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -190,17 +192,25 @@ pub(crate) fn load_scrollback(path: &Path) -> Vec<String> {
     }
 }
 
-pub(crate) fn save_to(path: &std::path::Path, session: &SavedSession) -> anyhow::Result<()> {
+/// Serialize a session to the TOML text stored in the session file.
+pub(crate) fn to_toml(session: &SavedSession) -> anyhow::Result<String> {
+    toml::to_string_pretty(session).map_err(|e| anyhow::anyhow!("serialize session: {e}"))
+}
+
+/// Write already serialized session text atomically (`.tmp` → rename).
+pub(crate) fn write_toml(path: &std::path::Path, content: &str) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let content =
-        toml::to_string_pretty(session).map_err(|e| anyhow::anyhow!("serialize session: {e}"))?;
     let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, &content)?;
+    std::fs::write(&tmp, content)?;
     std::fs::rename(&tmp, path)?;
     log::info!("Session saved to {}", path.display());
     Ok(())
+}
+
+pub(crate) fn save_to(path: &std::path::Path, session: &SavedSession) -> anyhow::Result<()> {
+    write_toml(path, &to_toml(session)?)
 }
 
 pub(crate) fn load_from(path: &std::path::Path) -> Option<SavedSession> {

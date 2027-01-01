@@ -6,14 +6,43 @@ use crate::{InputMode, TabState, session};
 use super::App;
 
 impl App {
+    /// The session as saved on quit: writes every pane's scrollback text to
+    /// its file and returns the layout part for the session file.
     pub(super) fn build_saved_session(&self) -> session::SavedSession {
+        self.save_pane_scrollbacks();
+        self.build_session_layout()
+    }
+
+    /// Writes each pane's scrollback text to its per-slot file. This copies
+    /// up to `scrollback_lines` rows per pane, so it is kept out of the
+    /// periodic autosave.
+    fn save_pane_scrollbacks(&self) {
+        for (tab_i, tab) in self.state.tabs.iter().enumerate() {
+            let (_, id_order) = tab.layout.to_saved_node();
+            for (slot, id) in id_order.iter().enumerate() {
+                if let Some(e) = tab.panes.get(id)
+                    && let Some(g) = e.pane.grid_read()
+                {
+                    let lines = g.scrollback_as_text();
+                    let path = session::scrollback_path_for(self.scope.as_deref(), tab_i, slot);
+                    if let Err(err) = session::save_scrollback(&path, &lines) {
+                        log::warn!("failed to save scrollback tab={tab_i} slot={slot}: {err}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Everything stored in the session file (tabs, layout, cwds, commands,
+    /// theme, window geometry). Cheap: no scrollback is read and nothing is
+    /// written to disk.
+    pub(super) fn build_session_layout(&self) -> session::SavedSession {
         let home = dirs_next::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
         let tabs = self
             .state
             .tabs
             .iter()
-            .enumerate()
-            .map(|(tab_i, tab)| {
+            .map(|tab| {
                 let (node, id_order) = tab.layout.to_saved_node();
                 let active_slot = id_order
                     .iter()
@@ -28,17 +57,6 @@ impl App {
                             .unwrap_or_else(|| home.clone())
                     })
                     .collect();
-                for (slot, id) in id_order.iter().enumerate() {
-                    if let Some(e) = tab.panes.get(id)
-                        && let Some(g) = e.pane.grid_read()
-                    {
-                        let lines = g.scrollback_as_text();
-                        let path = session::scrollback_path_for(self.scope.as_deref(), tab_i, slot);
-                        if let Err(err) = session::save_scrollback(&path, &lines) {
-                            log::warn!("failed to save scrollback tab={tab_i} slot={slot}: {err}");
-                        }
-                    }
-                }
                 let pane_commands = id_order
                     .iter()
                     .map(|id| {
@@ -87,6 +105,46 @@ impl App {
         if let Err(e) = session::save_to(&path, &s) {
             log::warn!("shutdown session save failed: {e}");
         }
+    }
+
+    /// Periodic autosave (`general.session_autosave_seconds`), called from the
+    /// event loop's `about_to_wait`. Saves through the same scope-aware path
+    /// and atomic write as `save_session_on_shutdown`, but only the session
+    /// file: scrollback text is left to the quit and signal paths. Nothing is
+    /// written when the session is identical to the one last written.
+    pub(super) fn autosave_session_if_due(&mut self, now: std::time::Instant) {
+        if !session::autosave::autosave_due(now, self.autosave_last, self.autosave_interval()) {
+            return;
+        }
+        self.autosave_last = now;
+        // No tabs means an exit is pending (or the window is not up yet):
+        // never replace a good session file with an empty one.
+        if self.state.tabs.is_empty() {
+            return;
+        }
+        let content = match session::to_toml(&self.build_session_layout()) {
+            Ok(content) => content,
+            Err(e) => {
+                log::warn!("session autosave failed: {e}");
+                return;
+            }
+        };
+        if !session::autosave::session_changed(self.autosave_written.as_deref(), &content) {
+            return;
+        }
+        match session::write_toml(&self.session_path(), &content) {
+            Ok(()) => self.autosave_written = Some(content),
+            Err(e) => log::warn!("session autosave failed: {e}"),
+        }
+    }
+
+    /// The effective autosave interval from the current config; `None` = off.
+    pub(super) fn autosave_interval(&self) -> Option<std::time::Duration> {
+        let general = &self.state.config.general;
+        session::autosave::autosave_interval(
+            general.session_autosave_seconds,
+            general.restore_session,
+        )
     }
 
     pub(super) fn restore_session(

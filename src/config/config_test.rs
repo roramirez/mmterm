@@ -396,3 +396,31 @@ fn paste_confirm_lines_round_trips_through_toml() {
     let back: Config = toml::from_str(&s).expect("parse failed");
     assert_eq!(back.window.paste_confirm_lines, 4);
 }
+
+#[test]
+fn session_autosave_is_off_by_default() {
+    assert_eq!(default_session_autosave_seconds(), 0);
+    assert_eq!(Config::default().general.session_autosave_seconds, 0);
+    assert_eq!(GeneralConfig::default().session_autosave_seconds, 0);
+}
+
+#[test]
+fn session_autosave_default_applied_when_missing() {
+    let cfg: Config = toml::from_str("[general]\nrestore_session = true\n").expect("parse failed");
+    assert_eq!(cfg.general.session_autosave_seconds, 0);
+}
+
+#[test]
+fn session_autosave_round_trips_through_toml() {
+    let mut cfg = Config::default();
+    cfg.general.session_autosave_seconds = 45;
+    let s = toml::to_string(&cfg).expect("serialize failed");
+    let back: Config = toml::from_str(&s).expect("parse failed");
+    assert_eq!(back.general.session_autosave_seconds, 45);
+}
+
+#[test]
+fn session_autosave_rejects_negative_values() {
+    let parsed = toml::from_str::<Config>("[general]\nsession_autosave_seconds = -1\n");
+    assert!(parsed.is_err());
+}

@@ -85,6 +85,11 @@ struct App {
     scale: crate::dpi::Scale,
     /// Sub-line remainder of trackpad (pixel) scrolling, carried between events.
     scroll_accum: crate::input::mouse::ScrollAccumulator,
+    /// When the session autosave last ran (app start until the first one).
+    autosave_last: std::time::Instant,
+    /// Session file content last written by the autosave; an identical
+    /// session is not written again.
+    autosave_written: Option<String>,
 }
 
 impl App {
@@ -131,6 +136,8 @@ impl App {
             update_apply_rx: None,
             scale: crate::dpi::Scale::new(1.0),
             scroll_accum: Default::default(),
+            autosave_last: std::time::Instant::now(),
+            autosave_written: None,
         }
     }
 

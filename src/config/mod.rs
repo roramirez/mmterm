@@ -49,6 +49,10 @@ fn default_screenshot_dir() -> String {
     "~/mmterm/shot".to_string()
 }
 
+fn default_session_autosave_seconds() -> u64 {
+    0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GeneralConfig {
     #[serde(default = "default_true")]
@@ -65,6 +69,10 @@ pub struct GeneralConfig {
     pub shell_integration: bool,
     #[serde(default = "default_true")]
     pub desktop_notifications: bool,
+    /// Save the session every this many seconds while running (0 = off).
+    /// Values below `session::autosave::MIN_AUTOSAVE_SECS` are raised to it.
+    #[serde(default = "default_session_autosave_seconds")]
+    pub session_autosave_seconds: u64,
 }
 
 impl Default for GeneralConfig {
@@ -77,6 +85,7 @@ impl Default for GeneralConfig {
             auto_update_install: false,
             shell_integration: default_true(),
             desktop_notifications: default_true(),
+            session_autosave_seconds: default_session_autosave_seconds(),
         }
     }
 }

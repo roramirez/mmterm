@@ -262,6 +262,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | logging | log_dir | string | `""` (→ `~/.mmterm`) |
 | status_bar | right | string | `""` |
 | theme | name | string | `"default"` |
+| general | session_autosave_seconds | uint | `0` (off; 1–4 are raised to 5) |
 
 `window.opacity` sets the alpha of the terminal background. Values below `1.0`
 make the window transparent while keeping text and UI chrome fully opaque; this
@@ -497,9 +498,46 @@ pane_commands = ["nvim .", "", "cargo watch -x test"]
 ```toml
 [general]
 restore_session = true   # set to false to disable the save dialog and always quit immediately
+session_autosave_seconds = 0   # > 0: also save every N seconds while running (see Autosave)
 ```
 
 Toggling via the TUI config panel (`Ctrl+,`) under the **General** section.
+
+#### Autosave
+
+The session is otherwise written only when quitting through the save dialog
+or on SIGTERM/SIGHUP/SIGINT, so a crash, `kill -9` or a power loss loses every
+change since the last save. `general.session_autosave_seconds = N` (default
+`0` = off) also saves it every `N` seconds while mmterm runs.
+
+- Needs `general.restore_session = true`; with it off nothing is autosaved.
+- `N` from 1 to 4 is raised to 5 seconds, so a typo cannot make mmterm write
+  continuously. The first autosave happens `N` seconds after launch.
+- The file is the same one the quit and signal paths write — the default
+  session file or the one of the active `--scope` — and it is replaced
+  atomically (`.tmp` → rename), so a crash in the middle of a save leaves the
+  previous file intact.
+- Nothing is written when the session is identical to the one last autosaved:
+  an idle window does not touch the file. A new tab or split, a closed pane, a
+  moved split, a renamed tab, another active tab or pane, a `cd` in some pane,
+  a theme change or a resized window each cause one write at the next tick.
+- **Recovered after a crash:** everything in the session file — tabs and
+  their names, splits and ratios, the active tab and pane, each pane's working
+  directory, `pane_commands`, the theme and the window geometry — as of the
+  last autosave (at most `N` seconds old).
+- **Not recovered:** the text of the panes. Copying every pane's scrollback
+  (up to `scrollback_lines` rows each) on a timer would stall the event loop
+  and write megabytes per tick, so the autosave leaves the scrollback files
+  alone; they are still written on a save-and-quit and on a termination
+  signal. After a crash each pane therefore shows the text saved for its
+  position by the last such save, which may be older than the layout, or
+  nothing when there was none.
+- With autosave on, quitting with `[q] Quit` in the save dialog no longer
+  discards the layout changes of the run: the file already holds the last
+  autosave.
+- It runs on the event loop's own timer (no extra thread): `about_to_wait`
+  checks `session::autosave::autosave_due` and includes the next deadline in
+  its `ControlFlow::WaitUntil`, so the save happens on time in an idle window.
 
 ### Visual Bell
 

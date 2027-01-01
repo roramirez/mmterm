@@ -187,18 +187,24 @@ impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // Rendering while PTY output is flowing is driven by wakeup() calls from
         // parser threads. Here we only need to schedule the cursor-blink tick
-        // and any pending bell-flash expiry wakeup.
+        // any pending bell-flash expiry wakeup and the session autosave.
+        let now = Instant::now();
+        self.autosave_session_if_due(now);
         let blink_dur = Duration::from_millis(self.state.config.window.cursor_blink_ms as u64);
         let elapsed = self.state.blink_last.elapsed();
-        if elapsed >= blink_dur {
+        let next = if elapsed >= blink_dur {
             self.request_redraw();
-            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + blink_dur));
+            now + blink_dur
         } else {
-            let default_next = Instant::now() + (blink_dur - elapsed);
-            event_loop.set_control_flow(ControlFlow::WaitUntil(next_bell_wakeup(
-                &self.state.tabs,
-                default_next,
-            )));
-        }
+            next_bell_wakeup(&self.state.tabs, now + (blink_dur - elapsed))
+        };
+        // Wake up for the next autosave even when nothing else is scheduled
+        // that early (a long blink period, an idle window).
+        let next = session::autosave::next_autosave_wakeup(
+            self.autosave_last,
+            self.autosave_interval(),
+            next,
+        );
+        event_loop.set_control_flow(ControlFlow::WaitUntil(next));
     }
 }
