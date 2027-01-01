@@ -241,7 +241,16 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
   (created with defaults on first run).
 - Sections: `[font]`, `[window]`, `[shell]`, `[terminal]`, `[logging]`,
   `[status_bar]`, `[colors]`, `[theme]`.
-- In-process TUI config panel: `Ctrl+,` (editable fields, saved on Enter).
+- In-process TUI config panel: `Ctrl+,` (editable fields, saved with `Ctrl+S`).
+  Fields are grouped in sections, walked with `]` / `[`, in this order:
+  **General** (restore session, screenshot dir, visual bell, shell integration,
+  desktop notifications), **Font**, **Window** (width, height, title, cursor
+  blink, inactive dim, detect URLs, opacity, cursor style, paste confirm
+  lines), **Shell**, **Terminal**, **Logging**, **Theme**, **Colors**,
+  **Palette** (collapsed by default), **Status Bar** and **Updates** (auto
+  update check and install only). Each field sits in the section named after
+  its `config.toml` table; the update options are `[general]` keys shown in
+  their own section.
 
 | Section | Key | Type | Default |
 |---|---|---|---|

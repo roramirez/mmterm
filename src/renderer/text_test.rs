@@ -4,7 +4,7 @@ use super::{
 };
 use crate::InputMode;
 use crate::config::Config;
-use crate::config::tui_config::ConfigPanel;
+use crate::config::tui_config::{ConfigPanel, FieldKind};
 use crate::dpi::Physical;
 use crate::terminal::Grid;
 use crate::terminal::grid::{Color, CursorShape, GridColors, ShellState};
@@ -19,6 +19,16 @@ fn chrome_heights_scale() {
     assert_eq!(Scale::new(2.0).chrome(crate::ui::layout::STATUS_BAR_H), 44);
     assert_eq!(Scale::new(2.0).chrome(crate::ui::layout::TAB_BAR_H), 44);
     assert_eq!(Scale::new(1.0).chrome(crate::ui::layout::STATUS_BAR_H), 22);
+}
+
+/// Index of the config panel field with this label. Looked up by label so the
+/// tests do not depend on the order of the panel.
+fn config_field_index(panel: &ConfigPanel, label: &str) -> usize {
+    panel
+        .fields
+        .iter()
+        .position(|f| f.label == label)
+        .unwrap_or_else(|| panic!("no config panel field labelled {label:?}"))
 }
 
 fn make_renderer() -> Renderer {
@@ -1401,23 +1411,26 @@ fn draw_config_panel_selected_past_max_visible_scrolls() {
 
 #[test]
 fn draw_config_panel_hexcolor_field_selected_renders_swatch() {
-    // Selecting a HexColor field (Background = F_COLOR_BG = 13) renders the
-    // color swatch (lines 724-733).
+    // Selecting a HexColor field (Background) renders the color swatch.
     let mut r = make_renderer();
     let mut buf = vec![0u32; 800 * 600];
     let mut panel = ConfigPanel::from_config(&Config::default());
-    // F_COLOR_BG is the first HexColor field (index 13).
-    panel.selected = 13;
+    panel.selected = config_field_index(&panel, "Background");
+    assert_eq!(panel.fields[panel.selected].kind, FieldKind::HexColor);
     r.draw_config_panel(&mut buf, 800, 600, &panel, &crate::theme::default_theme());
 }
 
 #[test]
 fn draw_config_panel_select_field_selected_shows_arrows() {
-    // Theme field (index 12) is a Select → renders ← value → arrows (line 744).
+    // Theme field is a Select → renders ← value → arrows.
     let mut r = make_renderer();
     let mut buf = vec![0u32; 800 * 600];
     let mut panel = ConfigPanel::from_config(&Config::default());
-    panel.selected = 12; // F_THEME_NAME
+    panel.selected = config_field_index(&panel, "Theme");
+    assert!(matches!(
+        panel.fields[panel.selected].kind,
+        FieldKind::Select(_)
+    ));
     r.draw_config_panel(&mut buf, 800, 600, &panel, &crate::theme::default_theme());
 }
 
@@ -1427,9 +1440,13 @@ fn draw_config_panel_editing_select_field_shows_editing_label() {
     let mut r = make_renderer();
     let mut buf = vec![0u32; 800 * 600];
     let mut panel = ConfigPanel::from_config(&Config::default());
-    panel.selected = 12; // F_THEME_NAME (Select kind)
+    panel.selected = config_field_index(&panel, "Theme");
+    assert!(matches!(
+        panel.fields[panel.selected].kind,
+        FieldKind::Select(_)
+    ));
     panel.editing = true;
-    panel.edit_buf = panel.fields[12].value.clone();
+    panel.edit_buf = panel.fields[panel.selected].value.clone();
     r.draw_config_panel(&mut buf, 800, 600, &panel, &crate::theme::default_theme());
 }
 

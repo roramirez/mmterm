@@ -6,38 +6,58 @@ use crate::config::{
 };
 use crate::theme::{list_themes, themes_dir};
 
-// Field indices — keep in sync with from_config()
+// Field indices. Each constant is the position of its field in the `fields`
+// vec built by `from_config()`, so the two lists must stay in the same order.
+// Every index is derived from the one before it: to add a field, insert its
+// constant here and its `Field` at the same place in `from_config()`, inside
+// the section it belongs to (the first field of a section carries
+// `section: Some(..)`), never simply at the end. `tui_config_test.rs` checks
+// the label and the section of every index.
+// General
 const F_RESTORE_SESSION: usize = 0;
-const F_SCREENSHOT_DIR: usize = 1;
-const F_VISUAL_BELL: usize = 2;
-const F_FONT_FAMILY: usize = 3;
-const F_FONT_SIZE: usize = 4;
-const F_WIN_WIDTH: usize = 5;
-const F_WIN_HEIGHT: usize = 6;
-const F_WIN_TITLE: usize = 7;
-const F_BLINK_MS: usize = 8;
-const F_DIM: usize = 9;
-const F_DETECT_URLS: usize = 10;
-const F_SHELL: usize = 11;
-const F_SCROLLBACK: usize = 12;
-const F_LOG_AUTO: usize = 13;
-const F_LOG_DIR: usize = 14;
-const F_THEME_NAME: usize = 15;
-const F_COLOR_BG: usize = 16;
-const F_COLOR_FG: usize = 17;
-const F_COLOR_CUR: usize = 18;
-const F_COLOR_SEL: usize = 19;
-const F_PALETTE: usize = 20; // F_PALETTE + 0..15
-const F_STATUS_BAR_RIGHT: usize = 36;
-const F_AUTO_UPDATE_CHECK: usize = 37;
-const F_AUTO_UPDATE_INSTALL: usize = 38;
-const F_SHELL_INTEGRATION: usize = 39;
-const F_DESKTOP_NOTIFICATIONS: usize = 40;
-const F_OPACITY: usize = 41;
-const F_CURSOR_STYLE: usize = 42;
-const F_PASTE_CONFIRM: usize = 43;
+const F_SCREENSHOT_DIR: usize = F_RESTORE_SESSION + 1;
+const F_VISUAL_BELL: usize = F_SCREENSHOT_DIR + 1;
+const F_SHELL_INTEGRATION: usize = F_VISUAL_BELL + 1;
+const F_DESKTOP_NOTIFICATIONS: usize = F_SHELL_INTEGRATION + 1;
+// Font
+const F_FONT_FAMILY: usize = F_DESKTOP_NOTIFICATIONS + 1;
+const F_FONT_SIZE: usize = F_FONT_FAMILY + 1;
+// Window
+const F_WIN_WIDTH: usize = F_FONT_SIZE + 1;
+const F_WIN_HEIGHT: usize = F_WIN_WIDTH + 1;
+const F_WIN_TITLE: usize = F_WIN_HEIGHT + 1;
+const F_BLINK_MS: usize = F_WIN_TITLE + 1;
+const F_DIM: usize = F_BLINK_MS + 1;
+const F_DETECT_URLS: usize = F_DIM + 1;
+const F_OPACITY: usize = F_DETECT_URLS + 1;
+const F_CURSOR_STYLE: usize = F_OPACITY + 1;
+const F_PASTE_CONFIRM: usize = F_CURSOR_STYLE + 1;
+// Shell
+const F_SHELL: usize = F_PASTE_CONFIRM + 1;
+// Terminal
+const F_SCROLLBACK: usize = F_SHELL + 1;
+// Logging
+const F_LOG_AUTO: usize = F_SCROLLBACK + 1;
+const F_LOG_DIR: usize = F_LOG_AUTO + 1;
+// Theme
+const F_THEME_NAME: usize = F_LOG_DIR + 1;
+// Colors
+const F_COLOR_BG: usize = F_THEME_NAME + 1;
+const F_COLOR_FG: usize = F_COLOR_BG + 1;
+const F_COLOR_CUR: usize = F_COLOR_FG + 1;
+const F_COLOR_SEL: usize = F_COLOR_CUR + 1;
+// Palette
+const F_PALETTE: usize = F_COLOR_SEL + 1; // F_PALETTE + 0..PALETTE_LEN
+const PALETTE_LEN: usize = 16;
+// Status Bar
+const F_STATUS_BAR_RIGHT: usize = F_PALETTE + PALETTE_LEN;
+// Updates
+const F_AUTO_UPDATE_CHECK: usize = F_STATUS_BAR_RIGHT + 1;
+const F_AUTO_UPDATE_INSTALL: usize = F_AUTO_UPDATE_CHECK + 1;
+/// Number of fields in the panel.
+const FIELD_COUNT: usize = F_AUTO_UPDATE_INSTALL + 1;
 
-const PALETTE_LABELS: [&str; 16] = [
+const PALETTE_LABELS: [&str; PALETTE_LEN] = [
     "Palette 0  black",
     "Palette 1  red",
     "Palette 2  green",
@@ -121,6 +141,20 @@ impl ConfigPanel {
                 kind: FieldKind::Bool,
                 section: None,
             },
+            Field {
+                label: "Shell Integration",
+                hint: "OSC 133: show prompt and exit-code badges in the status bar",
+                value: cfg.general.shell_integration.to_string(),
+                kind: FieldKind::Bool,
+                section: None,
+            },
+            Field {
+                label: "Desktop Notifications",
+                hint: "OSC 777: show desktop notifications requested by programs",
+                value: cfg.general.desktop_notifications.to_string(),
+                kind: FieldKind::Bool,
+                section: None,
+            },
             // ── Font ────────────────────────────────────────────────────────
             Field {
                 label: "Font Family",
@@ -177,6 +211,27 @@ impl ConfigPanel {
                 hint: "true or false — auto-detect http(s):// links",
                 value: cfg.window.detect_urls.to_string(),
                 kind: FieldKind::Bool,
+                section: None,
+            },
+            Field {
+                label: "Opacity",
+                hint: "0.0–1.0 window background opacity",
+                value: cfg.window.opacity.to_string(),
+                kind: FieldKind::Float,
+                section: None,
+            },
+            Field {
+                label: "Cursor Style",
+                hint: "← / → to cycle: block, beam, underline",
+                value: cfg.window.cursor_style.clone(),
+                kind: FieldKind::Select(vec!["block".into(), "beam".into(), "underline".into()]),
+                section: None,
+            },
+            Field {
+                label: "Paste Confirm Lines",
+                hint: "confirm pasting N+ lines (0 = off)",
+                value: cfg.window.paste_confirm_lines.to_string(),
+                kind: FieldKind::UInt,
                 section: None,
             },
             // ── Shell ───────────────────────────────────────────────────────
@@ -290,42 +345,11 @@ impl ConfigPanel {
             section: None,
         });
 
-        fields.push(Field {
-            label: "Shell Integration",
-            hint: "OSC 133: show prompt and exit-code badges in the status bar",
-            value: cfg.general.shell_integration.to_string(),
-            kind: FieldKind::Bool,
-            section: None,
-        });
-        fields.push(Field {
-            label: "Desktop Notifications",
-            hint: "OSC 777: show desktop notifications requested by programs",
-            value: cfg.general.desktop_notifications.to_string(),
-            kind: FieldKind::Bool,
-            section: None,
-        });
-        fields.push(Field {
-            label: "Opacity",
-            hint: "0.0–1.0 window background opacity",
-            value: cfg.window.opacity.to_string(),
-            kind: FieldKind::Float,
-            section: None,
-        });
-        fields.push(Field {
-            label: "Cursor Style",
-            hint: "← / → to cycle: block, beam, underline",
-            value: cfg.window.cursor_style.clone(),
-            kind: FieldKind::Select(vec!["block".into(), "beam".into(), "underline".into()]),
-            section: None,
-        });
-
-        fields.push(Field {
-            label: "Paste Confirm Lines",
-            hint: "confirm pasting N+ lines (0 = off)",
-            value: cfg.window.paste_confirm_lines.to_string(),
-            kind: FieldKind::UInt,
-            section: None,
-        });
+        debug_assert_eq!(
+            fields.len(),
+            FIELD_COUNT,
+            "fields vec and F_* constants are out of sync"
+        );
 
         let mut collapsed = HashSet::new();
         collapsed.insert("Palette");
@@ -691,7 +715,7 @@ impl ConfigPanel {
         let cursor = get(F_COLOR_CUR);
         let selection = get(F_COLOR_SEL);
 
-        let palette: Vec<String> = (0..16).map(|i| get(F_PALETTE + i)).collect();
+        let palette: Vec<String> = (0..PALETTE_LEN).map(|i| get(F_PALETTE + i)).collect();
 
         let status_bar_right = get(F_STATUS_BAR_RIGHT);
 
