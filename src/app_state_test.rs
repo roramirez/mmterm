@@ -1737,3 +1737,64 @@ fn quit_dismisses_an_open_close_tab_dialog() {
     assert!(s.quit_pending);
     assert!(!s.close_tab_pending);
 }
+
+// ── Last used tab ─────────────────────────────────────────────────────────
+
+#[test]
+fn last_tab_toggles_between_the_two_most_recent_tabs() {
+    let mut s = make_state_with_tabs(4);
+    s.active_tab = 0;
+    s.dispatch_action(Action::GoToTab(3));
+    assert_eq!((s.active_tab, s.last_tab), (3, Some(0)));
+    s.dispatch_action(Action::LastTab);
+    assert_eq!((s.active_tab, s.last_tab), (0, Some(3)));
+    s.dispatch_action(Action::LastTab);
+    assert_eq!((s.active_tab, s.last_tab), (3, Some(0)));
+}
+
+#[test]
+fn last_tab_does_nothing_before_any_switch() {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 1;
+    s.last_tab = None;
+    s.dispatch_action(Action::LastTab);
+    assert_eq!(s.active_tab, 1);
+}
+
+#[test]
+fn next_and_prev_tab_record_the_tab_they_leave() {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 0;
+    s.dispatch_action(Action::NextTab);
+    assert_eq!((s.active_tab, s.last_tab), (1, Some(0)));
+    s.dispatch_action(Action::PrevTab);
+    assert_eq!((s.active_tab, s.last_tab), (0, Some(1)));
+}
+
+#[test]
+fn going_to_the_tab_already_in_front_keeps_the_last_tab() {
+    let mut s = make_state_with_tabs(3);
+    s.active_tab = 0;
+    s.dispatch_action(Action::GoToTab(2));
+    s.dispatch_action(Action::GoToTab(2));
+    assert_eq!((s.active_tab, s.last_tab), (2, Some(0)));
+    // Out of range: nothing changes.
+    s.dispatch_action(Action::GoToTab(9));
+    assert_eq!((s.active_tab, s.last_tab), (2, Some(0)));
+}
+
+#[test]
+fn moving_a_tab_keeps_last_tab_pointing_at_the_same_tab() {
+    let mut s = make_state_with_tabs(3);
+    s.tabs[0].name = Some("a".into());
+    s.tabs[1].name = Some("b".into());
+    s.tabs[2].name = Some("c".into());
+    s.active_tab = 0;
+    s.dispatch_action(Action::GoToTab(1)); // front: b, last: a
+    s.dispatch_action(Action::MoveTabLeft); // b swaps with a
+    assert_eq!(s.tab().name.as_deref(), Some("b"));
+    let last = s.last_tab.expect("last tab kept");
+    assert_eq!(s.tabs[last].name.as_deref(), Some("a"));
+    s.dispatch_action(Action::LastTab);
+    assert_eq!(s.tab().name.as_deref(), Some("a"));
+}

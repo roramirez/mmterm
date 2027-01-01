@@ -84,6 +84,8 @@ pub enum AppEffect {
 pub struct AppState {
     pub tabs: Vec<TabState>,
     pub active_tab: usize,
+    /// The tab that was in front before the active one, for `Action::LastTab`.
+    pub last_tab: Option<usize>,
     pub next_pane_id: usize,
     pub cursor_blink: bool,
     pub blink_last: Instant,
@@ -152,6 +154,7 @@ impl AppState {
         Self {
             tabs: Vec::new(),
             active_tab: 0,
+            last_tab: None,
             next_pane_id: 0,
             cursor_blink: true,
             blink_last: Instant::now(),
@@ -205,14 +208,36 @@ impl AppState {
         }
     }
 
-    pub fn next_tab(&mut self) {
-        self.active_tab = crate::ui::tabs::next_tab_index(self.active_tab, self.tabs.len());
+    /// Bring the tab at `idx` to the front, remembering the one it replaces
+    /// as the last used tab. No-op when it is already in front or out of range.
+    pub fn set_active_tab(&mut self, idx: usize) {
+        if idx >= self.tabs.len() || idx == self.active_tab {
+            return;
+        }
+        self.last_tab = Some(self.active_tab);
+        self.active_tab = idx;
         self.on_active_tab_changed();
     }
 
+    pub fn next_tab(&mut self) {
+        self.set_active_tab(crate::ui::tabs::next_tab_index(
+            self.active_tab,
+            self.tabs.len(),
+        ));
+    }
+
     pub fn prev_tab(&mut self) {
-        self.active_tab = crate::ui::tabs::prev_tab_index(self.active_tab, self.tabs.len());
-        self.on_active_tab_changed();
+        self.set_active_tab(crate::ui::tabs::prev_tab_index(
+            self.active_tab,
+            self.tabs.len(),
+        ));
+    }
+
+    /// Switch to the last used tab; pressing it again comes back.
+    pub fn go_to_last_tab(&mut self) {
+        if let Some(idx) = self.last_tab {
+            self.set_active_tab(idx);
+        }
     }
 
     /// Called whenever the *focused* tab changes (not on tab reordering). The
@@ -230,6 +255,8 @@ impl AppState {
         let new = crate::ui::tabs::move_tab_index(self.active_tab, self.tabs.len(), true);
         if new != self.active_tab {
             self.tabs.swap(self.active_tab, new);
+            self.last_tab =
+                crate::ui::tabs::last_tab_after_swap(self.last_tab, self.active_tab, new);
             self.active_tab = new;
         }
     }
@@ -238,6 +265,8 @@ impl AppState {
         let new = crate::ui::tabs::move_tab_index(self.active_tab, self.tabs.len(), false);
         if new != self.active_tab {
             self.tabs.swap(self.active_tab, new);
+            self.last_tab =
+                crate::ui::tabs::last_tab_after_swap(self.last_tab, self.active_tab, new);
             self.active_tab = new;
         }
     }
@@ -628,8 +657,7 @@ impl AppState {
 
     fn do_go_to_tab(&mut self, idx: usize) -> Vec<AppEffect> {
         if idx < self.tabs.len() {
-            self.active_tab = idx;
-            self.on_active_tab_changed();
+            self.set_active_tab(idx);
             vec![AppEffect::Redraw]
         } else {
             vec![]
@@ -750,6 +778,10 @@ impl AppState {
             }
             Action::PrevTab => {
                 self.prev_tab();
+                vec![AppEffect::Redraw]
+            }
+            Action::LastTab => {
+                self.go_to_last_tab();
                 vec![AppEffect::Redraw]
             }
             Action::GoToTab(idx) => self.do_go_to_tab(idx),

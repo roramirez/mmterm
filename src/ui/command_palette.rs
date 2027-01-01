@@ -42,6 +42,7 @@ static ENTRIES: &[Entry] = &[
     ("New Tab", "NewTab", "Ctrl+T", || Action::NewTab),
     ("Next Tab", "NextTab", "Ctrl+PgDn", || Action::NextTab),
     ("Previous Tab", "PrevTab", "Ctrl+PgUp", || Action::PrevTab),
+    ("Last Used Tab", "LastTab", "Ctrl+Tab", || Action::LastTab),
     ("Close Tab", "CloseTab", "Ctrl+Shift+W", || Action::CloseTab),
     ("Rename Tab", "RenameTab", "Ctrl+Shift+R", || {
         Action::RenameTab

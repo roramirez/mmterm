@@ -30,6 +30,8 @@ pub enum Action {
     NewTab,
     NextTab,
     PrevTab,
+    /// Switch to the tab that was in front before the current one.
+    LastTab,
     GoToTab(usize),
     MoveTabLeft,
     MoveTabRight,
@@ -339,6 +341,7 @@ fn ctrl_char_action(key: &Key, alt: bool) -> Option<Action> {
     match key {
         Key::Character(s) => ctrl_char_key_action(s),
         Key::Named(NamedKey::PageUp) => Some(Action::PrevTab),
+        Key::Named(NamedKey::Tab) if !alt => Some(Action::LastTab),
         Key::Named(NamedKey::PageDown) => Some(Action::NextTab),
         Key::Named(NamedKey::Enter) if !alt => Some(Action::ToggleFullscreen),
         _ => None,

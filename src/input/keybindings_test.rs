@@ -2899,3 +2899,46 @@ fn alt_arrows_in_normal_mode_do_not_reach_the_shell() {
     );
     assert!(!matches!(a, Action::SendToPty(_)));
 }
+
+// ── Ctrl+Tab: last used tab ──────────────────────────────────────────────────
+
+fn tab_key(ctrl: bool, shift: bool, alt: bool, mode: &InputMode) -> Action {
+    handle_key_inner(&named(NamedKey::Tab), ctrl, shift, alt, mode, 80, 24, false)
+}
+
+#[test]
+fn ctrl_tab_goes_to_the_last_used_tab_in_every_everyday_mode() {
+    for mode in [insert(), normal(), visual(), visual_anchored()] {
+        assert!(
+            matches!(tab_key(true, false, false, &mode), Action::LastTab),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn plain_and_shift_tab_still_reach_the_shell() {
+    assert!(matches!(
+        tab_key(false, false, false, &insert()),
+        Action::SendToPty(b) if b == b"\t"
+    ));
+    assert!(matches!(
+        tab_key(false, true, false, &insert()),
+        Action::SendToPty(b) if b == b"\x1b[Z"
+    ));
+}
+
+#[test]
+fn tab_with_other_modifiers_is_not_last_tab() {
+    // Ctrl+Shift+Tab, Ctrl+Alt+Tab and Alt+Tab keep whatever they did before.
+    for (ctrl, shift, alt) in [
+        (true, true, false),
+        (true, false, true),
+        (false, false, true),
+    ] {
+        assert!(
+            !matches!(tab_key(ctrl, shift, alt, &insert()), Action::LastTab),
+            "ctrl={ctrl} shift={shift} alt={alt}"
+        );
+    }
+}
