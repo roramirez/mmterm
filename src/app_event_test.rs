@@ -158,22 +158,3 @@ fn plain_c_and_other_alt_keys_do_not_toggle_search_case() {
         &winit::keyboard::Key::Named(winit::keyboard::NamedKey::Enter)
     ));
 }
-
-// ── palette_typed_text ────────────────────────────────────────────────────
-
-#[test]
-fn the_space_bar_types_a_space_in_the_command_palette() {
-    let space = winit::keyboard::Key::Named(winit::keyboard::NamedKey::Space);
-    assert_eq!(super::palette_typed_text(&space), Some(" "));
-}
-
-#[test]
-fn a_character_key_types_itself_in_the_command_palette() {
-    assert_eq!(super::palette_typed_text(&ch("t")), Some("t"));
-}
-
-#[test]
-fn other_named_keys_type_nothing_in_the_command_palette() {
-    let tab = winit::keyboard::Key::Named(winit::keyboard::NamedKey::Tab);
-    assert_eq!(super::palette_typed_text(&tab), None);
-}

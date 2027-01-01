@@ -9,7 +9,7 @@ use winit::window::CursorIcon;
 use crate::config::Config;
 use crate::config::tui_config::ConfigAction;
 use crate::input::keybindings::Action;
-use crate::input::{InputMode, handle_ctrl_w, handle_key, handle_key_passthrough};
+use crate::input::{InputMode, handle_ctrl_w, handle_key, handle_key_passthrough, prompt};
 use crate::search;
 use crate::session;
 use crate::theme::{load_theme, themes_dir};
@@ -17,16 +17,6 @@ use crate::ui::tabs::{self, TabBarButton, TabBarCommand};
 use crate::ui::{SplitDir, command_palette, layout::SeparatorHandle};
 
 use super::App;
-
-/// The text a key press adds to the command palette query, if any. The space
-/// bar arrives as a named key, not as a character.
-fn palette_typed_text(key: &Key) -> Option<&str> {
-    match key {
-        Key::Named(NamedKey::Space) => Some(" "),
-        Key::Character(s) => Some(s.as_str()),
-        _ => None,
-    }
-}
 
 fn palette_move_selection(selected: usize, filtered_len: usize, up: bool) -> usize {
     if filtered_len == 0 {
@@ -172,28 +162,18 @@ impl App {
                     }
                 }
             }
-            Key::Named(NamedKey::Backspace) => {
-                let mut q = query;
-                q.pop();
-                self.state.tab_mut().mode = InputMode::Search {
-                    query: q,
-                    history_pos: None,
-                };
-                self.update_search_matches();
-            }
             Key::Character(s) if s == "\x03" || s == "c" => {
                 self.copy_current_match();
             }
-            Key::Character(s) => {
-                let mut q = query;
-                q.push_str(s);
-                self.state.tab_mut().mode = InputMode::Search {
-                    query: q,
-                    history_pos: None,
-                };
-                self.update_search_matches();
+            key => {
+                if let Some(q) = prompt::edited_text(&query, key) {
+                    self.state.tab_mut().mode = InputMode::Search {
+                        query: q,
+                        history_pos: None,
+                    };
+                    self.update_search_matches();
+                }
             }
-            _ => {}
         }
     }
 
@@ -233,18 +213,8 @@ impl App {
                     self.execute_action(command_palette::item_action(item), event_loop);
                 }
             }
-            Key::Named(NamedKey::Backspace) => {
-                let mut q = query;
-                q.pop();
-                self.state.tab_mut().mode = InputMode::CommandPalette {
-                    selected: 0,
-                    query: q,
-                };
-            }
             key => {
-                if let Some(text) = palette_typed_text(key) {
-                    let mut q = query;
-                    q.push_str(text);
+                if let Some(q) = prompt::edited_text(&query, key) {
                     self.state.tab_mut().mode = InputMode::CommandPalette {
                         selected: 0,
                         query: q,
@@ -424,29 +394,17 @@ impl App {
                 self.pending_screenshot = Some(([x, y, sw, sh], name.trim().to_string()));
                 self.state.tab_mut().mode = InputMode::Insert;
             }
-            Key::Named(NamedKey::Backspace) => {
-                let mut n = name;
-                n.pop();
-                self.state.tab_mut().mode = InputMode::ScreenshotName {
-                    cx,
-                    cy,
-                    half_w,
-                    half_h,
-                    name: n,
-                };
+            key => {
+                if let Some(n) = prompt::edited_text(&name, key) {
+                    self.state.tab_mut().mode = InputMode::ScreenshotName {
+                        cx,
+                        cy,
+                        half_w,
+                        half_h,
+                        name: n,
+                    };
+                }
             }
-            Key::Character(s) => {
-                let mut n = name;
-                n.push_str(s);
-                self.state.tab_mut().mode = InputMode::ScreenshotName {
-                    cx,
-                    cy,
-                    half_w,
-                    half_h,
-                    name: n,
-                };
-            }
-            _ => {}
         }
     }
 

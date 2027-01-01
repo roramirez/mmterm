@@ -153,7 +153,7 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `InputMode::ScreenshotName { cx, cy, half_w, half_h, name: String }` — carries the region from step 1 plus the name being typed.
 - The selection is kept visible (dimmed veil + border). A centered input box near the bottom shows `Name: <typed>_`.
 - Hint below the box: `Enter save  (empty = mmterm-<timestamp>.png)   Esc cancel`.
-- Typing characters appends to `name`; `Backspace` removes the last character.
+- Typing characters appends to `name`; `Backspace` removes the last character. The space bar types a space, which is shown as typed and saved as `-` (see below).
 - `Enter` — saves the PNG and exits to Insert mode:
   - Non-empty input: filename is `<sanitized-name>.png` (path separators, colons, spaces → `-`).
   - Empty input: filename falls back to `mmterm-YYYYMMDDTHHMMSS.png`.
@@ -207,7 +207,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 
 ### Scrollback Search
 - Enter Search mode from Normal mode with `/`.
-- Type a pattern to search; matches update live as you type.
+- Type a pattern to search; matches update live as you type. The pattern is a regex; the space bar types a literal space, so `foo bar` matches that exact text.
 - All matches are highlighted in yellow; the current match is highlighted in orange.
 - The status bar shows the query and match count: `/pattern  [2/12]`.
 - `Enter` — navigate to the next match (wraps around).
