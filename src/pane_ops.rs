@@ -203,6 +203,9 @@ impl App {
     /// Closes the tab at `tab_idx`: removes it (clamping `active_tab`) or exits
     /// the app when it is the last remaining tab.
     fn close_tab_at(&mut self, tab_idx: usize, event_loop: &ActiveEventLoop) {
+        // The tab list is changing under an open close-tab dialog: dismiss it
+        // rather than let a later `y` close a tab the user was not asked about.
+        self.state.close_tab_pending = false;
         if self.state.tabs.len() == 1 {
             event_loop.exit();
             return;

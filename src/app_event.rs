@@ -550,6 +550,13 @@ impl App {
             }
             return true;
         }
+        if self.state.close_tab_pending {
+            let focus_before = self.focused_pane();
+            let effects = self.state.resolve_close_tab_confirm(&event.logical_key);
+            self.apply_effects(effects, focus_before, event_loop);
+            self.request_redraw();
+            return true;
+        }
         if self.state.config_panel.is_some() {
             self.handle_config_key(event);
             self.request_redraw();
