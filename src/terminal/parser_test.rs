@@ -1472,3 +1472,26 @@ fn synchronized_output_records_when_it_started_and_clears_on_reset() {
     assert!(!p.grid.synchronized_output);
     assert!(p.grid.synchronized_since.is_none());
 }
+
+#[test]
+fn decrqm_reports_mode_state() {
+    let mut p = make_parser(80, 24);
+    // reset by default (2), set (1) without the query toggling it, reset after
+    // disable (2), and unknown mode (0).
+    p.process(b"\x1b[?2004$p\x1b[?2004h\x1b[?2004$p\x1b[?1000h\x1b[?1000l\x1b[?1000$p\x1b[?9999$p");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b[?2004;2$y\x1b[?2004;1$y\x1b[?1000;2$y\x1b[?9999;0$y"
+    );
+    assert!(p.grid.bracketed_paste);
+}
+
+#[test]
+fn decrqm_reports_synchronized_output() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[?2026$p");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?2026;2$y");
+    p.grid.pending_responses.clear();
+    p.process(b"\x1b[?2026h\x1b[?2026$p");
+    assert_eq!(p.grid.pending_responses, b"\x1b[?2026;1$y");
+}
