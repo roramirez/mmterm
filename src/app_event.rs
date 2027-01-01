@@ -674,6 +674,9 @@ impl App {
             self.move_separator_drag(px, py);
             return;
         }
+        if self.state.tab_drag.is_some() && self.move_tab_drag(px) {
+            return;
+        }
 
         let hover_sep = self.separator_at_pixel(px as u32, py as u32);
 
@@ -723,6 +726,25 @@ impl App {
             w.set_cursor(icon);
             w.request_redraw();
         }
+    }
+
+    /// Feeds a pointer move to a held press on a tab. Returns `true` while the
+    /// tab is being dragged: the move then belongs to the drag and is neither
+    /// reported to the application nor used for hover or selection.
+    fn move_tab_drag(&mut self, px: f64) -> bool {
+        let moved = self
+            .state
+            .tab_drag_motion(&self.renderer.tab_bar_layout, px);
+        if !self.state.tab_dragging() {
+            return false;
+        }
+        if let Some(w) = &self.window {
+            w.set_cursor(CursorIcon::Grabbing);
+        }
+        if moved {
+            self.request_redraw();
+        }
+        true
     }
 
     fn report_pty_mouse_move(&mut self, px: f64, py: f64, mouse_mode: u16, mouse_sgr: bool) {
@@ -806,7 +828,8 @@ impl App {
             1
         };
         let hit = self.renderer.tab_bar_layout.hit(mx as u32);
-        let actions: Vec<Action> = match tabs::tab_bar_click(hit, button, clicks) {
+        let command = tabs::tab_bar_click(hit, button, clicks);
+        let actions: Vec<Action> = match command {
             Some(TabBarCommand::Select(i)) => vec![Action::GoToTab(i)],
             Some(TabBarCommand::Rename(i)) => vec![Action::GoToTab(i), Action::RenameTab],
             // Select first: the close confirmation then refers to the tab on screen.
@@ -819,6 +842,12 @@ impl App {
         for action in actions {
             self.execute_action(action, event_loop);
         }
+        // A held press on a tab can turn into a drag that moves it.
+        if let Some(TabBarCommand::Select(i)) = command
+            && self.state.active_tab == i
+        {
+            self.state.begin_tab_drag(mx);
+        }
         self.request_redraw();
         true
     }
@@ -829,6 +858,19 @@ impl App {
         button: MouseButton,
         event_loop: &ActiveEventLoop,
     ) {
+        // The release of a press that was held on a tab ends it wherever the
+        // pointer is now, on the bar or not: it is never forwarded to the
+        // application and never ends a selection or pastes.
+        if button == MouseButton::Left
+            && state == ElementState::Released
+            && self.state.end_tab_drag()
+        {
+            if let Some(w) = &self.window {
+                w.set_cursor(CursorIcon::Default);
+            }
+            self.request_redraw();
+            return;
+        }
         if self.handle_tab_bar_mouse(state, button, event_loop) {
             return;
         }

@@ -19,6 +19,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - mark a background tab when its bell rang (yellow square) or a command in it failed (red line along the bottom of the tab; needs shell integration), next to the existing output marker
 - native macOS menu bar (mmterm, Shell, Edit, View, Window) listing the main commands with their `Cmd` shortcuts, plus About, Services, Hide, Minimize and Zoom
 - use the mouse on the tab bar: click a tab to switch to it, double-click to rename it, middle-click to close it, click the `‹` / `›` chevrons or turn the wheel to walk through tabs, and double-click the empty part of the bar for a new tab
+- reorder tabs with the mouse: hold the left button on a tab and drag it along the tab bar; it takes a neighbour's place once the pointer passes that neighbour's midpoint
 - switch tabs from the command palette: every open tab is listed after the commands, so typing its name or `tab 3` and pressing Enter jumps to it
 
 ### Changed
@@ -28,6 +29,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
 
 ### Fixed
+- stop sending a focus-in report to the running program when the active tab is only moved along the tab bar (`Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown`)
 - collapse a config panel section with Space from any of its fields, not only from the first one
 - re-wrap restored session text to the window width; lines saved in a narrower window no longer stay cut after resizing or maximizing, and lines wider than the window are wrapped instead of truncated
 - type spaces in the command palette query; the space bar did nothing, so `new tab` could not be typed

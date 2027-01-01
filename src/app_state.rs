@@ -122,6 +122,8 @@ pub struct AppState {
     pub swallow_next_tab: bool,
     pub theme: ResolvedTheme,
     pub drag_separator: Option<SeparatorHandle>,
+    /// A left press on a tab that is held and may be dragging it along the bar.
+    pub tab_drag: Option<crate::ui::tabs::TabDrag>,
     /// A newer version is available (drives the status-bar badge).
     pub available_update: Option<crate::update::Version>,
     /// An update was self-applied this session (Linux) — drives the "restart" badge.
@@ -186,6 +188,7 @@ impl AppState {
             theme,
             config,
             drag_separator: None,
+            tab_drag: None,
             available_update: None,
             update_applied: None,
         }
@@ -278,6 +281,94 @@ impl AppState {
                 crate::ui::tabs::last_tab_after_swap(self.last_tab, self.active_tab, new);
             self.active_tab = new;
         }
+    }
+
+    /// Moves the active tab to index `to`, the tabs in between shifting one
+    /// slot. The moved tab stays active and `last_tab` keeps pointing at the
+    /// same tab.
+    pub fn move_active_tab_to(&mut self, to: usize) {
+        let from = self.active_tab;
+        if to == from || to >= self.tabs.len() || from >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.last_tab = self
+            .last_tab
+            .map(|l| crate::ui::tabs::index_after_move(l, from, to));
+        self.active_tab = to;
+    }
+
+    /// Arms a tab drag for the active tab, pressed at horizontal position `x`.
+    pub(crate) fn begin_tab_drag(&mut self, x: f64) {
+        self.tab_drag = Some(crate::ui::tabs::TabDrag::new(self.active_tab, x));
+    }
+
+    /// Drops a held tab press or drag, leaving the tabs where they are.
+    pub(crate) fn cancel_tab_drag(&mut self) {
+        self.tab_drag = None;
+    }
+
+    /// Ends a held tab press on button release. Returns `true` when there was
+    /// one, so the release is not handled as anything else.
+    pub(crate) fn end_tab_drag(&mut self) -> bool {
+        self.tab_drag.take().is_some()
+    }
+
+    /// Whether a tab is being dragged (the press went past the threshold).
+    pub(crate) fn tab_dragging(&self) -> bool {
+        self.tab_drag.is_some_and(|d| d.dragging)
+    }
+
+    /// The tab bar was drawn again: its recorded layout matches the tab order.
+    pub(crate) fn tab_drag_layout_refreshed(&mut self) {
+        if let Some(d) = self.tab_drag.as_mut() {
+            d.layout_stale = false;
+        }
+    }
+
+    /// Feeds a pointer move at horizontal position `x` to a held tab press.
+    /// `layout` is the tab bar as last drawn. Starts the drag once the pointer
+    /// is past the threshold and moves the tab to the slot under the pointer.
+    /// Returns `true` when the tab order changed.
+    ///
+    /// The drag is dropped when it no longer applies: a dialog or prompt took
+    /// over the input, or the pressed tab is not the active one any more
+    /// (tabs were opened, closed, switched or moved by other means).
+    pub(crate) fn tab_drag_motion(
+        &mut self,
+        layout: &crate::ui::tabs::TabBarLayout,
+        x: f64,
+    ) -> bool {
+        use crate::ui::tabs;
+        let Some(mut drag) = self.tab_drag else {
+            return false;
+        };
+        if drag.tab >= self.tabs.len()
+            || drag.tab != self.active_tab
+            || self.tab_bar_mouse_blocked()
+        {
+            self.tab_drag = None;
+            return false;
+        }
+        if !drag.dragging {
+            if !tabs::tab_drag_started(drag.press_x, x) {
+                return false;
+            }
+            drag.dragging = true;
+        }
+        let mut moved = false;
+        if !drag.layout_stale {
+            let target = tabs::tab_drag_target(layout, drag.tab, x.max(0.0) as u32);
+            if target != drag.tab && target < self.tabs.len() {
+                self.move_active_tab_to(target);
+                drag.tab = target;
+                drag.layout_stale = true;
+                moved = true;
+            }
+        }
+        self.tab_drag = Some(drag);
+        moved
     }
 
     pub fn focus_dir(&mut self, dx: i32, dy: i32) {

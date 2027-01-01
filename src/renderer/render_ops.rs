@@ -319,6 +319,9 @@ impl App {
             // guards, views dropped at end of block
         };
 
+        // The tab bar layout now matches the tab order again.
+        self.state.tab_drag_layout_refreshed();
+
         // Apply screenshot result after views/guards are dropped (needs &mut self.state).
         if let Some(result) = screenshot_outcome {
             match result {
@@ -338,6 +341,9 @@ impl App {
             self.state.swallow_next_tab = true;
         } else {
             self.modifiers = Modifiers::default();
+            // The button release may never arrive once the window is in the
+            // background: do not leave a tab stuck to the pointer.
+            self.state.cancel_tab_drag();
         }
         if self.state.tabs.is_empty() {
             return;
