@@ -133,3 +133,28 @@ fn rename_plain_keys_edit_the_name() {
         );
     }
 }
+
+// ── search_case_toggle ────────────────────────────────────────────────────
+
+#[test]
+fn alt_c_toggles_search_case() {
+    assert!(super::search_case_toggle(true, &ch("c"), &ch("c")));
+    assert!(super::search_case_toggle(true, &ch("C"), &ch("c")));
+}
+
+#[test]
+fn option_c_on_macos_arrives_composed_and_still_toggles() {
+    // Option+C types "ç"; the key without modifiers is still "c".
+    assert!(super::search_case_toggle(true, &ch("ç"), &ch("c")));
+}
+
+#[test]
+fn plain_c_and_other_alt_keys_do_not_toggle_search_case() {
+    assert!(!super::search_case_toggle(false, &ch("c"), &ch("c")));
+    assert!(!super::search_case_toggle(true, &ch("x"), &ch("x")));
+    assert!(!super::search_case_toggle(
+        true,
+        &winit::keyboard::Key::Named(winit::keyboard::NamedKey::Enter),
+        &winit::keyboard::Key::Named(winit::keyboard::NamedKey::Enter)
+    ));
+}
