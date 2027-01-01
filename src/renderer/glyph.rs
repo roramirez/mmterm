@@ -8,6 +8,8 @@ use std::ffi::CString;
 
 use freetype::freetype as ft;
 
+use super::sbix::SbixEmojiRenderer;
+
 #[derive(Hash, PartialEq, Eq, Clone)]
 pub struct GlyphKey {
     pub c: char,
@@ -135,10 +137,35 @@ pub struct GlyphCache {
     fallbacks: Vec<Font>,
     /// FreeType renderer for Noto Color Emoji (CBDT/CBLC color bitmaps).
     ft_emoji: Option<ColorEmojiRenderer>,
+    /// PNG-strike renderer for Apple Color Emoji (sbix), used when FreeType has none.
+    sbix_emoji: Option<SbixEmojiRenderer>,
     cache: HashMap<GlyphKey, GlyphInfo>,
 }
 
-fn make_glyph_outline(m: Metrics, bitmap: Vec<u8>) -> GlyphInfo {
+/// macOS text rendering thickens glyph stems slightly ("font smoothing").
+/// fontdue produces plain coverage, which reads as a lighter weight next to
+/// native apps, so outline coverage is raised to `1 / STEM_DARKENING_GAMMA`
+/// there. The value was fitted against CoreText output for the same text.
+const STEM_DARKENING_GAMMA: f32 = 1.55;
+
+/// Boost partial coverage by `alpha^(1/gamma)`; 0 and 255 are unchanged.
+pub(super) fn darken_coverage(bitmap: &mut [u8], gamma: f32) {
+    if (gamma - 1.0).abs() < f32::EPSILON {
+        return;
+    }
+    let mut lut = [0u8; 256];
+    for (i, v) in lut.iter_mut().enumerate() {
+        *v = ((i as f32 / 255.0).powf(1.0 / gamma) * 255.0).round() as u8;
+    }
+    for a in bitmap.iter_mut() {
+        *a = lut[*a as usize];
+    }
+}
+
+fn make_glyph_outline(m: Metrics, mut bitmap: Vec<u8>) -> GlyphInfo {
+    if cfg!(target_os = "macos") {
+        darken_coverage(&mut bitmap, STEM_DARKENING_GAMMA);
+    }
     GlyphInfo {
         width: m.width as u32,
         height: m.height as u32,
@@ -161,6 +188,11 @@ impl GlyphCache {
             load_system_font(family, true, true).unwrap_or_else(|| load_fallback(true, true));
         let fallbacks = load_fallback_fonts();
         let ft_emoji = load_color_emoji_renderer();
+        let sbix_emoji = if ft_emoji.is_none() {
+            load_sbix_emoji_renderer()
+        } else {
+            None
+        };
         Self {
             font,
             bold_font,
@@ -168,6 +200,7 @@ impl GlyphCache {
             bold_italic_font,
             fallbacks,
             ft_emoji,
+            sbix_emoji,
             cache: HashMap::new(),
         }
     }
@@ -219,6 +252,30 @@ impl GlyphCache {
         None
     }
 
+    /// The font's own line extent as `(ascent, descent)` in pixels, both
+    /// positive, with the line gap split between them. Only reported on macOS,
+    /// where rows follow the font's natural line height like native terminals;
+    /// elsewhere `None` keeps the tighter legacy cell.
+    pub fn natural_line_extent(&self, px: f32) -> Option<(f32, f32)> {
+        if !cfg!(target_os = "macos") {
+            return None;
+        }
+        let lm = self.font.horizontal_line_metrics(px)?;
+        let half_gap = lm.line_gap.max(0.0) / 2.0;
+        Some((lm.ascent + half_gap, -lm.descent + half_gap))
+    }
+
+    /// Height above the baseline of the cell's vertical centre, matching how
+    /// `FontMetrics::compute` sizes a cell.
+    fn cell_center(&self, px: f32) -> f32 {
+        if let Some((ascent, descent)) = self.natural_line_extent(px) {
+            return (ascent - descent) / 2.0;
+        }
+        let ascent = self.font.metrics('M', px).height as f32;
+        let descent = self.font.metrics('g', px).ymin.min(0) as f32;
+        (ascent + descent) / 2.0
+    }
+
     fn resolve_glyph(&mut self, c: char, px: f32, bold: bool, italic: bool) -> GlyphInfo {
         use unicode_width::UnicodeWidthChar;
         let is_wide = UnicodeWidthChar::width(c).unwrap_or(1) >= 2;
@@ -234,6 +291,18 @@ impl GlyphCache {
 
         if let Some(renderer) = &self.ft_emoji
             && let Some(info) = renderer.rasterize(c, px as u32)
+        {
+            return info;
+        }
+
+        // Narrow symbols (❤, ⚠, ✔ …) prefer a monochrome text glyph and only
+        // use the emoji font when no fallback has one; wide chars prefer emoji.
+        if !is_wide && let Some(info) = self.try_resolve_from_fallbacks(c, px) {
+            return info;
+        }
+
+        if let Some(renderer) = &self.sbix_emoji
+            && let Some(info) = renderer.rasterize(c, px as u32, self.cell_center(px))
         {
             return info;
         }
@@ -262,18 +331,39 @@ fn load_color_emoji_renderer() -> Option<ColorEmojiRenderer> {
     Some(renderer)
 }
 
+/// Apple Color Emoji lives at a fixed system path on macOS. It is opened
+/// directly rather than through font-kit, whose macOS source returns the whole
+/// ~190 MB file as an in-memory copy.
+const APPLE_COLOR_EMOJI_PATH: &str = "/System/Library/Fonts/Apple Color Emoji.ttc";
+
+fn load_sbix_emoji_renderer() -> Option<SbixEmojiRenderer> {
+    let path = std::path::Path::new(APPLE_COLOR_EMOJI_PATH);
+    let renderer = SbixEmojiRenderer::open(path, 0)?;
+    log::info!("Loaded sbix color emoji renderer: {}", path.display());
+    Some(renderer)
+}
+
 fn load_system_font(family: &str, bold: bool, italic: bool) -> Option<Font> {
     let source = SystemSource::new();
     let mut props = Properties::new();
     props.weight = if bold { Weight::BOLD } else { Weight::NORMAL };
     props.style = if italic { Style::Italic } else { Style::Normal };
 
-    let handle = source
-        .select_best_match(
-            &[FamilyName::Title(family.to_string()), FamilyName::Monospace],
-            &props,
-        )
-        .ok()?;
+    // Look up the requested family only. Appending the generic monospace
+    // family here made a missing font resolve to whatever the system calls
+    // "monospace" (Courier New on macOS) instead of the bundled fallback.
+    // The generic family stays reachable by asking for it by name.
+    let name = if family.eq_ignore_ascii_case("monospace") {
+        FamilyName::Monospace
+    } else {
+        FamilyName::Title(family.to_string())
+    };
+    let Ok(handle) = source.select_best_match(&[name], &props) else {
+        if !bold && !italic {
+            log::warn!("Font family {family:?} not found; using the bundled JetBrains Mono");
+        }
+        return None;
+    };
 
     // font_kit returns the closest match even when the exact style is unavailable.
     // Verify the selected file is actually italic by inspecting its path; if not,
@@ -303,6 +393,19 @@ fn font_bytes(handle: Handle) -> Option<Vec<u8>> {
     }
 }
 
+/// Load a font honouring its index inside a collection file (`.ttc`).
+fn font_from_handle(handle: Handle) -> Option<Font> {
+    let collection_index = match &handle {
+        Handle::Path { font_index, .. } | Handle::Memory { font_index, .. } => *font_index,
+    };
+    let bytes = font_bytes(handle)?;
+    let settings = FontSettings {
+        collection_index,
+        ..FontSettings::default()
+    };
+    Font::from_bytes(bytes.as_slice(), settings).ok()
+}
+
 fn load_fallback(bold: bool, italic: bool) -> Font {
     let data: &[u8] = match (bold, italic) {
         (true, true) => include_bytes!("../../assets/JetBrainsMono-BoldItalic.ttf"),
@@ -314,7 +417,13 @@ fn load_fallback(bold: bool, italic: bool) -> Font {
 }
 
 /// Bilinear downscale for RGBA bitmaps. Works in straight-alpha space.
-fn scale_rgba_bilinear(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
+pub(super) fn scale_rgba_bilinear(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> Vec<u8> {
     let mut dst = vec![0u8; (dst_w * dst_h * 4) as usize];
     let x_ratio = src_w as f32 / dst_w as f32;
     let y_ratio = src_h as f32 / dst_h as f32;
@@ -353,13 +462,16 @@ fn load_fallback_fonts() -> Vec<Font> {
         "Noto Sans Symbols",
         "DejaVu Sans",
         "Noto Sans",
+        // macOS system fonts; absent on Linux, where the lookup simply misses.
+        "Menlo",
+        "Apple Symbols",
+        "STIX Two Math",
     ];
     let mut fonts = Vec::new();
     for family in &families {
         let names = &[FamilyName::Title(family.to_string())];
         if let Ok(handle) = source.select_best_match(names, &props)
-            && let Some(bytes) = font_bytes(handle)
-            && let Ok(font) = Font::from_bytes(bytes.as_slice(), FontSettings::default())
+            && let Some(font) = font_from_handle(handle)
         {
             log::info!("Loaded glyph fallback font: {}", family);
             fonts.push(font);

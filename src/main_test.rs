@@ -6,31 +6,9 @@ use std::time::{Duration, Instant};
 fn make_event_loop() -> Option<winit::event_loop::EventLoop<()>> {
     #[cfg(target_os = "linux")]
     {
-        use winit::event_loop::EventLoopBuilder;
-
-        // Try X11 first
-        #[cfg(feature = "x11")]
-        {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            if let Ok(el) = EventLoopBuilder::new().with_any_thread(true).build() {
-                return Some(el);
-            }
-        }
-
-        // Try Wayland
-        #[cfg(feature = "wayland")]
-        {
-            use winit::platform::wayland::EventLoopBuilderExtWayland;
-            if let Ok(el) = EventLoopBuilder::new().with_any_thread(true).build() {
-                return Some(el);
-            }
-        }
-
-        // Try X11 unconditionally via the trait (always compiled on Linux)
-        {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            EventLoopBuilder::new().with_any_thread(true).build().ok()
-        }
+        use winit::event_loop::EventLoop;
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        EventLoop::builder().with_any_thread(true).build().ok()
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -55,7 +33,7 @@ fn make_app() -> Option<App> {
     // Keep el alive long enough for proxy to be valid, then leak it.
     // The proxy remains usable after the EventLoop is dropped on Linux.
     std::mem::forget(el);
-    Some(App::new(Config::default(), proxy, None))
+    Some(App::new(Config::default(), proxy, None, None))
 }
 
 #[test]
@@ -86,7 +64,7 @@ fn app_change_font_size_increase() {
 #[test]
 fn app_initial_mode_is_insert() {
     let Some(app) = make_app() else { return };
-    assert!(matches!(app.state.mode, InputMode::Insert));
+    assert!(matches!(app.state.mode(), InputMode::Insert));
 }
 
 #[test]
@@ -155,7 +133,9 @@ fn help_output_contains_all_flags() {
            --scope <name>      Use a named session scope (~/.config/mmterm/sessions/<name>.toml)\n\
            --scope=<name>      Same as --scope <name>\n\
            -s <name>           Short form of --scope\n\
-           --list-scopes       Print all saved scope names and exit"
+           --list-scopes       Print all saved scope names and exit\n\
+           --maximized         Start with the window maximized\n\
+           --fullscreen        Start with the window in fullscreen (wins over --maximized)"
     );
     assert!(text.contains("--version"));
     assert!(text.contains("-V"));
@@ -164,6 +144,8 @@ fn help_output_contains_all_flags() {
     assert!(text.contains("--debug"));
     assert!(text.contains("--scope"));
     assert!(text.contains("--list-scopes"));
+    assert!(text.contains("--maximized"));
+    assert!(text.contains("--fullscreen"));
     assert!(text.contains(version));
 }
 
@@ -228,6 +210,61 @@ fn scope_from_args_unrelated_flags_only() {
     assert_eq!(
         scope_from_args(str_args(&["mmterm", "--debug", "--version"])),
         None
+    );
+}
+
+// ── startup_window_mode tests ─────────────────────────────────────────────────
+
+#[test]
+fn startup_window_mode_absent() {
+    assert_eq!(startup_window_mode(str_args(&["mmterm"])), None);
+    assert_eq!(startup_window_mode(str_args(&["mmterm", "--debug"])), None);
+}
+
+#[test]
+fn startup_window_mode_maximized() {
+    assert_eq!(
+        startup_window_mode(str_args(&["mmterm", "--maximized"])),
+        Some(StartupWindowMode::Maximized)
+    );
+}
+
+#[test]
+fn startup_window_mode_fullscreen() {
+    assert_eq!(
+        startup_window_mode(str_args(&["mmterm", "--fullscreen"])),
+        Some(StartupWindowMode::Fullscreen)
+    );
+}
+
+#[test]
+fn startup_window_mode_fullscreen_wins_over_maximized() {
+    // Regardless of order, --fullscreen takes precedence.
+    assert_eq!(
+        startup_window_mode(str_args(&["mmterm", "--maximized", "--fullscreen"])),
+        Some(StartupWindowMode::Fullscreen)
+    );
+    assert_eq!(
+        startup_window_mode(str_args(&["mmterm", "--fullscreen", "--maximized"])),
+        Some(StartupWindowMode::Fullscreen)
+    );
+}
+
+#[test]
+fn startup_window_mode_ignores_scope_args() {
+    // A --scope value must not be mistaken for a window-mode flag.
+    assert_eq!(
+        startup_window_mode(str_args(&["mmterm", "--scope", "maximized"])),
+        None
+    );
+    // And parsing the two features together stays independent.
+    assert_eq!(
+        scope_from_args(str_args(&["mmterm", "--maximized", "--scope", "work"])),
+        Some("work".to_string())
+    );
+    assert_eq!(
+        startup_window_mode(str_args(&["mmterm", "--maximized", "--scope", "work"])),
+        Some(StartupWindowMode::Maximized)
     );
 }
 
@@ -308,10 +345,13 @@ fn next_bell_wakeup_no_active_bell_returns_default() {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: None,
         bell_cooldown_until: None,
         passthrough: false,
+        mode: crate::input::InputMode::Insert,
     };
     let default = Instant::now() + Duration::from_secs(10);
     let result = next_bell_wakeup(&[tab], default);
@@ -332,10 +372,13 @@ fn next_bell_wakeup_active_bell_returns_earlier() {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: Some(bell_expiry),
         bell_cooldown_until: None,
         passthrough: false,
+        mode: crate::input::InputMode::Insert,
     };
     let default = Instant::now() + Duration::from_secs(10);
     let result = next_bell_wakeup(&[tab], default);
@@ -361,10 +404,13 @@ fn next_bell_wakeup_returns_earliest_of_multiple() {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: expiry,
         bell_cooldown_until: None,
         passthrough: false,
+        mode: crate::input::InputMode::Insert,
     };
 
     let tab1 = make_tab(Some(expiry1));

@@ -13,28 +13,9 @@ use super::App;
 fn make_event_loop() -> Option<winit::event_loop::EventLoop<()>> {
     #[cfg(target_os = "linux")]
     {
-        use winit::event_loop::EventLoopBuilder;
-
-        #[cfg(feature = "x11")]
-        {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            if let Ok(el) = EventLoopBuilder::new().with_any_thread(true).build() {
-                return Some(el);
-            }
-        }
-
-        #[cfg(feature = "wayland")]
-        {
-            use winit::platform::wayland::EventLoopBuilderExtWayland;
-            if let Ok(el) = EventLoopBuilder::new().with_any_thread(true).build() {
-                return Some(el);
-            }
-        }
-
-        {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            EventLoopBuilder::new().with_any_thread(true).build().ok()
-        }
+        use winit::event_loop::EventLoop;
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        EventLoop::builder().with_any_thread(true).build().ok()
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -48,7 +29,7 @@ fn make_app() -> Option<App> {
     let el = make_event_loop()?;
     let proxy = el.create_proxy();
     std::mem::forget(el);
-    Some(App::new(Config::default(), proxy, None))
+    Some(App::new(Config::default(), proxy, None, None))
 }
 
 /// Pushes a one-pane tab (id 1) onto `app` and focuses it, so split/close paths
@@ -81,10 +62,13 @@ fn empty_tab() -> TabState {
         name: None,
         zoomed: false,
         has_activity: false,
+        has_bell: false,
+        has_failed: false,
         bell_flash_start: None,
         bell_flash_until: None,
         bell_cooldown_until: None,
         passthrough: false,
+        mode: crate::input::InputMode::Insert,
     }
 }
 

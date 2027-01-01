@@ -9,7 +9,7 @@ use crate::drain;
 use crate::terminal::grid::{Grid, GridColors};
 use crate::ui::tabs;
 use crate::ui::{Layout, Pane, SplitDir};
-use crate::{PaneEntry, TabState, logging, pty};
+use crate::{InputMode, PaneEntry, TabState, logging, pty};
 use winit::event_loop::ActiveEventLoop;
 
 use super::App;
@@ -143,29 +143,42 @@ impl App {
             .first()
             .map(|(_, r)| *r)
             .unwrap_or([0, tab_h, win_w, win_h]);
-        let tab_idx = self.state.tabs.len();
-        self.state.tabs.push(TabState {
-            panes: HashMap::new(),
-            layout: Layout::new(0, win_w, win_h),
-            active: 0,
-            name: None,
-            zoomed: false,
-            has_activity: false,
-            bell_flash_start: None,
-            bell_flash_until: None,
-            bell_cooldown_until: None,
-            passthrough: false,
-        });
+        // Open next to the tab it was created from, not at the far end.
+        let old_active = self.state.active_tab;
+        let had_tabs = !self.state.tabs.is_empty();
+        let tab_idx = tabs::new_tab_index(old_active, self.state.tabs.len());
+        self.state.tabs.insert(
+            tab_idx,
+            TabState {
+                panes: HashMap::new(),
+                layout: Layout::new(0, win_w, win_h),
+                active: 0,
+                name: None,
+                zoomed: false,
+                has_activity: false,
+                has_bell: false,
+                has_failed: false,
+                bell_flash_start: None,
+                bell_flash_until: None,
+                bell_cooldown_until: None,
+                passthrough: false,
+                mode: InputMode::Insert,
+            },
+        );
         match self.spawn_pane_into(tab_idx, initial_rect, cwd) {
             Some(id) => {
                 self.state.tabs[tab_idx].layout = Layout::new(id, win_w, win_h);
                 self.state.tabs[tab_idx].active = id;
                 self.state.active_tab = tab_idx;
+                // The tab it was opened from (which kept its index: the new
+                // one went in after it) is the one to come back to.
+                self.state.last_tab = had_tabs.then_some(old_active);
+                self.state.on_active_tab_changed();
             }
             None => {
                 // Spawn failed: nothing was inserted into this tab's panes.
-                // Drop the just-pushed (empty) tab and keep the previous focus.
-                self.state.tabs.pop();
+                // Drop the just-inserted (empty) tab and keep the previous focus.
+                self.state.tabs.remove(tab_idx);
             }
         }
     }
@@ -175,10 +188,7 @@ impl App {
             event_loop.exit();
             return;
         }
-        let old_active = self.state.active_tab;
-        let old_count = self.state.tabs.len();
-        self.state.tabs.remove(old_active);
-        self.state.active_tab = tabs::close_tab_index(old_active, old_count);
+        self.close_tab_at(self.state.active_tab, event_loop);
     }
 
     /// Next active pane after a removal. `preferred` is the sibling reported by
@@ -202,13 +212,33 @@ impl App {
     /// Closes the tab at `tab_idx`: removes it (clamping `active_tab`) or exits
     /// the app when it is the last remaining tab.
     fn close_tab_at(&mut self, tab_idx: usize, event_loop: &ActiveEventLoop) {
+        // The tab list is changing under an open close-tab dialog: dismiss it
+        // rather than let a later `y` close a tab the user was not asked about.
+        self.state.close_tab_pending = false;
         if self.state.tabs.len() == 1 {
             event_loop.exit();
             return;
         }
+        let old_active = self.state.active_tab;
+        let old_count = self.state.tabs.len();
         self.state.tabs.remove(tab_idx);
-        if self.state.active_tab >= self.state.tabs.len() {
-            self.state.active_tab = self.state.tabs.len() - 1;
+        // Keep the same tab focused when one to its left goes away.
+        self.state.active_tab = tabs::active_after_remove(old_active, tab_idx, old_count);
+        self.state.last_tab = tabs::last_tab_after_remove(self.state.last_tab, tab_idx)
+            .filter(|&l| l != self.state.active_tab);
+        if tab_idx == old_active {
+            // A different tab is now in front: the search state described the
+            // closed one.
+            self.state.on_active_tab_changed();
+        }
+    }
+
+    /// Closes a pane whose shell exited. The tab is looked up by pane id at
+    /// the time of closing: an index taken earlier goes stale as soon as
+    /// another tab is removed in the same frame.
+    pub(crate) fn close_exited_pane(&mut self, pane_id: usize, event_loop: &ActiveEventLoop) {
+        if let Some(tab_idx) = self.state.tab_of_pane(pane_id) {
+            self.close_pane_on_tab(tab_idx, pane_id, event_loop);
         }
     }
 
