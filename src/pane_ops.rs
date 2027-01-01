@@ -141,18 +141,15 @@ impl App {
             .get(self.state.active_tab)
             .and_then(|t| t.panes.get(&t.active))
             .and_then(|e| e.pty.cwd());
-        let tab_h = self.tab_h();
-        let status_h = self.status_h();
-        let layout = Layout::new(0, win_w, win_h);
-        let initial_rect = layout
-            .rects_scaled(tab_h, status_h)
-            .first()
-            .map(|(_, r)| *r)
-            .unwrap_or([0, tab_h, win_w, win_h]);
-        // Open next to the tab it was created from, not at the far end.
+        // Next to the tab it was created from, or at the far end
+        // (`window.new_tab_position`).
         let old_active = self.state.active_tab;
         let had_tabs = !self.state.tabs.is_empty();
-        let tab_idx = tabs::new_tab_index(old_active, self.state.tabs.len());
+        let tab_idx = tabs::new_tab_index(
+            old_active,
+            self.state.tabs.len(),
+            tabs::NewTabPosition::from_config(&self.state.config.window.new_tab_position),
+        );
         self.state.tabs.insert(
             tab_idx,
             TabState {
@@ -171,13 +168,23 @@ impl App {
                 mode: InputMode::Insert,
             },
         );
+        // Sized with the tab already counted: this may be the tab that brings
+        // the tab bar back (`window.tab_bar = "auto"`).
+        let tab_h = self.tab_h();
+        let status_h = self.status_h();
+        let initial_rect = Layout::new(0, win_w, win_h)
+            .rects_scaled(tab_h, status_h)
+            .first()
+            .map(|(_, r)| *r)
+            .unwrap_or([0, tab_h, win_w, win_h]);
         match self.spawn_pane_into(tab_idx, initial_rect, cwd) {
             Some(id) => {
                 self.state.tabs[tab_idx].layout = Layout::new(id, win_w, win_h);
                 self.state.tabs[tab_idx].active = id;
                 self.state.active_tab = tab_idx;
                 // The tab it was opened from (which kept its index: the new
-                // one went in after it) is the one to come back to.
+                // one went in after it, in either position) is the one to
+                // come back to.
                 self.state.last_tab = had_tabs.then_some(old_active);
                 self.state.on_active_tab_changed();
             }
@@ -304,10 +311,12 @@ impl App {
                 else {
                     continue;
                 };
+                // Keep the rect current even when the grid size is unchanged: the
+                // pane may only have moved (the tab bar appeared or disappeared by
+                // less than a cell), and mouse cell mapping reads it. No lock
+                // needed — rect is main-thread state.
+                entry.pane.rect = rect;
                 if grid_cols != cols || grid_rows != rows {
-                    // Update rect immediately so the renderer uses the new layout
-                    // on the very next frame (no lock needed — rect is main-thread state).
-                    entry.pane.rect = rect;
                     // Signal the parser thread to apply grid.resize() within its
                     // existing write lock. This avoids blocking the event loop on
                     // grid.write() while the parser holds it (up to ~36 ms), keeping

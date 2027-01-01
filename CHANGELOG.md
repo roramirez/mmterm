@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- add `window.tab_bar = "auto"` to hide the tab bar while there is a single tab, and `window.new_tab_position = "end"` to open new tabs after the last one
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content
 - add `window.cursor_style` to set the default cursor shape (block, beam, or underline)
 - DECRQM (`CSI ? Ps $ p`): report whether a DEC private mode is set/reset, so programs can detect support for modes such as synchronized output

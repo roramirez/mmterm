@@ -156,6 +156,12 @@ fn default_cursor_style() -> String {
 fn default_paste_confirm_lines() -> usize {
     0
 }
+fn default_tab_bar() -> String {
+    "always".into()
+}
+fn default_new_tab_position() -> String {
+    "after_current".into()
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WindowConfig {
@@ -173,6 +179,13 @@ pub struct WindowConfig {
     pub cursor_style: String,
     #[serde(default = "default_paste_confirm_lines")]
     pub paste_confirm_lines: usize,
+    /// When the tab bar is shown: `always`, or `auto` to hide it while there
+    /// is a single tab.
+    #[serde(default = "default_tab_bar")]
+    pub tab_bar: String,
+    /// Where a new tab opens: `after_current` or `end`.
+    #[serde(default = "default_new_tab_position")]
+    pub new_tab_position: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

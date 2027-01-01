@@ -2003,3 +2003,135 @@ fn mode_style_reports_v_line_for_linewise_visual() {
     assert_eq!(linewise_label, "V-LINE");
     assert_eq!(charwise_color, linewise_color);
 }
+
+/// One frame with a single tab and no pane, with the tab bar shown or hidden.
+fn frame_with_tab_bar(show: bool) -> (Vec<u32>, usize) {
+    let mut r = make_renderer();
+    r.show_tab_bar = show;
+    let (w, h) = (800u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    let theme = default_theme();
+    r.draw(
+        &mut buf,
+        w,
+        h,
+        &[],
+        &[],
+        &InputMode::Insert,
+        false,
+        &[(" 1 ".to_string(), true, TabMark::None)],
+        0,
+        0,
+        false,
+        None,
+        None,
+        0.55,
+        None,
+        false,
+        false,
+        ShellState::Unknown,
+        None,
+        &theme,
+        None,
+        None,
+        1.0,
+    );
+    (buf, r.tab_bar_layout.tabs.len())
+}
+
+#[test]
+fn hidden_tab_bar_is_not_drawn_and_cannot_be_hit() {
+    let (shown, shown_tabs) = frame_with_tab_bar(true);
+    let (hidden, hidden_tabs) = frame_with_tab_bar(false);
+    let bar = (800 * crate::ui::layout::TAB_BAR_H) as usize;
+    assert_eq!(shown_tabs, 1);
+    assert_eq!(hidden_tabs, 0, "a hidden bar records no tab to click");
+    assert_ne!(shown[..bar], hidden[..bar], "the bar row must differ");
+    assert_eq!(shown[bar..], hidden[bar..], "nothing else changes");
+}
+
+#[test]
+fn hiding_the_tab_bar_clears_the_layout_of_the_previous_frame() {
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let mut buf = vec![0u32; 800 * 200];
+    r.draw_tab_bar(
+        &mut buf,
+        800,
+        &[(" 1 ".to_string(), true, TabMark::None)],
+        &theme,
+    );
+    assert_eq!(r.tab_bar_layout.tabs.len(), 1);
+    r.show_tab_bar = false;
+    r.draw(
+        &mut buf,
+        800,
+        200,
+        &[],
+        &[],
+        &InputMode::Insert,
+        false,
+        &[(" 1 ".to_string(), true, TabMark::None)],
+        0,
+        0,
+        false,
+        None,
+        None,
+        0.55,
+        None,
+        false,
+        false,
+        ShellState::Unknown,
+        None,
+        &theme,
+        None,
+        None,
+        1.0,
+    );
+    assert!(r.tab_bar_layout.tabs.is_empty());
+}
+
+#[test]
+fn bell_flash_covers_the_tab_bar_row_when_the_bar_is_hidden() {
+    // With the bar hidden the panes start at the top of the window, so the
+    // flash must start there too.
+    let flash = |show: bool| {
+        let mut r = make_renderer();
+        r.show_tab_bar = show;
+        let (w, h) = (800u32, 200u32);
+        let mut plain = vec![0u32; (w * h) as usize];
+        let mut flashed = plain.clone();
+        let theme = default_theme();
+        for (buf, intensity) in [(&mut plain, None), (&mut flashed, Some(1.0))] {
+            r.draw(
+                buf,
+                w,
+                h,
+                &[],
+                &[],
+                &InputMode::Insert,
+                false,
+                &[(" 1 ".to_string(), true, TabMark::None)],
+                0,
+                0,
+                false,
+                None,
+                None,
+                0.55,
+                intensity,
+                true,
+                false,
+                ShellState::Unknown,
+                None,
+                &theme,
+                None,
+                None,
+                1.0,
+            );
+        }
+        // First row of the window: inside the bar when it is shown.
+        plain[..w as usize] != flashed[..w as usize]
+    };
+    assert!(!flash(true), "the flash leaves a visible bar alone");
+    assert!(flash(false), "the flash reaches the top without a bar");
+}

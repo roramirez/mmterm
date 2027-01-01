@@ -98,7 +98,9 @@ impl App {
         if saved.tabs.is_empty() {
             return false;
         }
-        let tab_h = self.tab_h();
+        // The tabs are not there yet: size the panes for the bar as it will
+        // be once they are (`window.tab_bar = "auto"` hides it for one tab).
+        let tab_h = self.tab_h_for_tab_count(self.state.tabs.len() + saved.tabs.len());
         let status_h = self.status_h();
         let home = dirs_next::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
         for (tab_i, tab_sess) in saved.tabs.iter().enumerate() {

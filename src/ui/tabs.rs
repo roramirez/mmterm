@@ -97,14 +97,84 @@ pub fn last_tab_after_swap(last: Option<usize>, a: usize, b: usize) -> Option<us
     })
 }
 
-/// Where a new tab goes: right after the active one, or first when there is
-/// no tab yet.
-pub fn new_tab_index(active: usize, count: usize) -> usize {
-    if count == 0 {
-        0
-    } else {
-        (active + 1).min(count)
+/// Where a new tab is placed on the bar (`window.new_tab_position`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewTabPosition {
+    /// Right after the tab it was opened from.
+    AfterCurrent,
+    /// After the last tab.
+    End,
+}
+
+impl NewTabPosition {
+    /// Config values, in the order the config panel cycles through them.
+    pub const NAMES: [&'static str; 2] = ["after_current", "end"];
+
+    /// Parses the config value. Anything unknown is the default,
+    /// `after_current`.
+    pub fn from_config(value: &str) -> Self {
+        match value {
+            "end" => Self::End,
+            "after_current" => Self::AfterCurrent,
+            other => {
+                log::warn!("unknown new_tab_position {other:?}, falling back to \"after_current\"");
+                Self::AfterCurrent
+            }
+        }
     }
+}
+
+/// Where a new tab goes: right after the active one or after the last one,
+/// and first when there is no tab yet. The result is always past `active`,
+/// so the tab it was opened from keeps its index.
+pub fn new_tab_index(active: usize, count: usize, position: NewTabPosition) -> usize {
+    match position {
+        _ if count == 0 => 0,
+        NewTabPosition::AfterCurrent => (active + 1).min(count),
+        NewTabPosition::End => count,
+    }
+}
+
+/// When the tab bar is shown (`window.tab_bar`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabBarMode {
+    /// The bar is always there.
+    Always,
+    /// The bar is hidden while there is a single tab.
+    Auto,
+}
+
+impl TabBarMode {
+    /// Config values, in the order the config panel cycles through them.
+    pub const NAMES: [&'static str; 2] = ["always", "auto"];
+
+    /// Parses the config value. Anything unknown is the default, `always`.
+    pub fn from_config(value: &str) -> Self {
+        match value {
+            "auto" => Self::Auto,
+            "always" => Self::Always,
+            other => {
+                log::warn!("unknown tab_bar {other:?}, falling back to \"always\"");
+                Self::Always
+            }
+        }
+    }
+}
+
+/// Whether the tab bar takes its row of the window. In `Auto` it is hidden
+/// with a single tab, except while that tab is being renamed: the rename
+/// prompt is drawn in the bar.
+pub fn tab_bar_visible(mode: TabBarMode, tab_count: usize, renaming: bool) -> bool {
+    match mode {
+        TabBarMode::Always => true,
+        TabBarMode::Auto => tab_count > 1 || renaming,
+    }
+}
+
+/// Height of the tab bar row: `bar_h` when it is shown, nothing otherwise.
+/// Every pane rectangle, PTY size and hit test starts below this.
+pub fn effective_tab_bar_height(visible: bool, bar_h: u32) -> u32 {
+    if visible { bar_h } else { 0 }
 }
 
 /// Returns the next active pane id by cycling through `leaves` after `active`.

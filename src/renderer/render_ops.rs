@@ -131,6 +131,8 @@ impl App {
         if self.state.tabs.is_empty() {
             return;
         }
+        // The tab bar may have appeared or disappeared since the last frame.
+        self.sync_tab_bar_height();
         // Synchronized output (?2026): the running program is mid-update, so skip
         // the frame entirely — the window keeps the last presented buffer and never
         // shows a partial screen. The next PTY byte (the ?2026l reset) redraws, and
@@ -147,6 +149,7 @@ impl App {
 
         // Compute scaled chrome heights before any mutable borrow of self.surface.
         let tab_h = self.tab_h();
+        self.renderer.show_tab_bar = self.state.tab_bar_visible();
         let status_h = self.status_h();
 
         let Some(surface) = &mut self.surface else {

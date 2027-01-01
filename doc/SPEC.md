@@ -164,9 +164,10 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `Ctrl+T` — new tab.
 - `Ctrl+PageUp` / `Ctrl+PageDown` — previous / next tab.
 - `Ctrl+Tab` — the tab that was in front before the current one; pressing it again comes back.
-- A new tab opens right after the active one.
+- A new tab opens right after the active one, or after the last one with `window.new_tab_position = "end"`. This applies to every way of opening a tab (keyboard, command palette, menu, double-click on the empty bar). In both cases `Ctrl+Tab` comes back to the tab it was opened from.
 - `Ctrl+Shift+W` — close active tab. A tab with several panes shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
 - Tab bar drawn at the top (22 px). Active tab is visually highlighted.
+- With `window.tab_bar = "auto"` the bar is hidden while there is a single tab and its row is given to the panes; it comes back when a second tab opens and goes away again when only one is left. Panes are resized (and the running programs told the new size) whenever the bar appears or disappears. While the single tab is being renamed the bar is shown, because the rename prompt is drawn in it, and hidden again when the rename ends. A hidden bar takes no mouse input: its gestures and the tab markers are not available until it is back.
 - A tab shows its position, followed by its name (`2: vim`). The name is, in order: the one set with `Ctrl+Shift+R`, the title set by the running program (OSC 0/2, unless it is a path), or the folder of the active pane's working directory (`~` for the home directory). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.
 
@@ -256,6 +257,8 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | window | opacity | float | `1.0` |
 | window | cursor_style | string | `"block"` (block, beam, or underline) |
 | window | paste_confirm_lines | uint | `0` |
+| window | tab_bar | string | `"always"` (always or auto) |
+| window | new_tab_position | string | `"after_current"` (after_current or end) |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
 | shell | program | string? | `$SHELL` (started with `-l` as a login shell on macOS) |
 | logging | auto_log | bool | `false` |
@@ -271,6 +274,11 @@ platform-dependent (X11, Wayland, and macOS handle window alpha differently).
 multi-line content: when set to `N > 0`, pasting clipboard text whose newline
 count is `>= N` first shows a confirmation overlay (`[y]` paste, `[n]`/`Esc`
 cancel). The default `0` disables the check, so pastes go through unchanged.
+`window.tab_bar` chooses when the tab bar is shown: `"always"`, or `"auto"` to
+hide it while there is a single tab (see Tabs). `window.new_tab_position`
+chooses where a new tab opens: `"after_current"` (right after the active tab)
+or `"end"` (after the last tab). An unknown value of either falls back to its
+default. Both take effect as soon as the config panel is applied.
 
 ### Themes
 
