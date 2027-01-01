@@ -315,6 +315,15 @@ visual_bell = true   # default: false
 |---|---|
 | `Shift+PageUp` / `Shift+PageDown` | Scroll half screen |
 | `Ctrl+Shift+Home` / `Ctrl+Shift+End` | Jump to top / bottom |
+| `[` / `]` (Normal mode) | Jump to the previous / next shell prompt |
+
+Prompt jumps need `shell_integration = true` in `[general]` (the default) and a shell that marks its prompts with OSC 133. Without a plugin, in zsh:
+
+```zsh
+precmd() { printf '\e]133;A\a' }
+```
+
+Each jump puts the prompt line on the top row of the pane; at the first or last prompt the key does nothing. Both commands are also in the command palette ("Previous Prompt" / "Next Prompt") and, on macOS, in the **Edit** menu.
 
 ### Search (enter from Normal mode with `/`)
 

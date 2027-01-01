@@ -53,6 +53,9 @@ pub enum Action {
     VisualWordEnd,
     VisualYankLine,
     ClearScrollback,
+    /// Scroll to the previous / next shell prompt (OSC 133 A).
+    PromptPrev,
+    PromptNext,
     ToggleLog,
     TogglePassthrough,
     OpenCommandPalette,
@@ -272,7 +275,7 @@ pub(crate) fn handle_key_inner(
     }
     match mode {
         InputMode::Insert => handle_insert(key, ctrl, shift, alt, application_cursor_keys),
-        InputMode::Normal => handle_normal(key, grid_rows),
+        InputMode::Normal => handle_normal(key, ctrl || alt, grid_rows),
         InputMode::Visual {
             start_col,
             start_row,
@@ -605,7 +608,9 @@ fn handle_insert(
     }
 }
 
-fn handle_normal(key: &Key, grid_rows: usize) -> Action {
+/// `modified` is true when Ctrl (Cmd on macOS) or Alt is held: the prompt
+/// jumps are plain keys only, so a chord on `[` / `]` is not taken for them.
+fn handle_normal(key: &Key, modified: bool, grid_rows: usize) -> Action {
     match key {
         Key::Named(NamedKey::Escape) => Action::SetMode(InputMode::Insert),
         Key::Named(NamedKey::PageUp) => Action::ScrollUp(grid_rows),
@@ -620,6 +625,8 @@ fn handle_normal(key: &Key, grid_rows: usize) -> Action {
             "N" => Action::SearchPrev,
             "j" => Action::ScrollDown(3),
             "k" => Action::ScrollUp(3),
+            "[" if !modified => Action::PromptPrev,
+            "]" if !modified => Action::PromptNext,
             _ => Action::None,
         },
         _ => Action::None,

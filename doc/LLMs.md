@@ -16,6 +16,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/terminal/grid.rs` | `Grid`, `Cell`, `Color` — VT cell grid + scrollback |
 | `src/terminal/grid_persist.rs` | `impl Grid` — `scrollback_as_text`, `restore_screen`; plain-text save/restore for session persistence |
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
+| `src/terminal/prompt_marks.rs` | `PromptMarks` (OSC 133 A rows), `jump_scroll_offset`, `ReflowMap` — prompt jumps |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
 | `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization |
 | `src/ui/layout.rs` | `Layout`, `SplitDir`, `Node` (binary-tree pane splits) |
@@ -76,6 +77,17 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `draw_pane` uses binary-search (`partition_point`) to find the row's match range, then linear scan per cell
 - Match highlight: yellow bg `#f9e2af`; current match: orange bg `#fe640d`; both use dark fg `#11111d`
 - Status bar shows `/query  [current/total]` when in Search mode
+
+## Prompt Jumps (implemented)
+
+- `Grid.prompt_marks: PromptMarks` (`src/terminal/prompt_marks.rs`) — absolute rows (same space as search `abs_row`) where OSC 133 `A` arrived; recorded by `Grid::mark_prompt_start()` from `osc_shell_integration`, never in the alternate screen (the marks are parked in `SavedScreen`)
+- stored as `abs_row + evicted` in a `VecDeque<usize>`: scrolling a line into scrollback changes nothing, eviction in `push_scrollback` is `evict(1)` (a counter bump plus popping marks that fell off) — nothing on the per-character path
+- `record` drops marks at or below the new row (one mark per row, bounded by scrollback + rows)
+- `Grid::resize` builds a `ReflowMap` (only when there are marks) in `reflow_scrollback` / `reflow_live_grid` and remaps through `begin_reflow` / `finish_reflow`
+- erase display: `TerminalParser::forget_erased_prompts(from_row)` drops live marks and re-marks the cursor row when `Grid::at_prompt()` (Ctrl-L); `Grid::reset`, `Grid::clear_scrollback`, `set_scrollback_rows` clear them
+- `Action::PromptPrev` / `Action::PromptNext` — `[` / `]` in Normal mode without Ctrl/Alt/Cmd (`handle_normal(key, modified, rows)`), plus command palette and macOS Edit menu
+- `AppState::do_prompt_jump(dir)` → `jump_scroll_offset(marks, sb_len, scroll_offset, dir)` (pure): reference is the viewport's top row, target prompt goes to the top row, `None` (no-op) at the first / last prompt; gated on `config.general.shell_integration`
+- not adjusted (best effort): partial scroll regions, scroll down, insert / delete line on the live grid
 
 ## Tab Bar Mouse (implemented)
 
@@ -201,6 +213,7 @@ pub enum Action {
     NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
+    PromptPrev, PromptNext,
     VisualAnchor, VisualSwapAnchor,
     VisualWordForward, VisualWordBackward, VisualWordEnd,
     VisualYankLine,

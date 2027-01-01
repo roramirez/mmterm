@@ -1126,3 +1126,78 @@ fn cursor_shape_from_str_maps_all_variants() {
     assert_eq!(cursor_shape_from_str("nonsense"), CursorShape::Block);
     assert_eq!(cursor_shape_from_str(""), CursorShape::Block);
 }
+
+// ── Prompt marks ─────────────────────────────────────────────────────────────
+
+#[test]
+fn mark_prompt_start_uses_absolute_rows() {
+    let mut g = make_grid(10, 4);
+    g.scroll_up(3);
+    g.cursor_row = 2;
+    g.mark_prompt_start();
+    assert_eq!(g.prompt_marks.iter().collect::<Vec<_>>(), vec![5]);
+    // Scrolling moves the line into scrollback; the absolute row is the same.
+    g.scroll_up(4);
+    assert_eq!(g.prompt_marks.iter().collect::<Vec<_>>(), vec![5]);
+}
+
+#[test]
+fn mark_prompt_start_ignored_in_alternate_screen() {
+    let mut g = make_grid(10, 4);
+    g.enter_alternate_screen();
+    g.mark_prompt_start();
+    assert!(g.prompt_marks.is_empty());
+    g.exit_alternate_screen();
+    assert!(g.prompt_marks.is_empty());
+}
+
+#[test]
+fn drop_live_prompt_marks_keeps_scrollback_marks() {
+    let mut g = make_grid(10, 4);
+    g.mark_prompt_start(); // abs 0
+    g.scroll_up(2); // now in scrollback
+    g.cursor_row = 1;
+    g.mark_prompt_start(); // abs 3
+    g.cursor_row = 3;
+    g.mark_prompt_start(); // abs 5
+    assert!(g.drop_live_prompt_marks(2));
+    assert_eq!(g.prompt_marks.iter().collect::<Vec<_>>(), vec![0, 3]);
+    assert!(g.drop_live_prompt_marks(0));
+    assert_eq!(g.prompt_marks.iter().collect::<Vec<_>>(), vec![0]);
+    assert!(!g.drop_live_prompt_marks(0));
+}
+
+#[test]
+fn clear_scrollback_drops_scrollback_marks_and_shifts_live_ones() {
+    let mut g = make_grid(10, 4);
+    g.mark_prompt_start(); // abs 0
+    g.scroll_up(3);
+    g.cursor_row = 2;
+    g.mark_prompt_start(); // abs 5 (live row 2)
+    g.clear_scrollback();
+    assert_eq!(g.scrollback_len(), 0);
+    assert!(g.scrollback_wrapped.is_empty());
+    assert_eq!(g.prompt_marks.iter().collect::<Vec<_>>(), vec![2]);
+}
+
+#[test]
+fn at_prompt_tracks_shell_state() {
+    let mut g = make_grid(10, 4);
+    assert!(!g.at_prompt());
+    g.shell_state = ShellState::PromptStart;
+    assert!(g.at_prompt());
+    g.shell_state = ShellState::Prompt;
+    assert!(g.at_prompt());
+    g.shell_state = ShellState::Running;
+    assert!(!g.at_prompt());
+    g.shell_state = ShellState::Finished;
+    assert!(!g.at_prompt());
+}
+
+#[test]
+fn reset_clears_prompt_marks() {
+    let mut g = make_grid(10, 4);
+    g.mark_prompt_start();
+    g.reset();
+    assert!(g.prompt_marks.is_empty());
+}

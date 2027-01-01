@@ -256,3 +256,11 @@ fn inject_scrollback_lines_wraps_wide_chars_without_splitting() {
     assert!(g.scrollback_wrapped[0]);
     assert!(!g.scrollback_wrapped[1]);
 }
+
+#[test]
+fn restore_screen_forgets_prompt_marks() {
+    let mut g = make_grid(5, 3);
+    g.mark_prompt_start();
+    g.restore_screen(&["L0".to_string(), "L1".to_string(), "L2".to_string()]);
+    assert!(g.prompt_marks.is_empty());
+}

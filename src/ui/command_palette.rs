@@ -80,6 +80,12 @@ static ENTRIES: &[Entry] = &[
         "Ctrl+Shift+K",
         || Action::ClearScrollback,
     ),
+    ("Previous Prompt", "PromptPrev", "[  (Normal mode)", || {
+        Action::PromptPrev
+    }),
+    ("Next Prompt", "PromptNext", "]  (Normal mode)", || {
+        Action::PromptNext
+    }),
     ("Toggle Log", "ToggleLog", "Ctrl+Shift+L", || {
         Action::ToggleLog
     }),
@@ -201,6 +207,19 @@ pub fn total_items(tab_count: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompt_jumps_are_listed_and_run_their_action() {
+        let prev = filter("Previous Prompt");
+        assert_eq!(prev.len(), 1);
+        assert!(matches!(entry_action(prev[0]), Action::PromptPrev));
+        assert_eq!(entry_shortcut(prev[0]), "[  (Normal mode)");
+
+        let next = filter("Next Prompt");
+        assert_eq!(next.len(), 1);
+        assert!(matches!(entry_action(next[0]), Action::PromptNext));
+        assert_eq!(entry_shortcut(next[0]), "]  (Normal mode)");
+    }
 
     #[test]
     fn empty_query_returns_all() {

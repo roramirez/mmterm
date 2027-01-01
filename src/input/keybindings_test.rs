@@ -3074,3 +3074,157 @@ fn shift_v_in_insert_is_not_visual_line_anchor() {
     );
     assert!(!matches!(a, Action::VisualLineAnchor));
 }
+
+// ── Prompt jumps: `[` / `]` in Normal mode ───────────────────────────────────
+
+fn is_prompt_jump(a: &Action) -> bool {
+    matches!(a, Action::PromptPrev | Action::PromptNext)
+}
+
+#[test]
+fn normal_left_bracket_jumps_to_previous_prompt() {
+    let a = handle_key_inner(
+        &char_key("["),
+        false,
+        false,
+        false,
+        &normal(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::PromptPrev));
+}
+
+#[test]
+fn normal_right_bracket_jumps_to_next_prompt() {
+    let a = handle_key_inner(
+        &char_key("]"),
+        false,
+        false,
+        false,
+        &normal(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::PromptNext));
+}
+
+#[test]
+fn brackets_with_ctrl_or_alt_are_not_prompt_jumps_in_normal() {
+    // (ctrl, shift, alt) — every combination that holds Ctrl or Alt.
+    let chords = [
+        (true, false, false),
+        (false, false, true),
+        (true, false, true),
+        (true, true, false),
+        (false, true, true),
+        (true, true, true),
+    ];
+    for key in ["[", "]"] {
+        for (ctrl, shift, alt) in chords {
+            let a = handle_key_inner(&char_key(key), ctrl, shift, alt, &normal(), 80, 24, false);
+            assert!(
+                !is_prompt_jump(&a),
+                "{key} with ctrl={ctrl} shift={shift} alt={alt}"
+            );
+        }
+    }
+}
+
+#[test]
+fn shifted_brackets_are_not_prompt_jumps_in_normal() {
+    // Shift+[ / Shift+] type `{` / `}` on a US layout.
+    for key in ["{", "}"] {
+        let a = handle_key_inner(&char_key(key), false, true, false, &normal(), 80, 24, false);
+        assert!(matches!(a, Action::None), "{key}");
+    }
+}
+
+#[test]
+fn cmd_brackets_are_not_prompt_jumps_in_normal() {
+    for key in ["[", "]"] {
+        for shift in [false, true] {
+            let a = handle_key_with_cmd(
+                &char_key(key),
+                false,
+                shift,
+                false,
+                true,
+                &normal(),
+                80,
+                24,
+                false,
+            );
+            assert!(!is_prompt_jump(&a), "Cmd+{key} shift={shift}");
+        }
+    }
+}
+
+#[test]
+fn brackets_are_typed_in_insert_mode() {
+    for key in ["[", "]"] {
+        let a = handle_key_inner(
+            &char_key(key),
+            false,
+            false,
+            false,
+            &insert(),
+            80,
+            24,
+            false,
+        );
+        match a {
+            Action::SendToPty(bytes) => assert_eq!(bytes, key.as_bytes()),
+            _ => panic!("{key} in Insert was not sent to the PTY"),
+        }
+    }
+}
+
+#[test]
+fn brackets_are_not_prompt_jumps_outside_normal_mode() {
+    let modes = [
+        insert(),
+        visual(),
+        visual_at(0, 0, 3, 2),
+        InputMode::RenameTab { buf: String::new() },
+        InputMode::Search {
+            query: String::new(),
+            history_pos: None,
+        },
+        palette_mode(),
+        InputMode::QuitSave,
+        screenshot_mode(),
+        InputMode::ScreenshotName {
+            cx: 10,
+            cy: 10,
+            half_w: 5,
+            half_h: 5,
+            name: String::new(),
+        },
+    ];
+    for mode in &modes {
+        for key in ["[", "]"] {
+            for (ctrl, shift, alt) in [
+                (false, false, false),
+                (true, false, false),
+                (false, true, false),
+                (false, false, true),
+            ] {
+                let a = handle_key_inner(&char_key(key), ctrl, shift, alt, mode, 80, 24, false);
+                assert!(
+                    !is_prompt_jump(&a),
+                    "{key} in {mode:?} ctrl={ctrl} shift={shift} alt={alt}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn brackets_in_passthrough_reach_the_pty() {
+    // Passthrough encodes like Insert mode, whatever the tab's mode is.
+    let a = handle_insert(&char_key("["), false, false, false, false);
+    assert!(matches!(a, Action::SendToPty(b) if b == b"["));
+}

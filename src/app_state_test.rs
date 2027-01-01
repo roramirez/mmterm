@@ -2048,3 +2048,107 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Prompt jumps ─────────────────────────────────────────────────────────────
+
+/// A pane with 100 scrollback lines and prompts marked at absolute rows
+/// 10, 40 and 90, plus one in the live grid (row 105).
+fn make_state_with_prompts() -> AppState {
+    let mut s = make_state_with_pane();
+    let active = s.tab().active;
+    if let Some(e) = s.tab_mut().panes.get_mut(&active) {
+        let mut g = e.pane.grid.write().unwrap();
+        g.scroll_up(100);
+        for row in [10, 40, 90, 105] {
+            g.prompt_marks.record(row);
+        }
+    }
+    s
+}
+
+fn active_scroll_offset(s: &AppState) -> usize {
+    let active = s.tab().active;
+    s.tab()
+        .panes
+        .get(&active)
+        .map(|e| e.pane.scroll_offset)
+        .unwrap_or(usize::MAX)
+}
+
+#[test]
+fn dispatch_prompt_prev_walks_up_and_stops_at_the_first_prompt() {
+    let mut s = make_state_with_prompts();
+    s.dispatch_action(Action::PromptPrev);
+    assert_eq!(active_scroll_offset(&s), 10); // row 90 on top
+    s.dispatch_action(Action::PromptPrev);
+    assert_eq!(active_scroll_offset(&s), 60); // row 40
+    s.dispatch_action(Action::PromptPrev);
+    assert_eq!(active_scroll_offset(&s), 90); // row 10
+    s.dispatch_action(Action::PromptPrev);
+    assert_eq!(active_scroll_offset(&s), 90); // nothing above: stays
+}
+
+#[test]
+fn dispatch_prompt_next_walks_down_and_stops_at_the_live_view() {
+    let mut s = make_state_with_prompts();
+    let active = s.tab().active;
+    if let Some(e) = s.tab_mut().panes.get_mut(&active) {
+        e.pane.scroll_offset = 90;
+    }
+    s.dispatch_action(Action::PromptNext);
+    assert_eq!(active_scroll_offset(&s), 60);
+    s.dispatch_action(Action::PromptNext);
+    assert_eq!(active_scroll_offset(&s), 10);
+    s.dispatch_action(Action::PromptNext);
+    assert_eq!(active_scroll_offset(&s), 0);
+    s.dispatch_action(Action::PromptNext);
+    assert_eq!(active_scroll_offset(&s), 0);
+}
+
+#[test]
+fn dispatch_prompt_jump_does_nothing_without_shell_integration() {
+    let mut s = make_state_with_prompts();
+    s.config.general.shell_integration = false;
+    s.dispatch_action(Action::PromptPrev);
+    assert_eq!(active_scroll_offset(&s), 0);
+    let active = s.tab().active;
+    if let Some(e) = s.tab_mut().panes.get_mut(&active) {
+        e.pane.scroll_offset = 50;
+    }
+    s.dispatch_action(Action::PromptNext);
+    assert_eq!(active_scroll_offset(&s), 50);
+}
+
+#[test]
+fn dispatch_prompt_jump_without_marks_keeps_the_view() {
+    let mut s = make_state_with_pane();
+    let active = s.tab().active;
+    if let Some(e) = s.tab_mut().panes.get_mut(&active) {
+        e.pane.grid.write().unwrap().scroll_up(30);
+        e.pane.scroll_offset = 7;
+    }
+    s.dispatch_action(Action::PromptPrev);
+    s.dispatch_action(Action::PromptNext);
+    assert_eq!(active_scroll_offset(&s), 7);
+}
+
+#[test]
+fn dispatch_prompt_jump_without_tabs_does_not_panic() {
+    let mut s = make_state();
+    s.dispatch_action(Action::PromptPrev);
+    s.dispatch_action(Action::PromptNext);
+}
+
+#[test]
+fn dispatch_clear_scrollback_forgets_prompt_marks() {
+    let mut s = make_state_with_prompts();
+    s.dispatch_action(Action::ClearScrollback);
+    let active = s.tab().active;
+    let marks = s
+        .tab()
+        .panes
+        .get(&active)
+        .map(|e| e.pane.grid.read().unwrap().prompt_marks.len())
+        .unwrap_or(99);
+    assert_eq!(marks, 0);
+}

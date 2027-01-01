@@ -205,6 +205,47 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 - `Shift+PageUp` / `Shift+PageDown` — scroll half a screen.
 - `Ctrl+Shift+Home` / `Ctrl+Shift+End` — jump to top / bottom.
 
+### Prompt Jumps
+- `[` / `]` in Normal mode scroll the active pane to the previous / next shell
+  prompt. Also available as "Previous Prompt" / "Next Prompt" in the command
+  palette and in the macOS Edit menu (no `Cmd` shortcut), where they work from
+  Insert and Visual mode too.
+- Requires `general.shell_integration = true` and a shell that sends OSC 133
+  `A` at the start of each prompt; otherwise the keys do nothing.
+- The target prompt line is placed on the top row of the viewport. "Previous"
+  is the closest prompt above the top row, "next" the closest one below it, so
+  repeated presses walk the prompts one at a time. A prompt that is still on
+  the live screen cannot be scrolled to the top: jumping to it returns to the
+  live view. At the first / last prompt the key does nothing (no wrap-around).
+- `[` / `]` held with `Ctrl`, `Alt` or `Cmd` are not prompt jumps.
+- Each OSC 133 `A` records the absolute row of the cursor (same row space as
+  scrollback search) in `Grid.prompt_marks`; at most one mark per row, so the
+  list is bounded by scrollback length + screen rows.
+- Mark maintenance:
+  - a line scrolling into the scrollback keeps its mark;
+  - when the scrollback is full and evicts its oldest line, marks on evicted
+    lines are dropped and the rest shift with the text;
+  - resize: marks follow their text through the reflow of the scrollback and
+    of the live screen (a mark in the middle of a wrapped line stays with the
+    text it started on; marks on lines the reflow pushes out of a full
+    scrollback are dropped). When the live screen is not reflowed (a scroll
+    region is set) its marks keep their row, and marks on rows cut off at the
+    bottom are dropped;
+  - erase display: `CSI 2 J` / `CSI 3 J` drop the marks on the live screen,
+    `CSI 0 J` drops the ones below the cursor (and on the cursor row when the
+    cursor is in column 0). If the shell is at its prompt and the cursor is in
+    the erased area, the mark is re-recorded on the cursor row — this keeps
+    the current prompt marked after `Ctrl-L`, which redraws it without a new
+    OSC 133 `A`. `CSI 1 J` leaves marks alone;
+  - RIS (`ESC c`) and Clear Scrollback drop every mark; a session restore
+    starts without marks;
+  - the alternate screen records no marks and does not disturb the ones of
+    the primary screen.
+- Known limits (best effort): marks on the live screen are not adjusted when a
+  program scrolls a partial scroll region, scrolls down, or inserts / deletes
+  lines; a resize while the alternate screen is active does not re-wrap the
+  saved primary screen, so marks that were on it may end up a few rows off.
+
 ### Scrollback Search
 - Enter Search mode from Normal mode with `/`.
 - Type a pattern to search; matches update live as you type.
@@ -628,6 +669,8 @@ platforms `Alt+←/→` send the plain arrow.
 | `/` | Enter Search mode |
 | `n` | Next search match |
 | `N` | Previous search match |
+| `[` | Jump to the previous shell prompt (needs OSC 133) |
+| `]` | Jump to the next shell prompt (needs OSC 133) |
 | `q` | Quit |
 
 ### Search Mode

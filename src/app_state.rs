@@ -10,6 +10,7 @@ use crate::dpi::Logical;
 use crate::input::InputMode;
 use crate::input::keybindings::Action;
 use crate::renderer::FontMetrics;
+use crate::terminal::prompt_marks::{PromptDir, jump_scroll_offset};
 use crate::theme::ResolvedTheme;
 use crate::ui::{Layout, Pane, SeparatorHandle, SplitDir};
 use winit::keyboard::Key;
@@ -769,6 +770,14 @@ impl AppState {
                 self.do_clear_scrollback();
                 vec![AppEffect::Redraw]
             }
+            Action::PromptPrev => {
+                self.do_prompt_jump(PromptDir::Prev);
+                vec![AppEffect::Redraw]
+            }
+            Action::PromptNext => {
+                self.do_prompt_jump(PromptDir::Next);
+                vec![AppEffect::Redraw]
+            }
 
             // ── Copy / Visual ────────────────────────────────────────────────
             Action::Copy
@@ -959,11 +968,35 @@ impl AppState {
         vec![AppEffect::Redraw]
     }
 
+    /// Scroll the active pane to the previous / next shell prompt (OSC 133
+    /// A). Does nothing without shell integration, without marks, or when
+    /// there is no prompt in that direction.
+    fn do_prompt_jump(&mut self, dir: PromptDir) {
+        if !self.config.general.shell_integration {
+            return;
+        }
+        let Some(e) = self.active_entry_mut() else {
+            return;
+        };
+        let target = e.pane.grid_read().and_then(|g| {
+            jump_scroll_offset(
+                &g.prompt_marks,
+                g.scrollback.len(),
+                e.pane.scroll_offset,
+                dir,
+            )
+        });
+        if let Some(offset) = target {
+            e.pane.scroll_offset = offset;
+        }
+    }
+
     fn do_clear_scrollback(&mut self) {
         if let Some(e) = self.active_entry_mut() {
             if let Some(mut g) = e.pane.grid_write() {
-                g.scrollback.clear();
+                g.clear_scrollback();
                 g.clear_screen();
+                g.drop_live_prompt_marks(0);
                 g.cursor_col = 0;
                 g.cursor_row = 0;
             }
