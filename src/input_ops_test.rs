@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use super::App;
 use super::bracketed_paste_encode;
+use super::focus_moved;
 use crate::app_state::{AppState, TabState};
 use crate::config::Config;
 use crate::dpi::Logical;
@@ -158,4 +159,36 @@ fn bracketed_paste_preserves_inner_bytes_including_newlines() {
         &out[PASTE_START.len()..out.len() - PASTE_END.len()],
         b"a\nb"
     );
+}
+
+// ── focus_moved ─────────────────────────────────────────────────────────────
+
+#[test]
+fn focus_moved_false_when_nothing_changed() {
+    assert!(!focus_moved((0, 7), (0, 7)));
+}
+
+#[test]
+fn focus_moved_false_when_same_pane_changes_tab_index() {
+    // The active tab was moved right, then left.
+    assert!(!focus_moved((1, 7), (2, 7)));
+    assert!(!focus_moved((2, 7), (1, 7)));
+    // A tab to the left of the active one closed.
+    assert!(!focus_moved((3, 7), (2, 7)));
+}
+
+#[test]
+fn focus_moved_true_for_another_pane_in_same_tab() {
+    assert!(focus_moved((1, 7), (1, 8)));
+}
+
+#[test]
+fn focus_moved_true_for_another_tab_and_pane() {
+    assert!(focus_moved((0, 3), (2, 9)));
+}
+
+#[test]
+fn focus_moved_true_when_another_tab_takes_the_same_index() {
+    // The active tab closed and its right neighbour slid into its index.
+    assert!(focus_moved((1, 4), (1, 6)));
 }

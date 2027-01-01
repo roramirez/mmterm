@@ -23,6 +23,14 @@ pub(super) fn bracketed_paste_encode(text: &str, bracketed: bool) -> Vec<u8> {
     data
 }
 
+/// Whether focus moved between two `(tab index, pane id)` snapshots, so the
+/// panes involved must be told. Only the pane id counts: ids are unique across
+/// tabs, and a tab's index changes when it is moved or when a tab to its left
+/// closes, which changes nothing for the pane that keeps the focus.
+pub(crate) fn focus_moved(before: (usize, usize), after: (usize, usize)) -> bool {
+    before.1 != after.1
+}
+
 impl App {
     pub(crate) fn request_redraw(&self) {
         if let Some(w) = &self.window {
@@ -93,9 +101,9 @@ impl App {
             }
         }
         let focus_after = self.focused_pane();
-        if focus_before != focus_after {
-            self.send_pane_focus_seq(focus_before.0, focus_before.1, false);
-            self.send_pane_focus_seq(focus_after.0, focus_after.1, true);
+        if focus_moved(focus_before, focus_after) {
+            self.send_pane_focus_seq(focus_before.1, false);
+            self.send_pane_focus_seq(focus_after.1, true);
         }
     }
 
@@ -118,12 +126,15 @@ impl App {
         }
     }
 
-    pub(crate) fn send_pane_focus_seq(&mut self, tab_idx: usize, pane_id: usize, gained: bool) {
+    /// Tell a pane it gained or lost focus, if its program asked for focus
+    /// reports. The pane is found by id, wherever its tab is now: the action
+    /// that moved the focus may also have shifted tab indices.
+    pub(crate) fn send_pane_focus_seq(&mut self, pane_id: usize, gained: bool) {
         if let Some(entry) = self
             .state
             .tabs
-            .get_mut(tab_idx)
-            .and_then(|t| t.panes.get_mut(&pane_id))
+            .iter_mut()
+            .find_map(|t| t.panes.get_mut(&pane_id))
             && entry.pane.grid_read().is_some_and(|g| g.focus_report)
         {
             let seq: &[u8] = if gained { b"\x1b[I" } else { b"\x1b[O" };
