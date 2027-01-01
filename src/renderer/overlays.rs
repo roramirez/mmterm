@@ -98,9 +98,12 @@ fn hint_text_y(top: u32, bottom: u32, line_h: u32, bh: u32) -> u32 {
     }
 }
 
-/// First line of the close-tab dialog for a tab holding `pane_count` panes.
-fn close_tab_confirm_title(pane_count: usize) -> String {
-    format!("Close tab? Its {pane_count} panes will close.")
+/// First line of the close-tab dialog for the tab shown on the bar as
+/// `label` (`2: name`), holding `pane_count` panes.
+fn close_tab_confirm_title(label: &str, pane_count: usize) -> String {
+    let label = label.trim();
+    let noun = if pane_count == 1 { "pane" } else { "panes" };
+    format!("Close tab {label}? Its {pane_count} {noun} will close.")
 }
 
 fn collapse_indicator(is_collapsed: bool) -> &'static str {
@@ -828,11 +831,12 @@ impl Renderer {
         buf: &mut [u32],
         bw: u32,
         bh: u32,
+        tab_label: &str,
         pane_count: usize,
         theme: &ResolvedTheme,
     ) {
         dim_buffer(buf);
-        let title = close_tab_confirm_title(pane_count);
+        let title = close_tab_confirm_title(tab_label, pane_count);
         let lines = [title.as_str(), "[y] Yes   [n / Esc] Cancel"];
         let fg = [color_u32(theme.foreground), color_u32(theme.palette[8])];
         self.draw_confirm_dialog(
