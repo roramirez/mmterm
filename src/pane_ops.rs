@@ -205,14 +205,9 @@ impl App {
         panes: &HashMap<usize, PaneEntry>,
         preferred: Option<usize>,
     ) -> Option<usize> {
-        if panes.is_empty() {
-            return None;
-        }
-        Some(
-            preferred
-                .filter(|id| panes.contains_key(id))
-                .unwrap_or_else(|| *panes.keys().next().expect("panes non-empty")),
-        )
+        preferred
+            .filter(|id| panes.contains_key(id))
+            .or_else(|| panes.keys().next().copied())
     }
 
     /// Closes the tab at `tab_idx`: removes it (clamping `active_tab`) or exits

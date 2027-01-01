@@ -276,11 +276,11 @@ impl App {
             return;
         };
         let text = search::extract_match_text(&grid, abs_row, col, len);
+        drop(grid);
         if !text.is_empty() {
-            let cb = self
-                .state
-                .clipboard
-                .get_or_insert_with(|| Clipboard::new().expect("clipboard unavailable"));
+            let Some(cb) = self.state.clipboard_mut() else {
+                return;
+            };
             match cb.set_text(text) {
                 Ok(()) => log::info!("Copied search match to clipboard"),
                 Err(e) => log::warn!("Clipboard write failed: {e}"),

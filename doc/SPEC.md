@@ -541,6 +541,17 @@ startup, and the panic hook prints it again on crash so it is easy to find.
 `RUST_LOG=info mmterm` routes `INFO`-and-above log lines to stderr without
 writing a file.
 
+### Startup Failures
+
+When mmterm cannot start — the event loop, the window or its drawing surface
+cannot be created, or no shell can be spawned — it reports one line on stderr
+(`[ERROR] could not create the window: <cause>; exiting`, or
+`mmterm: could not create the window: <cause>` when `RUST_LOG=off` silences
+the logger), writes it to the `--debug` log file, and exits with status `1`. It does not panic. `startup::FatalError` (in
+`src/startup.rs`) carries the cause; `main()` reports it and sets the exit
+status. A frame that cannot be drawn or presented later on is logged and
+skipped rather than ending the process.
+
 ### Cursor
 - Block cursor (inverted fg/bg) on the active pane.
 - Blink driven by wall-clock time (`Instant`), not frame count — rate is

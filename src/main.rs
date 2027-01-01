@@ -19,6 +19,7 @@ mod restore;
 mod scaling;
 mod search;
 mod session;
+mod startup;
 mod terminal;
 mod theme;
 mod ui;
@@ -85,6 +86,9 @@ struct App {
     scale: crate::dpi::Scale,
     /// Sub-line remainder of trackpad (pixel) scrolling, carried between events.
     scroll_accum: crate::input::mouse::ScrollAccumulator,
+    /// Set when startup could not finish (no window, no surface, no shell) and
+    /// an exit is pending; `run()` turns it into the process exit status.
+    fatal_error: Option<startup::FatalError>,
 }
 
 impl App {
@@ -131,6 +135,7 @@ impl App {
             update_apply_rx: None,
             scale: crate::dpi::Scale::new(1.0),
             scroll_accum: Default::default(),
+            fatal_error: None,
         }
     }
 
@@ -315,25 +320,33 @@ fn init_logging(log_path: Option<&str>) {
 
 /// On macOS winit installs a minimal default menu; mmterm installs its own
 /// (see `macos_menu`), so the default one is turned off.
-fn build_event_loop() -> EventLoop<()> {
+fn build_event_loop() -> Result<EventLoop<()>, startup::FatalError> {
     let mut builder = EventLoop::builder();
     #[cfg(target_os = "macos")]
     {
         use winit::platform::macos::EventLoopBuilderExtMacOS;
         builder.with_default_menu(false);
     }
-    builder.build().unwrap()
+    builder.build().map_err(startup::FatalError::event_loop)
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    let result = run();
+    if let Err(err) = &result {
+        startup::report(err);
+    }
+    std::process::ExitCode::from(startup::exit_status(&result))
+}
+
+fn run() -> Result<(), startup::FatalError> {
     if version_requested(std::env::args()) {
         println!("mmterm {}", env!("MMTERM_VERSION"));
-        return;
+        return Ok(());
     }
 
     if help_requested(std::env::args()) {
         print_help();
-        return;
+        return Ok(());
     }
 
     let log_path = debug_log_path();
@@ -354,7 +367,7 @@ fn main() {
         for name in session::list_scopes() {
             println!("{name}");
         }
-        return;
+        return Ok(());
     }
 
     let scope = scope_from_args(std::env::args());
@@ -362,10 +375,18 @@ fn main() {
 
     Config::write_default_if_missing();
     let config = Config::load();
-    let event_loop = build_event_loop();
+    let event_loop = build_event_loop()?;
     let proxy = event_loop.create_proxy();
     let mut app = App::new(config, proxy, scope, startup_window);
     #[cfg(unix)]
     spawn_signal_watcher(app.shutdown_requested.clone(), app.proxy.clone());
-    event_loop.run_app(&mut app).unwrap();
+    event_loop
+        .run_app(&mut app)
+        .map_err(startup::FatalError::run)?;
+    // A startup failure inside `resumed()` cannot return an error through
+    // winit: it records the cause and asks the loop to exit.
+    match app.fatal_error.take() {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
 }

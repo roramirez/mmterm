@@ -8,6 +8,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | File | What lives here |
 |---|---|
 | `src/main.rs` | `App`; event loop; winit wiring; `wakeup_pending` |
+| `src/startup.rs` | `FatalError` — startup failure → stderr line + exit status; `report`, `exit_status` |
 | `src/app_state.rs` | `AppState`, `TabState`, `PaneEntry`, `AppEffect`; action dispatch |
 | `src/drain.rs` | `ParseEffect` enum; `spawn_parser_thread`; `drain_effects` |
 | `src/input/keybindings.rs` | `Action` enum; `handle_key`, `handle_ctrl_w` |
