@@ -329,10 +329,38 @@ fn ctrl_shift_end_scrolls_to_bottom() {
     assert!(matches!(a, Action::ScrollToBottom));
 }
 
+fn visual_anchored() -> InputMode {
+    InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 0,
+        anchored: true,
+        linewise: false,
+    }
+}
+
 #[test]
-fn ctrl_c_in_visual_copies() {
-    let a = handle_key_inner(&char_key("c"), true, false, false, &visual(), 80, 24, false);
+fn ctrl_c_in_anchored_visual_copies() {
+    let a = handle_key_inner(
+        &char_key("c"),
+        true,
+        false,
+        false,
+        &visual_anchored(),
+        80,
+        24,
+        false,
+    );
     assert!(matches!(a, Action::Copy));
+}
+
+#[test]
+fn ctrl_c_in_unanchored_visual_sends_sigint() {
+    // Un-anchored Visual has no highlighted selection; ctrl+c must send SIGINT,
+    // not a no-op Copy.
+    let a = handle_key_inner(&char_key("c"), true, false, false, &visual(), 80, 24, false);
+    assert!(matches!(a, Action::SendToPty(ref v) if v == &[3]));
 }
 
 #[test]
@@ -340,6 +368,24 @@ fn ctrl_c_in_insert_does_not_copy() {
     // In insert mode ctrl+c is sent as byte 0x03 to the PTY
     let a = handle_key_inner(&char_key("c"), true, false, false, &insert(), 80, 24, false);
     assert!(matches!(a, Action::SendToPty(ref v) if v == &[3]));
+}
+
+#[test]
+fn ctrl_c_in_normal_sends_sigint() {
+    let a = handle_key_inner(&char_key("c"), true, false, false, &normal(), 80, 24, false);
+    assert!(matches!(a, Action::SendToPty(ref v) if v == &[3]));
+}
+
+#[test]
+fn ctrl_shift_c_in_insert_does_not_copy() {
+    let a = handle_key_inner(&char_key("c"), true, true, false, &insert(), 80, 24, false);
+    assert!(!matches!(a, Action::Copy));
+}
+
+#[test]
+fn ctrl_alt_c_in_insert_does_not_copy() {
+    let a = handle_key_inner(&char_key("c"), true, false, true, &insert(), 80, 24, false);
+    assert!(!matches!(a, Action::Copy));
 }
 
 #[test]
@@ -2448,6 +2494,461 @@ fn ctrl_alt_b_also_toggles_passthrough() {
     // Ctrl takes priority over Alt for char keys — consistent with Ctrl+Alt+T → NewTab.
     let a = handle_key_inner(&char_key("b"), true, false, true, &insert(), 80, 24, false);
     assert!(matches!(a, Action::TogglePassthrough));
+}
+
+// ── handle_key_with_cmd — macOS Cmd as shortcut modifier ────────────────────
+
+fn cmd_key(key: &Key, ctrl: bool, shift: bool, alt: bool, mode: &InputMode) -> Action {
+    handle_key_with_cmd(key, ctrl, shift, alt, true, mode, 80, 24, false)
+}
+
+fn anchored_visual() -> InputMode {
+    InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 3,
+        cur_row: 0,
+        anchored: true,
+        linewise: false,
+    }
+}
+
+#[test]
+fn cmd_t_opens_new_tab_in_every_mode() {
+    for mode in [insert(), normal(), visual()] {
+        let a = cmd_key(&char_key("t"), false, false, false, &mode);
+        assert!(matches!(a, Action::NewTab), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn ctrl_cmd_t_opens_new_tab() {
+    let a = cmd_key(&char_key("t"), true, false, false, &insert());
+    assert!(matches!(a, Action::NewTab));
+}
+
+#[test]
+fn cmd_unmapped_key_is_consumed_in_insert() {
+    // Ctrl+A would send 0x01 to the PTY; Cmd+A must not.
+    let a = cmd_key(&char_key("a"), false, false, false, &insert());
+    assert!(matches!(a, Action::None));
+}
+
+#[test]
+fn ctrl_cmd_unmapped_key_still_reaches_pty() {
+    let a = cmd_key(&char_key("a"), true, false, false, &insert());
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[1]));
+}
+
+#[test]
+fn cmd_c_never_sends_sigint() {
+    for mode in [insert(), normal(), visual()] {
+        let a = cmd_key(&char_key("c"), false, false, false, &mode);
+        assert!(matches!(a, Action::None), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn cmd_c_copies_anchored_selection() {
+    let a = cmd_key(&char_key("c"), false, false, false, &anchored_visual());
+    assert!(matches!(a, Action::Copy));
+}
+
+#[test]
+fn cmd_v_pastes_in_every_mode() {
+    for mode in [insert(), normal(), visual()] {
+        let a = cmd_key(&char_key("v"), false, false, false, &mode);
+        assert!(matches!(a, Action::Paste), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn cmd_shift_v_pastes() {
+    let a = cmd_key(&char_key("V"), false, true, false, &insert());
+    assert!(matches!(a, Action::Paste));
+}
+
+#[test]
+fn ctrl_cmd_v_is_not_paste() {
+    // With Ctrl also held the key keeps its Ctrl meaning (0x16 to the PTY).
+    let a = cmd_key(&char_key("v"), true, false, false, &insert());
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[0x16]));
+}
+
+#[test]
+fn alt_cmd_v_is_not_paste() {
+    let a = cmd_key(&char_key("v"), false, false, true, &insert());
+    assert!(!matches!(a, Action::Paste));
+}
+
+#[test]
+fn cmd_shift_w_closes_tab() {
+    let a = cmd_key(&char_key("W"), false, true, false, &insert());
+    assert!(matches!(a, Action::CloseTab));
+}
+
+#[test]
+fn cmd_w_is_pane_prefix() {
+    let a = cmd_key(&char_key("w"), false, false, false, &insert());
+    assert!(matches!(a, Action::CtrlWPrefix));
+}
+
+#[test]
+fn without_cmd_behaves_like_handle_key_inner() {
+    let a = handle_key_with_cmd(
+        &char_key("a"),
+        true,
+        false,
+        false,
+        false,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[1]));
+    let a = handle_key_with_cmd(
+        &char_key("v"),
+        false,
+        false,
+        false,
+        false,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(!matches!(a, Action::Paste));
+}
+
+// ── Cmd+1..9 → GoToTab (macOS) ──────────────────────────────────────────────
+
+#[test]
+fn cmd_digit_goes_to_tab_in_every_mode() {
+    for mode in [insert(), normal(), visual(), anchored_visual()] {
+        for d in 1..=9usize {
+            let a = cmd_key(&char_key(&d.to_string()), false, false, false, &mode);
+            assert!(
+                matches!(a, Action::GoToTab(i) if i == d - 1),
+                "digit {d} mode {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cmd_0_still_resets_font_size() {
+    let a = cmd_key(&char_key("0"), false, false, false, &insert());
+    assert!(matches!(a, Action::ResetFontSize));
+}
+
+#[test]
+fn cmd_digit_with_extra_modifier_does_not_go_to_tab() {
+    // (ctrl, shift, alt) combinations on top of Cmd.
+    for (ctrl, shift, alt) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+        (true, true, false),
+        (false, true, true),
+    ] {
+        let a = cmd_key(&char_key("1"), ctrl, shift, alt, &insert());
+        assert!(
+            !matches!(a, Action::GoToTab(_)),
+            "ctrl={ctrl} shift={shift} alt={alt}"
+        );
+    }
+}
+
+#[test]
+fn digit_without_cmd_is_typed() {
+    let a = handle_key_with_cmd(
+        &char_key("1"),
+        false,
+        false,
+        false,
+        false,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::SendToPty(ref b) if b == b"1"));
+}
+
+// ── option_composed_text — macOS Option typing characters ───────────────────
+
+fn ch(s: &str) -> Key {
+    Key::Character(s.into())
+}
+
+#[test]
+fn option_2_on_spanish_layout_types_at_sign() {
+    assert!(option_composed_text(&ch("@"), &ch("2")));
+}
+
+#[test]
+fn option_letter_composing_a_symbol_is_text() {
+    assert!(option_composed_text(&ch("∫"), &ch("b")));
+}
+
+#[test]
+fn alt_with_unchanged_character_stays_a_modifier() {
+    assert!(!option_composed_text(&ch("b"), &ch("b")));
+}
+
+#[test]
+fn alt_shift_with_only_case_changed_stays_a_modifier() {
+    assert!(!option_composed_text(&ch("B"), &ch("b")));
+}
+
+#[test]
+fn alt_named_keys_stay_modified() {
+    assert!(!option_composed_text(
+        &named(NamedKey::Enter),
+        &named(NamedKey::Enter)
+    ));
+    assert!(!option_composed_text(
+        &named(NamedKey::Backspace),
+        &named(NamedKey::Backspace)
+    ));
+}
+
+#[test]
+fn composed_at_sign_without_alt_is_sent_plain() {
+    // With Alt suppressed for composed text, "@" reaches the PTY unprefixed.
+    let action = handle_key_with_cmd(
+        &ch("@"),
+        false,
+        false,
+        false,
+        false,
+        &InputMode::Insert,
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(action, Action::SendToPty(ref b) if b == b"@"));
+}
+
+// ── macOS editing conventions: Cmd+←/→, Cmd+Backspace, Cmd+K, Option+←/→ ─────
+
+fn sends(action: &Action, bytes: &[u8]) -> bool {
+    matches!(action, Action::SendToPty(b) if b == bytes)
+}
+
+#[test]
+fn cmd_arrows_jump_to_line_start_and_end_in_insert() {
+    let left = cmd_key(&named(NamedKey::ArrowLeft), false, false, false, &insert());
+    assert!(sends(&left, &[0x01]), "Cmd+Left must send Ctrl-A");
+    let right = cmd_key(&named(NamedKey::ArrowRight), false, false, false, &insert());
+    assert!(sends(&right, &[0x05]), "Cmd+Right must send Ctrl-E");
+}
+
+#[test]
+fn cmd_backspace_deletes_to_line_start_in_insert() {
+    let a = cmd_key(&named(NamedKey::Backspace), false, false, false, &insert());
+    assert!(sends(&a, &[0x15]), "Cmd+Backspace must send Ctrl-U");
+}
+
+/// Outside Insert nothing is being typed into the shell, so the editing keys
+/// must not reach it.
+#[test]
+fn cmd_editing_keys_do_not_reach_the_shell_outside_insert() {
+    for mode in [normal(), visual(), anchored_visual()] {
+        for key in [
+            named(NamedKey::ArrowLeft),
+            named(NamedKey::ArrowRight),
+            named(NamedKey::Backspace),
+        ] {
+            let a = cmd_key(&key, false, false, false, &mode);
+            assert!(
+                !matches!(a, Action::SendToPty(_)),
+                "mode {mode:?} key {key:?}"
+            );
+        }
+    }
+}
+
+/// Cmd+↑/↓ have no editing meaning; like any unmapped Cmd+key they are consumed.
+#[test]
+fn cmd_vertical_arrows_are_consumed() {
+    for key in [named(NamedKey::ArrowUp), named(NamedKey::ArrowDown)] {
+        let a = cmd_key(&key, false, false, false, &insert());
+        assert!(matches!(a, Action::None), "key {key:?}");
+    }
+}
+
+#[test]
+fn cmd_k_clears_scrollback_in_every_mode() {
+    for mode in [insert(), normal(), visual()] {
+        for k in ["k", "K"] {
+            let a = cmd_key(&char_key(k), false, false, false, &mode);
+            assert!(
+                matches!(a, Action::ClearScrollback),
+                "mode {mode:?} key {k}"
+            );
+        }
+    }
+}
+
+/// The existing Ctrl+Shift+K binding must keep working alongside Cmd+K.
+#[test]
+fn cmd_shift_k_still_clears_scrollback() {
+    let a = cmd_key(&char_key("K"), false, true, false, &insert());
+    assert!(matches!(a, Action::ClearScrollback));
+}
+
+/// Extra modifiers are different chords: they must not trigger the Cmd
+/// editing keys.
+#[test]
+fn cmd_editing_keys_ignore_chords_with_other_modifiers() {
+    // Ctrl+Cmd+Left, Alt+Cmd+Left: not "start of line".
+    for (ctrl, shift, alt) in [(true, false, false), (false, false, true)] {
+        let a = cmd_key(&named(NamedKey::ArrowLeft), ctrl, shift, alt, &insert());
+        assert!(!sends(&a, &[0x01]), "ctrl={ctrl} shift={shift} alt={alt}");
+    }
+    // Cmd+Shift+Left keeps its meaning (resize pane), not Ctrl-A.
+    let a = cmd_key(&named(NamedKey::ArrowLeft), false, true, false, &insert());
+    assert!(matches!(a, Action::ResizePaneLeft));
+    // Ctrl+Cmd+Backspace is not "delete line".
+    let a = cmd_key(&named(NamedKey::Backspace), true, false, false, &insert());
+    assert!(!sends(&a, &[0x15]));
+}
+
+/// Without Cmd the same keys behave exactly as before.
+#[test]
+fn editing_keys_without_cmd_are_unchanged() {
+    let no_cmd = |key: &Key, ctrl: bool| {
+        handle_key_with_cmd(key, ctrl, false, false, false, &insert(), 80, 24, false)
+    };
+    assert!(sends(
+        &no_cmd(&named(NamedKey::ArrowLeft), false),
+        b"\x1b[D"
+    ));
+    assert!(sends(
+        &no_cmd(&named(NamedKey::ArrowRight), false),
+        b"\x1b[C"
+    ));
+    assert!(sends(&no_cmd(&named(NamedKey::Backspace), false), &[0x7f]));
+    assert!(sends(&no_cmd(&char_key("k"), false), b"k"));
+    // Ctrl+K stays the shell's kill-line, not clear-scrollback.
+    assert!(sends(&no_cmd(&char_key("k"), true), &[0x0b]));
+}
+
+#[test]
+fn option_arrows_map_to_word_movement_in_insert() {
+    let left = option_word_action(&named(NamedKey::ArrowLeft), &insert());
+    assert!(matches!(left, Some(ref a) if sends(a, b"\x1bb")));
+    let right = option_word_action(&named(NamedKey::ArrowRight), &insert());
+    assert!(matches!(right, Some(ref a) if sends(a, b"\x1bf")));
+}
+
+#[test]
+fn option_word_movement_is_insert_only_and_horizontal_only() {
+    for mode in [normal(), visual()] {
+        assert!(option_word_action(&named(NamedKey::ArrowLeft), &mode).is_none());
+    }
+    for key in [
+        named(NamedKey::ArrowUp),
+        named(NamedKey::ArrowDown),
+        named(NamedKey::Backspace),
+        char_key("b"),
+    ] {
+        assert!(option_word_action(&key, &insert()).is_none(), "key {key:?}");
+    }
+}
+
+/// Through the full dispatch: on macOS Option+←/→ move by word; elsewhere
+/// Alt+arrow keeps sending the plain arrow.
+#[test]
+fn alt_arrows_through_dispatch_follow_the_platform() {
+    let alt_key = |key: &Key, shift: bool, ctrl: bool| {
+        handle_key_with_cmd(key, ctrl, shift, true, false, &insert(), 80, 24, false)
+    };
+    let left = alt_key(&named(NamedKey::ArrowLeft), false, false);
+    let right = alt_key(&named(NamedKey::ArrowRight), false, false);
+    if cfg!(target_os = "macos") {
+        assert!(sends(&left, b"\x1bb"));
+        assert!(sends(&right, b"\x1bf"));
+    } else {
+        assert!(sends(&left, b"\x1b[D"));
+        assert!(sends(&right, b"\x1b[C"));
+    }
+    // With Shift or Ctrl added it is another chord on every platform.
+    assert!(!sends(
+        &alt_key(&named(NamedKey::ArrowLeft), true, false),
+        b"\x1bb"
+    ));
+    assert!(!sends(
+        &alt_key(&named(NamedKey::ArrowLeft), false, true),
+        b"\x1bb"
+    ));
+    // Option+Backspace keeps deleting the previous word.
+    assert!(sends(
+        &alt_key(&named(NamedKey::Backspace), false, false),
+        b"\x1b\x7f"
+    ));
+}
+
+/// Option+arrow must not hijack Normal-mode navigation.
+#[test]
+fn alt_arrows_in_normal_mode_do_not_reach_the_shell() {
+    let a = handle_key_with_cmd(
+        &named(NamedKey::ArrowLeft),
+        false,
+        false,
+        true,
+        false,
+        &normal(),
+        80,
+        24,
+        false,
+    );
+    assert!(!matches!(a, Action::SendToPty(_)));
+}
+
+// ── Ctrl+Tab: last used tab ──────────────────────────────────────────────────
+
+fn tab_key(ctrl: bool, shift: bool, alt: bool, mode: &InputMode) -> Action {
+    handle_key_inner(&named(NamedKey::Tab), ctrl, shift, alt, mode, 80, 24, false)
+}
+
+#[test]
+fn ctrl_tab_goes_to_the_last_used_tab_in_every_everyday_mode() {
+    for mode in [insert(), normal(), visual(), visual_anchored()] {
+        assert!(
+            matches!(tab_key(true, false, false, &mode), Action::LastTab),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn plain_and_shift_tab_still_reach_the_shell() {
+    assert!(matches!(
+        tab_key(false, false, false, &insert()),
+        Action::SendToPty(b) if b == b"\t"
+    ));
+    assert!(matches!(
+        tab_key(false, true, false, &insert()),
+        Action::SendToPty(b) if b == b"\x1b[Z"
+    ));
+}
+
+#[test]
+fn tab_with_other_modifiers_is_not_last_tab() {
+    // Ctrl+Shift+Tab, Ctrl+Alt+Tab and Alt+Tab keep whatever they did before.
+    for (ctrl, shift, alt) in [
+        (true, true, false),
+        (true, false, true),
+        (false, false, true),
+    ] {
+        assert!(
+            !matches!(tab_key(ctrl, shift, alt, &insert()), Action::LastTab),
+            "ctrl={ctrl} shift={shift} alt={alt}"
+        );
+    }
 }
 
 // ── Visual LINE mode (V) ─────────────────────────────────────────────────────

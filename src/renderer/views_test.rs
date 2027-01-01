@@ -4,30 +4,10 @@ use crate::config::Config;
 use crate::input::InputMode;
 use crate::theme::default_theme;
 use crate::ui::layout::{STATUS_BAR_H, TAB_BAR_H};
+use crate::ui::tabs::TabMark;
 
 fn make_state() -> AppState {
     AppState::new(Config::default(), default_theme())
-}
-
-/// Convenience: acquire guards and collect views in one call.
-fn views(state: &AppState, w: u32, h: u32) -> Vec<PaneView<'_>> {
-    // We can't return guards and views together because of lifetime constraints,
-    // so leak the guards via a static thread-local for test purposes.
-    // Instead, we just test properties that don't depend on grid content.
-    let guards = acquire_grid_guards(state);
-    // The guards are dropped after this block; views would become invalid.
-    // To keep tests simple, we return a vec of collected non-borrow fields.
-    // We work around this by calling collect_pane_views inside a scope and
-    // extracting the non-borrow data before returning.
-    drop(guards);
-    // Re-acquire for the actual call
-    let guards = acquire_grid_guards(state);
-    // We need to keep guards alive for the duration of use. Since we can't
-    // return views that borrow guards in a test helper, call the fn inline.
-    let _views = collect_pane_views(state, &guards, w, h, TAB_BAR_H, STATUS_BAR_H);
-    drop(guards);
-    // Return a simplified view of the data we need to test
-    vec![]
 }
 
 // Helper that collects a snapshot of rect/is_active/etc. for testing.
@@ -151,7 +131,7 @@ fn build_tab_titles_single_tab_is_active() {
     assert_eq!(titles.len(), 1);
     let (label, is_active, has_activity) = &titles[0];
     assert!(is_active);
-    assert!(!has_activity);
+    assert_eq!(*has_activity, TabMark::None);
     assert!(label.contains('1'));
 }
 
@@ -186,8 +166,8 @@ fn build_tab_titles_activity_flag_reflected() {
     state.active_tab = 0;
     state.tabs[1].has_activity = true;
     let titles = build_tab_titles(&state);
-    assert!(!titles[0].2);
-    assert!(titles[1].2);
+    assert_eq!(titles[0].2, TabMark::None);
+    assert_eq!(titles[1].2, TabMark::Activity);
 }
 
 #[test]
@@ -215,4 +195,23 @@ fn build_tab_titles_rename_mode_inactive_tab_not_affected() {
     };
     let titles = build_tab_titles(&state);
     assert!(!titles[1].0.contains('|'));
+}
+
+#[test]
+fn build_tab_titles_marks_bell_and_failed_command_on_inactive_tabs() {
+    let mut state = make_state();
+    for _ in 0..4 {
+        state.add_empty_tab();
+    }
+    state.active_tab = 0;
+    state.tabs[0].has_bell = true; // active: never marked
+    state.tabs[1].has_bell = true;
+    state.tabs[2].has_failed = true;
+    state.tabs[3].has_failed = true;
+    state.tabs[3].has_bell = true;
+    let titles = build_tab_titles(&state);
+    assert_eq!(titles[0].2, TabMark::None);
+    assert_eq!(titles[1].2, TabMark::Bell);
+    assert_eq!(titles[2].2, TabMark::Failed);
+    assert_eq!(titles[3].2, TabMark::Bell);
 }

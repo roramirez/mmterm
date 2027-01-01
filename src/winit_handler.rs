@@ -50,6 +50,11 @@ impl ApplicationHandler for App {
         let mut attrs = Window::default_attributes()
             .with_title(self.state.config.window.title.clone())
             .with_window_icon(icon);
+        // Request a transparent window when a sub-1.0 background opacity is set.
+        // Whether it takes effect depends on the platform compositor.
+        if self.state.config.window.opacity < 1.0 {
+            attrs = attrs.with_transparent(true);
+        }
         // A `--maximized` / `--fullscreen` flag takes precedence over the saved
         // session geometry, which in turn overrides the config window size.
         match self.startup_window {
@@ -111,6 +116,8 @@ impl ApplicationHandler for App {
 
         self.surface = Some(surface);
         self.window = Some(window.clone());
+        #[cfg(target_os = "macos")]
+        crate::macos_menu::install(self.proxy.clone());
         window.request_redraw();
     }
 
@@ -143,10 +150,10 @@ impl ApplicationHandler for App {
                 self.handle_cursor_moved(position.x, position.y);
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                self.handle_mouse_input(state, button);
+                self.handle_mouse_input(state, button, event_loop);
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                self.handle_mouse_wheel(delta);
+                self.handle_mouse_wheel(delta, event_loop);
             }
             WindowEvent::RedrawRequested => {
                 self.handle_redraw_requested(event_loop);
@@ -161,8 +168,17 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
+        // A termination signal (SIGTERM/SIGHUP/SIGINT) was caught by the watcher
+        // thread. Save the session (scope-aware, gated on restore_session) and
+        // exit without prompting — an unattended shutdown must not block.
+        if self.shutdown_requested.load(Ordering::Acquire) {
+            self.save_session_on_shutdown();
+            event_loop.exit();
+            return;
+        }
         self.wakeup_pending.store(false, Ordering::Release);
+        self.run_menu_commands(event_loop);
         if let Some(window) = &self.window {
             window.request_redraw();
         }

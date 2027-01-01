@@ -30,6 +30,8 @@ pub enum Action {
     NewTab,
     NextTab,
     PrevTab,
+    /// Switch to the tab that was in front before the current one.
+    LastTab,
     GoToTab(usize),
     MoveTabLeft,
     MoveTabRight,
@@ -84,17 +86,167 @@ pub fn handle_key(
     }
     let ctrl = modifiers.state().control_key();
     let shift = modifiers.state().shift_key();
-    let alt = modifiers.state().alt_key();
-    handle_key_inner(
+    let alt = effective_alt(event, modifiers);
+    handle_key_with_cmd(
         &event.logical_key,
         ctrl,
+        shift,
+        alt,
+        cmd_held(modifiers),
+        mode,
+        grid_cols,
+        grid_rows,
+        application_cursor_keys,
+    )
+}
+
+/// Whether Alt should act as a modifier for this key event. On macOS, Option
+/// is how many layouts type ordinary characters (`@` is Option+2 on a Spanish
+/// keyboard), so when Option changed the character the key produces, the
+/// character is typed as-is instead of being treated as an Alt shortcut.
+fn effective_alt(event: &KeyEvent, modifiers: &Modifiers) -> bool {
+    modifiers.state().alt_key() && !option_typed_text(event)
+}
+
+#[cfg(target_os = "macos")]
+fn option_typed_text(event: &KeyEvent) -> bool {
+    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+    option_composed_text(&event.logical_key, &event.key_without_modifiers())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn option_typed_text(_event: &KeyEvent) -> bool {
+    false
+}
+
+/// True when the key produced a character different from the one it produces
+/// with no modifiers held (ignoring case, which Shift alone accounts for).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn option_composed_text(logical: &Key, unmodified: &Key) -> bool {
+    match (logical, unmodified) {
+        (Key::Character(typed), Key::Character(base)) => {
+            typed.to_lowercase() != base.to_lowercase()
+        }
+        (Key::Character(_), _) => true,
+        _ => false,
+    }
+}
+
+/// On macOS, Cmd (super) is the app-shortcut modifier, equivalent to Ctrl
+/// elsewhere. Always `false` on other platforms.
+pub fn cmd_held(modifiers: &Modifiers) -> bool {
+    cfg!(target_os = "macos") && modifiers.state().super_key()
+}
+
+/// Dispatch with the macOS Cmd modifier: Cmd triggers the same shortcuts as
+/// Ctrl, plus Cmd+V as paste, Cmd+1..9 to jump to a tab and the macOS editing
+/// keys (see `cmd_editing_action`). A Cmd+key that matches no shortcut is
+/// consumed instead of being forwarded to the PTY as a control byte.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn handle_key_with_cmd(
+    key: &Key,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    cmd: bool,
+    mode: &InputMode,
+    grid_cols: usize,
+    grid_rows: usize,
+    application_cursor_keys: bool,
+) -> Action {
+    if cmd
+        && !ctrl
+        && !alt
+        && let Key::Character(s) = key
+        && s.eq_ignore_ascii_case("v")
+    {
+        return Action::Paste;
+    }
+    if cmd
+        && !ctrl
+        && !alt
+        && !shift
+        && let Some(index) = tab_digit_index(key)
+    {
+        return Action::GoToTab(index);
+    }
+    if cmd
+        && !ctrl
+        && !alt
+        && !shift
+        && let Some(action) = cmd_editing_action(key, mode)
+    {
+        return action;
+    }
+    if option_moves_by_word()
+        && alt
+        && !ctrl
+        && !cmd
+        && !shift
+        && let Some(action) = option_word_action(key, mode)
+    {
+        return action;
+    }
+    let action = handle_key_inner(
+        key,
+        ctrl || cmd,
         shift,
         alt,
         mode,
         grid_cols,
         grid_rows,
         application_cursor_keys,
-    )
+    );
+    if cmd && !ctrl && matches!(action, Action::SendToPty(_)) {
+        Action::None
+    } else {
+        action
+    }
+}
+
+/// macOS text-editing conventions on the Cmd key, translated to what the
+/// shell's line editor understands: Cmd+←/→ jump to the start/end of the
+/// line (Ctrl-A / Ctrl-E) and Cmd+Backspace deletes back to the start of the
+/// line (Ctrl-U). Cmd+K clears the scrollback, as in Terminal.app.
+///
+/// The line-editing keys apply in Insert mode only — in the other modes
+/// nothing is being typed into the shell.
+pub(crate) fn cmd_editing_action(key: &Key, mode: &InputMode) -> Option<Action> {
+    if let Key::Character(s) = key
+        && s.eq_ignore_ascii_case("k")
+    {
+        return Some(Action::ClearScrollback);
+    }
+    if !matches!(mode, InputMode::Insert) {
+        return None;
+    }
+    let byte = match key {
+        Key::Named(NamedKey::ArrowLeft) => 0x01,
+        Key::Named(NamedKey::ArrowRight) => 0x05,
+        Key::Named(NamedKey::Backspace) => 0x15,
+        _ => return None,
+    };
+    Some(Action::SendToPty(vec![byte]))
+}
+
+/// Whether Option+←/→ move by word. A macOS convention; elsewhere Alt+arrow
+/// keeps sending the plain arrow.
+fn option_moves_by_word() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// Option+←/→ in Insert mode: move one word back/forward, sent as the Meta
+/// sequences every readline-style editor binds (`ESC b` / `ESC f`).
+pub(crate) fn option_word_action(key: &Key, mode: &InputMode) -> Option<Action> {
+    if !matches!(mode, InputMode::Insert) {
+        return None;
+    }
+    let seq: &[u8] = match key {
+        Key::Named(NamedKey::ArrowLeft) => b"\x1bb",
+        Key::Named(NamedKey::ArrowRight) => b"\x1bf",
+        _ => return None,
+    };
+    Some(Action::SendToPty(seq.to_vec()))
 }
 
 pub fn handle_ctrl_w(event: &KeyEvent) -> Action {
@@ -192,23 +344,30 @@ fn ctrl_char_action(key: &Key, alt: bool) -> Option<Action> {
     match key {
         Key::Character(s) => ctrl_char_key_action(s),
         Key::Named(NamedKey::PageUp) => Some(Action::PrevTab),
+        Key::Named(NamedKey::Tab) if !alt => Some(Action::LastTab),
         Key::Named(NamedKey::PageDown) => Some(Action::NextTab),
         Key::Named(NamedKey::Enter) if !alt => Some(Action::ToggleFullscreen),
         _ => None,
     }
 }
 
+/// Zero-based tab index for a `1`..`9` digit key.
+fn tab_digit_index(key: &Key) -> Option<usize> {
+    if let Key::Character(s) = key
+        && let Some(d) = s.chars().next().and_then(|c| c.to_digit(10))
+        && d >= 1
+    {
+        return Some((d - 1) as usize);
+    }
+    None
+}
+
 fn alt_action(key: &Key, ctrl: bool, shift: bool) -> Option<Action> {
     if !ctrl && *key == Key::Named(NamedKey::Tab) {
         return Some(Action::None);
     }
-    if !ctrl
-        && !shift
-        && let Key::Character(s) = key
-        && let Some(d) = s.chars().next().and_then(|c| c.to_digit(10))
-        && d >= 1
-    {
-        return Some(Action::GoToTab((d - 1) as usize));
+    if !ctrl && !shift {
+        return tab_digit_index(key).map(Action::GoToTab);
     }
     None
 }
@@ -250,6 +409,16 @@ fn shift_scroll_action(key: &Key, grid_rows: usize) -> Option<Action> {
     }
 }
 
+/// Ctrl+C copies only when there is a real (anchored) selection; in every
+/// other mode (Insert, Normal, un-anchored Visual) it sends SIGINT (0x03).
+fn ctrl_c_action(mode: &InputMode) -> Action {
+    if matches!(mode, InputMode::Visual { anchored: true, .. }) {
+        Action::Copy
+    } else {
+        Action::SendToPty(vec![3])
+    }
+}
+
 fn handle_ctrl_only(key: &Key, alt: bool, mode: &InputMode) -> Option<Action> {
     if let Key::Character(s) = key {
         if s.eq_ignore_ascii_case("w") {
@@ -258,8 +427,8 @@ fn handle_ctrl_only(key: &Key, alt: bool, mode: &InputMode) -> Option<Action> {
         if let Some(a) = ctrl_special_char_action(s, mode) {
             return Some(a);
         }
-        if s.eq_ignore_ascii_case("c") && matches!(mode, InputMode::Visual { .. }) {
-            return Some(Action::Copy);
+        if s.eq_ignore_ascii_case("c") {
+            return Some(ctrl_c_action(mode));
         }
     }
     ctrl_char_action(key, alt)
@@ -331,7 +500,7 @@ pub fn handle_key_passthrough(
     }
     let ctrl = modifiers.state().control_key();
     let shift = modifiers.state().shift_key();
-    let alt = modifiers.state().alt_key();
+    let alt = effective_alt(event, modifiers);
     handle_insert(
         &event.logical_key,
         ctrl,
