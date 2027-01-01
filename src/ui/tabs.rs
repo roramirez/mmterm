@@ -117,12 +117,66 @@ pub fn close_pane_quits(tab_count: usize, pane_count: usize) -> bool {
     tab_count == 1 && pane_count <= 1
 }
 
+/// Widest a tab's name may be drawn, in terminal columns. Longer names are cut
+/// with an ellipsis so one long title cannot push the other tabs off the bar.
+pub const MAX_TAB_NAME_COLS: usize = 24;
+
+/// Number of terminal columns `s` takes when drawn: wide characters (CJK,
+/// emoji) count two, zero-width ones none.
+pub fn display_cols(s: &str) -> usize {
+    use unicode_width::UnicodeWidthChar;
+    s.chars().map(|c| c.width().unwrap_or(1)).sum()
+}
+
+/// Cuts `s` to at most `max_cols` columns, keeping its start and ending in `…`
+/// when something was dropped.
+pub fn truncate_end(s: &str, max_cols: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    if display_cols(s) <= max_cols {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut cols = 0;
+    for c in s.chars() {
+        let w = c.width().unwrap_or(1);
+        // Leave one column for the ellipsis.
+        if cols + w + 1 > max_cols {
+            break;
+        }
+        out.push(c);
+        cols += w;
+    }
+    out.push('…');
+    out
+}
+
+/// Cuts `s` to at most `max_cols` columns, keeping its end and starting with
+/// `…` when something was dropped. Used while typing, so the cursor stays in view.
+pub fn truncate_start(s: &str, max_cols: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    if display_cols(s) <= max_cols {
+        return s.to_string();
+    }
+    let mut kept: Vec<char> = Vec::new();
+    let mut cols = 0;
+    for c in s.chars().rev() {
+        let w = c.width().unwrap_or(1);
+        if cols + w + 1 > max_cols {
+            break;
+        }
+        kept.push(c);
+        cols += w;
+    }
+    std::iter::once('…').chain(kept.into_iter().rev()).collect()
+}
+
 /// Builds the display label for a tab entry in the tab bar.
 ///
 /// `rename_buf` — `Some(buf)` when the tab is being renamed (overrides all other names).
 /// `osc_title`  — OSC 0/2 title set by the running process (pre-filtered: no `/` or `~` prefix).
 /// `name`       — user-assigned tab name.
-/// Falls back to `" {index+1} "` when no name is available.
+/// Falls back to `" {index+1} "` when no name is available. Names longer than
+/// `MAX_TAB_NAME_COLS` are shortened with an ellipsis.
 pub fn tab_label(
     index: usize,
     name: Option<&str>,
@@ -131,10 +185,10 @@ pub fn tab_label(
     rename_buf: Option<&str>,
 ) -> String {
     if is_active && let Some(buf) = rename_buf {
-        return format!(" {}| ", buf);
+        return format!(" {}| ", truncate_start(buf, MAX_TAB_NAME_COLS));
     }
     name.or(osc_title)
-        .map(|n| format!(" {} ", n))
+        .map(|n| format!(" {} ", truncate_end(n, MAX_TAB_NAME_COLS)))
         .unwrap_or_else(|| format!(" {} ", index + 1))
 }
 

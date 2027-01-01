@@ -8,6 +8,7 @@ use crate::terminal::sixel::SixelImage;
 use crate::terminal::{Color, Grid};
 use crate::theme::ResolvedTheme;
 use crate::ui::layout::{PANE_PADDING, STATUS_BAR_H, TAB_BAR_H};
+use unicode_width::UnicodeWidthChar;
 
 /// Second logical UI-chrome font; physical = STATUS_FONT_LOGICAL × scale,
 /// scaled like the terminal font (spec §5.4).
@@ -573,7 +574,7 @@ impl Renderer {
         // Natural width of every tab (same formula as the draw loop below).
         let widths: Vec<u32> = tabs
             .iter()
-            .map(|(label, _, _)| label.chars().count() as u32 * cw + 12)
+            .map(|(label, _, _)| crate::ui::tabs::display_cols(label) as u32 * cw + 12)
             .collect();
         if widths.is_empty() {
             return;
@@ -708,7 +709,8 @@ impl Renderer {
             let glyph_top = baseline as i32 - (gh as i32 + info.ymin);
             let cy = (y as i32 + glyph_top).max(0) as u32;
             blit_glyph_pixels(buf, bw, bh, x, cy, gw, gh, &info.bitmap, color);
-            x += advance;
+            // Wide characters (CJK, emoji) take two cells, zero-width ones none.
+            x += advance * c.width().unwrap_or(1) as u32;
         }
     }
 
