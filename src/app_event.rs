@@ -34,6 +34,25 @@ fn forward_click_to_pty(mouse_mode: u16, btn_code: u8, bypass: bool) -> bool {
     mouse_mode >= 1000 && btn_code < 3 && !bypass
 }
 
+/// How a key press in the tab-rename prompt is handled.
+#[derive(Debug, PartialEq, Eq)]
+enum RenameChord {
+    /// Ctrl/Cmd+V: insert the clipboard text.
+    Paste,
+    /// Another Ctrl/Cmd chord: do nothing rather than type its letter.
+    Ignore,
+    /// A plain key: edit the name.
+    Edit,
+}
+
+fn rename_chord(key: &Key, ctrl_or_cmd: bool) -> RenameChord {
+    match key {
+        Key::Character(s) if ctrl_or_cmd && s.eq_ignore_ascii_case("v") => RenameChord::Paste,
+        Key::Character(_) if ctrl_or_cmd => RenameChord::Ignore,
+        _ => RenameChord::Edit,
+    }
+}
+
 fn cursor_icon_for_hover(hover_sep: Option<&SeparatorHandle>, has_url: bool) -> CursorIcon {
     if let Some(h) = hover_sep {
         match h.dir {
@@ -318,7 +337,22 @@ impl App {
     }
 
     pub(super) fn handle_rename_key(&mut self, event: &winit::event::KeyEvent) {
-        self.state.apply_rename_key(&event.logical_key);
+        let mods = self.modifiers.state();
+        match rename_chord(&event.logical_key, mods.control_key() || mods.super_key()) {
+            RenameChord::Paste => {
+                let text = self
+                    .state
+                    .clipboard
+                    .as_mut()
+                    .and_then(|cb| cb.get_text().ok())
+                    .or_else(|| Clipboard::new().ok()?.get_text().ok());
+                if let Some(text) = text {
+                    self.state.rename_insert_text(&text);
+                }
+            }
+            RenameChord::Ignore => {}
+            RenameChord::Edit => self.state.apply_rename_key(&event.logical_key),
+        }
     }
 
     pub(super) fn handle_screenshot_name_key(&mut self, event: &winit::event::KeyEvent) {
@@ -550,6 +584,13 @@ impl App {
             }
             return true;
         }
+        if self.state.close_tab_pending {
+            let focus_before = self.focused_pane();
+            let effects = self.state.resolve_close_tab_confirm(&event.logical_key);
+            self.apply_effects(effects, focus_before, event_loop);
+            self.request_redraw();
+            return true;
+        }
         if self.state.config_panel.is_some() {
             self.handle_config_key(event);
             self.request_redraw();
@@ -763,9 +804,20 @@ impl App {
 
     pub(super) fn handle_mouse_wheel(&mut self, delta: MouseScrollDelta) {
         let lines = match delta {
-            MouseScrollDelta::LineDelta(_, y) => y,
-            MouseScrollDelta::PixelDelta(pos) => (pos.y / 20.0) as f32,
+            MouseScrollDelta::LineDelta(_, y) => crate::input::mouse::wheel_notch_lines(y),
+            MouseScrollDelta::PixelDelta(pos) => {
+                let tab = self.tab();
+                let cell_height = tab
+                    .panes
+                    .get(&tab.active)
+                    .map_or(0, |e| e.metrics.cell_height);
+                self.scroll_accum.push_pixels(pos.y as f32, cell_height)
+            }
         };
+        if lines == 0 {
+            return; // still inside the current line: nothing to scroll yet
+        }
+        let lines = lines as f32;
         let (mouse_mode, mouse_sgr) = self.active_mouse_mode();
         if mouse_mode >= 1000 {
             self.send_pty_scroll(lines, mouse_sgr);

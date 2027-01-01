@@ -109,6 +109,29 @@ fn path_from_c_buffer(bytes: &[u8]) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsStr::from_bytes(&bytes[..len])))
 }
 
+/// Shells known to accept `-l` as "start as a login shell".
+const LOGIN_FLAG_SHELLS: &[&str] = &[
+    "zsh", "bash", "sh", "dash", "ksh", "mksh", "fish", "tcsh", "csh", "nu", "xonsh",
+];
+
+/// Whether panes start their shell as a login shell. macOS terminals do: a GUI
+/// app inherits launchd's bare environment, and the user's `PATH` (Homebrew
+/// included) is set up in login files such as `~/.zprofile`. On Linux the
+/// session's login already ran them, so shells stay non-login there.
+fn starts_login_shells() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// The flag that makes `shell` a login shell, or `None` when `login` is off or
+/// the program is not a shell known to take `-l` (it might reject the flag).
+fn login_flag(shell: &str, login: bool) -> Option<&'static str> {
+    if !login {
+        return None;
+    }
+    let name = std::path::Path::new(shell).file_name()?.to_str()?;
+    LOGIN_FLAG_SHELLS.contains(&name).then_some("-l")
+}
+
 impl PtySession {
     #[allow(dead_code)]
     pub fn spawn(cols: u16, rows: u16, output_tx: Sender<Vec<u8>>) -> anyhow::Result<Self> {
@@ -135,6 +158,9 @@ impl PtySession {
         let portable_pty::PtyPair { master, slave } = pair;
 
         let mut cmd = CommandBuilder::new(shell);
+        if let Some(flag) = login_flag(shell, starts_login_shells()) {
+            cmd.arg(flag);
+        }
         cmd.env("TERM", "xterm-256color");
         if let Some(dir) = cwd {
             cmd.cwd(dir);

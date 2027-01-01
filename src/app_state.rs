@@ -85,6 +85,8 @@ pub struct AppState {
     pub blink_last: Instant,
     pub ctrl_w_pending: bool,
     pub quit_pending: bool,
+    /// The "close this tab and its panes?" dialog is open for the active tab.
+    pub close_tab_pending: bool,
     pub config: Config,
     pub config_panel: Option<ConfigPanel>,
     pub clipboard: Option<Clipboard>,
@@ -149,6 +151,7 @@ impl AppState {
             blink_last: Instant::now(),
             ctrl_w_pending: false,
             quit_pending: false,
+            close_tab_pending: false,
             config_panel: None,
             clipboard: Clipboard::new().ok(),
             mouse_pos: None,
@@ -208,7 +211,7 @@ impl AppState {
     /// Called whenever the *focused* tab changes (not on tab reordering). The
     /// global `search_matches`/`search_current` describe only the active tab's
     /// grid, so drop them; recompute if the newly-focused tab is in Search mode.
-    fn on_active_tab_changed(&mut self) {
+    pub(crate) fn on_active_tab_changed(&mut self) {
         self.search_matches.clear();
         self.search_current = 0;
         if matches!(self.mode(), InputMode::Search { .. }) {
@@ -710,7 +713,7 @@ impl AppState {
             Action::SplitH => vec![AppEffect::SplitPane(SplitDir::H)],
             Action::SplitV => vec![AppEffect::SplitPane(SplitDir::V)],
             Action::AutoSplit => vec![AppEffect::AutoSplitPane],
-            Action::ClosePane => vec![AppEffect::ClosePane],
+            Action::ClosePane => self.do_close_pane(),
             Action::FocusLeft => {
                 self.focus_dir(-1, 0);
                 vec![AppEffect::Redraw]
@@ -751,7 +754,7 @@ impl AppState {
                 self.move_tab_right();
                 vec![AppEffect::Redraw]
             }
-            Action::CloseTab => vec![AppEffect::CloseTab],
+            Action::CloseTab => self.do_close_tab(),
             Action::RenameTab => {
                 self.do_rename_tab();
                 vec![AppEffect::Redraw]
@@ -919,13 +922,28 @@ impl AppState {
                 b.pop();
                 self.tab_mut().mode = InputMode::RenameTab { buf: b };
             }
-            Key::Character(s) => {
-                let mut b = buf;
-                b.push_str(s);
-                self.tab_mut().mode = InputMode::RenameTab { buf: b };
-            }
+            // The space bar arrives as a named key, not as a character.
+            Key::Named(NamedKey::Space) => self.rename_insert_text(" "),
+            Key::Character(s) => self.rename_insert_text(s),
             _ => {}
         }
+    }
+
+    /// Append typed or pasted text to the tab-rename prompt. No-op outside it.
+    pub(crate) fn rename_insert_text(&mut self, text: &str) {
+        if let InputMode::RenameTab { buf } = self.mode() {
+            let mut b = buf.clone();
+            b.push_str(&crate::ui::tabs::rename_input_text(text));
+            self.tab_mut().mode = InputMode::RenameTab { buf: b };
+        }
+    }
+
+    /// Index of the tab that currently holds `pane_id` (pane ids are unique
+    /// across tabs).
+    pub(crate) fn tab_of_pane(&self, pane_id: usize) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|t| t.panes.contains_key(&pane_id))
     }
 
     fn do_search_next(&mut self) {
@@ -1022,6 +1040,48 @@ impl AppState {
             vec![AppEffect::QuitPending]
         } else {
             vec![AppEffect::Quit]
+        }
+    }
+
+    fn active_pane_count(&self) -> usize {
+        self.tabs.get(self.active_tab).map_or(0, |t| t.panes.len())
+    }
+
+    /// Close the active tab. The last tab goes through the quit flow (so the
+    /// session can be saved), and a tab with several panes asks first.
+    fn do_close_tab(&mut self) -> Vec<AppEffect> {
+        use crate::ui::tabs::CloseTabDecision;
+        match crate::ui::tabs::close_tab_decision(self.tabs.len(), self.active_pane_count()) {
+            CloseTabDecision::Quit => self.do_quit(),
+            CloseTabDecision::Confirm => {
+                self.close_tab_pending = true;
+                vec![AppEffect::Redraw]
+            }
+            CloseTabDecision::Close => vec![AppEffect::CloseTab],
+        }
+    }
+
+    /// Close the active pane. Closing the only pane of the only tab would quit
+    /// the app, so it goes through the quit flow instead.
+    fn do_close_pane(&mut self) -> Vec<AppEffect> {
+        if crate::ui::tabs::close_pane_quits(self.tabs.len(), self.active_pane_count()) {
+            self.do_quit()
+        } else {
+            vec![AppEffect::ClosePane]
+        }
+    }
+
+    /// Answer the close-tab dialog with a key press: `y` closes the tab, any
+    /// other key cancels.
+    pub(crate) fn resolve_close_tab_confirm(&mut self, key: &Key) -> Vec<AppEffect> {
+        if !self.close_tab_pending {
+            return vec![];
+        }
+        self.close_tab_pending = false;
+        if matches!(key, Key::Character(s) if s.eq_ignore_ascii_case("y")) {
+            vec![AppEffect::CloseTab]
+        } else {
+            vec![AppEffect::Redraw]
         }
     }
 

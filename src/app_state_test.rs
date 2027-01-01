@@ -1523,3 +1523,158 @@ fn click_count_resets_after_window_expires() {
         "a slow second click is a new single"
     );
 }
+
+// ── Close tab / close pane confirmation ───────────────────────────────────
+
+fn close_key(s: &str) -> Key {
+    Key::Character(s.into())
+}
+
+#[test]
+fn close_tab_on_last_tab_asks_to_save_session() {
+    let mut s = make_state_with_tabs(1);
+    assert!(s.config.general.restore_session);
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    assert!(matches!(s.mode(), InputMode::QuitSave));
+}
+
+#[test]
+fn close_tab_on_last_tab_without_restore_quits_like_ctrl_q() {
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+}
+
+#[test]
+fn close_single_pane_tab_among_several_needs_no_confirmation() {
+    let mut s = make_state_with_tabs(2);
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+    assert!(!s.close_tab_pending);
+}
+
+#[test]
+fn close_pane_on_last_pane_of_last_tab_asks_to_save_session() {
+    let mut s = make_state_with_tabs(1);
+    let effects = s.dispatch_action(Action::ClosePane);
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+    assert!(matches!(s.mode(), InputMode::QuitSave));
+}
+
+#[test]
+fn close_pane_with_other_tabs_open_closes_directly() {
+    let mut s = make_state_with_tabs(2);
+    let effects = s.dispatch_action(Action::ClosePane);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+}
+
+#[test]
+fn close_tab_confirm_y_closes_the_tab() {
+    for key in ["y", "Y"] {
+        let mut s = make_state_with_tabs(2);
+        s.close_tab_pending = true;
+        let effects = s.resolve_close_tab_confirm(&close_key(key));
+        assert!(effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+        assert!(!s.close_tab_pending);
+    }
+}
+
+#[test]
+fn close_tab_confirm_any_other_key_cancels() {
+    let keys = [
+        close_key("n"),
+        close_key("w"),
+        Key::Named(winit::keyboard::NamedKey::Escape),
+        Key::Named(winit::keyboard::NamedKey::Enter),
+    ];
+    for key in keys {
+        let mut s = make_state_with_tabs(2);
+        s.close_tab_pending = true;
+        let effects = s.resolve_close_tab_confirm(&key);
+        assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+        assert!(!s.close_tab_pending);
+        assert_eq!(s.tabs.len(), 2);
+    }
+}
+
+#[test]
+fn close_tab_confirm_is_inert_when_no_dialog_is_open() {
+    let mut s = make_state_with_tabs(2);
+    assert!(s.resolve_close_tab_confirm(&close_key("y")).is_empty());
+}
+
+/// Needs real panes (spawns `/bin/true`), so it only runs where that exists.
+#[test]
+fn close_tab_with_several_panes_opens_the_confirmation() {
+    let mut s = make_state_with_pane();
+    s.add_test_pane();
+    s.add_empty_tab();
+    s.active_tab = 0;
+    assert!(s.tab().panes.len() > 1);
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+    assert!(s.close_tab_pending);
+}
+
+// ── Rename prompt: spaces and pasted text ─────────────────────────────────
+
+fn rename_buf(s: &AppState) -> String {
+    match s.mode() {
+        InputMode::RenameTab { buf } => buf.clone(),
+        other => panic!("not renaming: {other:?}"),
+    }
+}
+
+#[test]
+fn apply_rename_key_space_bar_inserts_a_space() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::RenameTab);
+    s.apply_rename_key(&rename_key("a"));
+    s.apply_rename_key(&rename_named(winit::keyboard::NamedKey::Space));
+    s.apply_rename_key(&rename_key("b"));
+    assert_eq!(rename_buf(&s), "a b");
+    s.apply_rename_key(&rename_named(winit::keyboard::NamedKey::Enter));
+    assert_eq!(s.tab().name.as_deref(), Some("a b"));
+}
+
+#[test]
+fn rename_insert_text_appends_only_the_first_line() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::RenameTab);
+    s.rename_insert_text("api server\nsecond line");
+    assert_eq!(rename_buf(&s), "api server");
+}
+
+#[test]
+fn rename_insert_text_is_inert_outside_the_prompt() {
+    let mut s = make_state_with_tabs(1);
+    s.rename_insert_text("nope");
+    assert!(matches!(s.mode(), InputMode::Insert));
+    assert_eq!(s.tab().name, None);
+}
+
+// ── tab_of_pane ───────────────────────────────────────────────────────────
+
+#[test]
+fn tab_of_pane_is_none_for_an_unknown_pane() {
+    assert_eq!(make_state().tab_of_pane(0), None);
+    assert_eq!(make_state_with_tabs(3).tab_of_pane(42), None);
+}
+
+/// Needs real panes (spawns `/bin/true`), so it only runs where that exists.
+#[test]
+fn tab_of_pane_follows_the_pane_when_tabs_to_its_left_are_removed() {
+    let mut s = make_state();
+    for _ in 0..3 {
+        s.add_empty_tab();
+        s.add_test_pane();
+    }
+    let last_pane = s.tabs[2].active;
+    assert_eq!(s.tab_of_pane(last_pane), Some(2));
+    s.tabs.remove(0);
+    assert_eq!(s.tab_of_pane(last_pane), Some(1));
+}
