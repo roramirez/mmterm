@@ -1678,3 +1678,50 @@ fn tab_of_pane_follows_the_pane_when_tabs_to_its_left_are_removed() {
     s.tabs.remove(0);
     assert_eq!(s.tab_of_pane(last_pane), Some(1));
 }
+
+// ── tab_bar_mouse_blocked ─────────────────────────────────────────────────
+
+#[test]
+fn tab_bar_mouse_is_live_in_the_everyday_modes() {
+    let mut s = make_state_with_tabs(2);
+    assert!(!s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Normal;
+    assert!(!s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 0,
+        anchored: false,
+    };
+    assert!(!s.tab_bar_mouse_blocked());
+}
+
+#[test]
+fn tab_bar_mouse_is_blocked_while_a_dialog_or_prompt_is_open() {
+    let mut s = make_state_with_tabs(2);
+    s.quit_pending = true;
+    assert!(s.tab_bar_mouse_blocked());
+    s.quit_pending = false;
+
+    s.close_tab_pending = true;
+    assert!(s.tab_bar_mouse_blocked());
+    s.close_tab_pending = false;
+
+    s.dispatch_action(Action::RenameTab);
+    assert!(s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::QuitSave;
+    assert!(s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Insert;
+
+    s.dispatch_action(Action::SearchOpen);
+    assert!(s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Insert;
+
+    s.dispatch_action(Action::OpenCommandPalette);
+    assert!(s.tab_bar_mouse_blocked());
+    s.tab_mut().mode = InputMode::Insert;
+
+    s.dispatch_action(Action::OpenConfig);
+    assert!(s.tab_bar_mouse_blocked());
+}

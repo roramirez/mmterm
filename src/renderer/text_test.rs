@@ -1784,3 +1784,66 @@ fn tab_badge_reserves_two_cells_for_wide_characters() {
     assert_eq!(active_badge_width(" 日本 "), active_badge_width(" abcd "));
     assert!(active_badge_width(" 日本 ") > active_badge_width(" ab "));
 }
+
+#[test]
+fn draw_tab_bar_records_where_each_tab_was_drawn() {
+    use crate::ui::tabs::TabBarHit;
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let (w, h) = (800u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    let tabs = [
+        (" 1: one ".to_string(), false, false),
+        (" 2: two ".to_string(), true, false),
+        (" 3 ".to_string(), false, false),
+    ];
+    r.draw_tab_bar(&mut buf, w, &tabs, &theme);
+
+    let layout = r.tab_bar_layout.clone();
+    assert_eq!(layout.tabs.len(), 3);
+    assert!(layout.left_chevron.is_none() && layout.right_chevron.is_none());
+    for (i, x0, x1) in &layout.tabs {
+        assert!(x0 < x1);
+        assert_eq!(layout.hit((x0 + x1) / 2), TabBarHit::Tab(*i));
+    }
+    // The active badge's pixels sit inside the span recorded for tab 1.
+    let badge_bg = color_u32(theme.badge);
+    let row = &buf[(2 * w) as usize..(3 * w) as usize];
+    let first = row.iter().position(|&p| p == badge_bg).unwrap() as u32;
+    assert_eq!(layout.hit(first), TabBarHit::Tab(1));
+    // Right of the last tab there is nothing.
+    assert_eq!(layout.hit(w - 10), TabBarHit::Empty);
+}
+
+#[test]
+fn draw_tab_bar_records_chevrons_when_tabs_overflow() {
+    use crate::ui::tabs::TabBarHit;
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let (w, h) = (300u32, 200u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    let tabs: Vec<(String, bool, bool)> = (0..12)
+        .map(|i| (format!(" {}: some-tab ", i + 1), i == 6, false))
+        .collect();
+    r.draw_tab_bar(&mut buf, w, &tabs, &theme);
+
+    let layout = r.tab_bar_layout.clone();
+    let (lx0, lx1) = layout.left_chevron.expect("left chevron");
+    let (rx0, rx1) = layout.right_chevron.expect("right chevron");
+    assert_eq!(layout.hit((lx0 + lx1) / 2), TabBarHit::ScrollLeft);
+    assert_eq!(layout.hit((rx0 + rx1) / 2), TabBarHit::ScrollRight);
+    // Only the visible tabs are clickable, and the active one is among them.
+    assert!(layout.tabs.len() < 12);
+    assert!(layout.tabs.iter().any(|(i, _, _)| *i == 6));
+}
+
+#[test]
+fn draw_tab_bar_with_no_tabs_clears_the_recorded_layout() {
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let mut buf = vec![0u32; 800 * 200];
+    r.draw_tab_bar(&mut buf, 800, &[(" 1 ".to_string(), true, false)], &theme);
+    assert_eq!(r.tab_bar_layout.tabs.len(), 1);
+    r.draw_tab_bar(&mut buf, 800, &[], &theme);
+    assert!(r.tab_bar_layout.tabs.is_empty());
+}

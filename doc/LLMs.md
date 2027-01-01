@@ -66,6 +66,15 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - Match highlight: yellow bg `#f9e2af`; current match: orange bg `#fe640d`; both use dark fg `#11111d`
 - Status bar shows `/query  [current/total]` when in Search mode
 
+## Tab Bar Mouse (implemented)
+
+- `Renderer.tab_bar_layout: ui::tabs::TabBarLayout` — pixel spans of the tabs and overflow chevrons drawn last frame; set by `draw_tab_bar`
+- `TabBarLayout::hit(x) -> TabBarHit` (`Tab(i)` / `ScrollLeft` / `ScrollRight` / `Empty`) and `ui::tabs::tab_bar_click(hit, button, clicks) -> Option<TabBarCommand>` are pure
+- `App::handle_tab_bar_mouse` (in `src/app_event.rs`) runs first in `handle_mouse_input`: a press on the bar is never forwarded to the PTY, never starts a selection and never pastes
+- left click selects, double click renames, middle click closes (through the `CloseTab` confirmation flow), chevrons step, double click on the empty bar opens a tab
+- wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
+- ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
+
 ## Pane Zoom (implemented)
 
 - `TabState.zoomed: bool` — session-only flag, never persisted

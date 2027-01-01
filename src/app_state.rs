@@ -87,6 +87,8 @@ pub struct AppState {
     pub quit_pending: bool,
     /// The "close this tab and its panes?" dialog is open for the active tab.
     pub close_tab_pending: bool,
+    /// When the wheel over the tab bar last switched tabs (rate limit).
+    pub tab_wheel_last: Option<Instant>,
     pub config: Config,
     pub config_panel: Option<ConfigPanel>,
     pub clipboard: Option<Clipboard>,
@@ -152,6 +154,7 @@ impl AppState {
             ctrl_w_pending: false,
             quit_pending: false,
             close_tab_pending: false,
+            tab_wheel_last: None,
             config_panel: None,
             clipboard: Clipboard::new().ok(),
             mouse_pos: None,
@@ -1083,6 +1086,23 @@ impl AppState {
         } else {
             vec![AppEffect::Redraw]
         }
+    }
+
+    /// Whether the tab bar should ignore the mouse: a dialog, the config
+    /// panel or a text prompt is open and owns the input.
+    pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
+        self.quit_pending
+            || self.close_tab_pending
+            || self.config_panel.is_some()
+            || matches!(
+                self.mode(),
+                InputMode::RenameTab { .. }
+                    | InputMode::Search { .. }
+                    | InputMode::CommandPalette { .. }
+                    | InputMode::ScreenshotName { .. }
+                    | InputMode::Screenshot { .. }
+                    | InputMode::QuitSave
+            )
     }
 
     // ── Test helpers ─────────────────────────────────────────────────────────

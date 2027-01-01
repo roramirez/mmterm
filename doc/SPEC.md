@@ -166,6 +166,20 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - A tab shows its position, followed by its name (`2: vim`). The name is, in order: the one set with `Ctrl+Shift+R`, the title set by the running program (OSC 0/2, unless it is a path), or the folder of the active pane's working directory (`~` for the home directory). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.
 
+Mouse on the tab bar:
+
+| Gesture | Effect |
+|---|---|
+| Click a tab | Switch to it |
+| Double-click a tab | Rename it |
+| Middle-click a tab | Close it (same confirmation as `Ctrl+Shift+W`) |
+| Click `‹` / `›` | Previous / next tab |
+| Double-click the empty part of the bar | New tab |
+| Wheel over the bar | Previous / next tab |
+
+Presses on the bar are not sent to the running program and do not start a
+selection or paste. They are ignored while a dialog or a text prompt is open.
+
 ### Font Size (per-tab, session-only)
 - `Ctrl++` or `Ctrl+=` — increase font size by 1 px.
 - `Ctrl+-` — decrease font size by 1 px.

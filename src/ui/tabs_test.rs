@@ -483,3 +483,124 @@ fn cwd_tab_name_keeps_folder_names_with_spaces_and_unicode() {
         Some("añadidos")
     );
 }
+
+// ── tab bar mouse ─────────────────────────────────────────────────────────────
+
+fn sample_layout() -> TabBarLayout {
+    TabBarLayout {
+        tabs: vec![(2, 30, 90), (3, 92, 150)],
+        left_chevron: Some((4, 24)),
+        right_chevron: Some((770, 790)),
+    }
+}
+
+#[test]
+fn hit_finds_the_tab_under_the_pointer() {
+    let l = sample_layout();
+    assert_eq!(l.hit(30), TabBarHit::Tab(2));
+    assert_eq!(l.hit(89), TabBarHit::Tab(2));
+    assert_eq!(l.hit(92), TabBarHit::Tab(3));
+    assert_eq!(l.hit(149), TabBarHit::Tab(3));
+}
+
+#[test]
+fn hit_treats_span_ends_as_exclusive_and_gaps_as_empty() {
+    let l = sample_layout();
+    assert_eq!(l.hit(90), TabBarHit::Empty); // 2 px gap between badges
+    assert_eq!(l.hit(91), TabBarHit::Empty);
+    assert_eq!(l.hit(150), TabBarHit::Empty);
+    assert_eq!(l.hit(400), TabBarHit::Empty);
+    assert_eq!(l.hit(0), TabBarHit::Empty);
+}
+
+#[test]
+fn hit_finds_the_overflow_chevrons() {
+    let l = sample_layout();
+    assert_eq!(l.hit(4), TabBarHit::ScrollLeft);
+    assert_eq!(l.hit(23), TabBarHit::ScrollLeft);
+    assert_eq!(l.hit(24), TabBarHit::Empty);
+    assert_eq!(l.hit(770), TabBarHit::ScrollRight);
+    assert_eq!(l.hit(790), TabBarHit::Empty);
+}
+
+#[test]
+fn hit_on_an_empty_layout_is_always_empty() {
+    assert_eq!(TabBarLayout::default().hit(10), TabBarHit::Empty);
+}
+
+#[test]
+fn left_click_selects_and_double_click_renames() {
+    let tab = TabBarHit::Tab(3);
+    assert_eq!(
+        tab_bar_click(tab, TabBarButton::Left, 1),
+        Some(TabBarCommand::Select(3))
+    );
+    assert_eq!(
+        tab_bar_click(tab, TabBarButton::Left, 2),
+        Some(TabBarCommand::Rename(3))
+    );
+    // A triple click is a plain selection again, not a second rename.
+    assert_eq!(
+        tab_bar_click(tab, TabBarButton::Left, 3),
+        Some(TabBarCommand::Select(3))
+    );
+}
+
+#[test]
+fn middle_click_closes_only_when_it_lands_on_a_tab() {
+    assert_eq!(
+        tab_bar_click(TabBarHit::Tab(1), TabBarButton::Middle, 1),
+        Some(TabBarCommand::Close(1))
+    );
+    for hit in [
+        TabBarHit::Empty,
+        TabBarHit::ScrollLeft,
+        TabBarHit::ScrollRight,
+    ] {
+        assert_eq!(tab_bar_click(hit, TabBarButton::Middle, 1), None);
+    }
+}
+
+#[test]
+fn chevrons_step_through_tabs_with_the_left_button() {
+    assert_eq!(
+        tab_bar_click(TabBarHit::ScrollLeft, TabBarButton::Left, 1),
+        Some(TabBarCommand::Prev)
+    );
+    assert_eq!(
+        tab_bar_click(TabBarHit::ScrollRight, TabBarButton::Left, 2),
+        Some(TabBarCommand::Next)
+    );
+}
+
+#[test]
+fn double_click_on_the_empty_bar_opens_a_tab() {
+    assert_eq!(tab_bar_click(TabBarHit::Empty, TabBarButton::Left, 1), None);
+    assert_eq!(
+        tab_bar_click(TabBarHit::Empty, TabBarButton::Left, 2),
+        Some(TabBarCommand::New)
+    );
+}
+
+#[test]
+fn other_buttons_do_nothing_on_the_tab_bar() {
+    for hit in [
+        TabBarHit::Tab(0),
+        TabBarHit::Empty,
+        TabBarHit::ScrollLeft,
+        TabBarHit::ScrollRight,
+    ] {
+        assert_eq!(tab_bar_click(hit, TabBarButton::Other, 1), None);
+    }
+}
+
+#[test]
+fn wheel_over_the_bar_is_rate_limited() {
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    assert!(tab_wheel_ready(None, t0));
+    assert!(!tab_wheel_ready(Some(t0), t0));
+    assert!(!tab_wheel_ready(Some(t0), t0 + Duration::from_millis(50)));
+    assert!(tab_wheel_ready(Some(t0), t0 + TAB_WHEEL_INTERVAL));
+    assert!(tab_wheel_ready(Some(t0), t0 + Duration::from_secs(1)));
+}

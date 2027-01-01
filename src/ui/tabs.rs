@@ -221,6 +221,92 @@ pub fn should_show_cursor(
     is_active && in_insert_mode && blink_visible && scroll_offset == 0
 }
 
+/// Where the tab bar drew its tabs and overflow chevrons last frame, as
+/// horizontal pixel spans `[x0, x1)`. Filled by the renderer, read by the app
+/// to resolve mouse clicks.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TabBarLayout {
+    /// `(tab index, x0, x1)` for every tab that was drawn.
+    pub tabs: Vec<(usize, u32, u32)>,
+    pub left_chevron: Option<(u32, u32)>,
+    pub right_chevron: Option<(u32, u32)>,
+}
+
+/// What lies under a horizontal position in the tab bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabBarHit {
+    Tab(usize),
+    /// The `‹` chevron: tabs are hidden to the left.
+    ScrollLeft,
+    /// The `›` chevron: tabs are hidden to the right.
+    ScrollRight,
+    Empty,
+}
+
+impl TabBarLayout {
+    pub fn hit(&self, x: u32) -> TabBarHit {
+        let inside = |span: &(u32, u32)| x >= span.0 && x < span.1;
+        if self.left_chevron.as_ref().is_some_and(inside) {
+            return TabBarHit::ScrollLeft;
+        }
+        if self.right_chevron.as_ref().is_some_and(inside) {
+            return TabBarHit::ScrollRight;
+        }
+        self.tabs
+            .iter()
+            .find(|(_, x0, x1)| x >= *x0 && x < *x1)
+            .map_or(TabBarHit::Empty, |(i, _, _)| TabBarHit::Tab(*i))
+    }
+}
+
+/// Mouse button pressed on the tab bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabBarButton {
+    Left,
+    Middle,
+    Other,
+}
+
+/// What a press on the tab bar does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabBarCommand {
+    Select(usize),
+    Rename(usize),
+    Close(usize),
+    New,
+    Prev,
+    Next,
+}
+
+/// Maps a press on the tab bar to a command. `clicks` is the running click
+/// count for the left button (1 = single, 2 = double).
+///
+/// - left click on a tab selects it; a double click renames it
+/// - middle click on a tab closes it
+/// - left click on a chevron steps to the previous / next tab
+/// - double click on the empty part of the bar opens a new tab
+pub fn tab_bar_click(hit: TabBarHit, button: TabBarButton, clicks: u8) -> Option<TabBarCommand> {
+    match (button, hit) {
+        (TabBarButton::Left, TabBarHit::Tab(i)) if clicks == 2 => Some(TabBarCommand::Rename(i)),
+        (TabBarButton::Left, TabBarHit::Tab(i)) => Some(TabBarCommand::Select(i)),
+        (TabBarButton::Middle, TabBarHit::Tab(i)) => Some(TabBarCommand::Close(i)),
+        (TabBarButton::Left, TabBarHit::ScrollLeft) => Some(TabBarCommand::Prev),
+        (TabBarButton::Left, TabBarHit::ScrollRight) => Some(TabBarCommand::Next),
+        (TabBarButton::Left, TabBarHit::Empty) if clicks == 2 => Some(TabBarCommand::New),
+        _ => None,
+    }
+}
+
+/// Shortest time between two tab switches made with the wheel over the tab
+/// bar, so one trackpad swipe does not race through every tab.
+pub const TAB_WHEEL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// Whether a wheel step over the tab bar may switch tabs now, given when the
+/// last switch happened.
+pub fn tab_wheel_ready(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last.is_none_or(|t| now.duration_since(t) >= TAB_WHEEL_INTERVAL)
+}
+
 /// The contiguous range of tabs to draw when the strip is scrolled, plus
 /// whether overflow chevrons are needed on each side.
 pub struct TabWindow {
