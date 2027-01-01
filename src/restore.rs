@@ -101,6 +101,9 @@ impl App {
         let tab_h = self.tab_h();
         let status_h = self.status_h();
         let home = dirs_next::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
+        // Saved indices of the tabs that were restored. A dropped tab shifts the
+        // ones after it, so the saved active index is mapped through this list.
+        let mut survived: Vec<usize> = Vec::with_capacity(saved.tabs.len());
         for (tab_i, tab_sess) in saved.tabs.iter().enumerate() {
             let tab_idx = self.state.tabs.len();
             self.state.tabs.push(TabState {
@@ -142,6 +145,7 @@ impl App {
                 // Tab dropped (no pane could be spawned): skip its sizing/scrollback.
                 continue;
             }
+            survived.push(tab_i);
             let pane_padding = self.pane_padding();
             Self::sync_pane_sizes_tab(&mut self.state.tabs[tab_idx], tab_h, status_h, pane_padding);
             for (slot, &pane_id) in slot_to_id.iter().enumerate() {
@@ -159,8 +163,7 @@ impl App {
             }
             self.run_session_commands(tab_idx, tab_sess, &spawned);
         }
-        self.state.active_tab = saved
-            .active_tab
+        self.state.active_tab = session::restored_active_tab(saved.active_tab, &survived)
             .min(self.state.tabs.len().saturating_sub(1));
         if let Some(name) = &saved.theme {
             let td = crate::theme::themes_dir();
