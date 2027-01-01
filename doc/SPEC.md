@@ -430,6 +430,7 @@ mmterm                   # opens with global config theme, unchanged
 | Per tab: `name` | Tab name set by the user (if any) |
 | Per tab: `active_pane` | DFS-order index of the focused pane |
 | Per tab: `pane_cwds` | Working directory of each pane (via `/proc/<pid>/cwd` on Linux, `proc_pidinfo` on macOS) |
+| Per tab: `pane_commands` | Command each pane runs on restore (optional; only present when written by hand, see below) |
 | Per tab: `layout` | Full binary split tree with `dir` (`H`/`V`) and `ratio` per node |
 | `theme` | Active theme name for this scope (optional; absent = use global config) |
 
@@ -443,6 +444,41 @@ mmterm                   # opens with global config theme, unchanged
 On launch, if the session file exists and `restore_session = true`, each saved
 tab is recreated: panes are spawned in DFS leaf order with their saved CWDs,
 and the split tree is reconstructed with the original ratios.
+
+#### Startup commands per pane
+
+A session file can say which command each pane runs when it is restored, so a
+scope opens with its tools already running. mmterm never fills this in by
+itself: add `pane_commands` to a tab by hand (or from a script), next to
+`pane_cwds` and **before** the `[tabs.layout]` table:
+
+```toml
+[[tabs]]
+name = "dev"
+active_pane = 0
+pane_cwds = ["/home/me/app", "/home/me/app", "/home/me/app"]
+pane_commands = ["nvim .", "", "cargo watch -x test"]
+
+[tabs.layout]
+# …
+```
+
+- Entries follow the same order as `pane_cwds` (DFS leaf order of the layout).
+- An empty string, or a missing entry when the list is shorter than
+  `pane_cwds`, leaves that pane as a plain shell. Extra entries are ignored.
+- The command is typed into the pane's shell followed by Enter, after the
+  saved screen is restored — so it runs in the pane's working directory, with
+  the shell's aliases and environment, and the shell stays when it ends.
+- Saving the session again keeps the commands of the panes that were restored
+  with one. Panes opened afterwards have none; a closed pane loses its own.
+- It only takes effect when the session is restored, that is with
+  `general.restore_session = true`.
+- If some pane of a tab fails to start, the saved layout is dropped and only
+  the one pane left on screen runs its command; a pane that replaces a tab
+  whose panes all failed runs nothing.
+
+> **Security:** a session file with `pane_commands` runs commands on launch.
+> Do not use a session file from someone else without reading it first.
 
 - CWD no longer exists → falls back to `$HOME`.
 - File missing or corrupt → silently falls back to a blank tab.

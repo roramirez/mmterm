@@ -94,6 +94,7 @@ fn make_pane_entry() -> (PaneEntry, crossbeam_channel::Sender<Vec<u8>>) {
         log_file,
         pending_resize,
         _parser_thread: parser_thread,
+        session_command: None,
         logical_font_size: crate::dpi::Logical(16.0),
         metrics: dummy_metrics(),
     };

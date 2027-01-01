@@ -105,6 +105,7 @@ impl App {
                         log_file,
                         pending_resize,
                         _parser_thread: parser_thread,
+                        session_command: None,
                         logical_font_size: logical,
                         metrics,
                     },

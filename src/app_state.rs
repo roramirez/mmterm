@@ -28,6 +28,9 @@ pub struct PaneEntry {
     /// clears the Option. Avoids blocking the event loop on grid.write().
     pub pending_resize: Arc<Mutex<Option<(usize, usize)>>>,
     pub(crate) _parser_thread: std::thread::JoinHandle<()>,
+    /// Command this pane ran when it was restored from a session file. Kept so
+    /// that saving the session again writes it back; panes opened by hand have none.
+    pub session_command: Option<String>,
     /// Per-pane density-independent font size. Physical px = scale.px(logical_font_size).
     /// Mutated by Ctrl±/reset; re-derived (not persisted) on ScaleFactorChanged.
     pub logical_font_size: Logical,
@@ -1225,6 +1228,7 @@ impl AppState {
             log_file,
             pending_resize,
             _parser_thread: parser_thread,
+            session_command: None,
             logical_font_size: logical,
             metrics,
         }
@@ -1291,6 +1295,7 @@ impl AppState {
                 log_file,
                 pending_resize,
                 _parser_thread: parser_thread,
+                session_command: None,
                 logical_font_size: Logical(16.0),
                 metrics: crate::renderer::FontMetrics {
                     font_px: 16.0,

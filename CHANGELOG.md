@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- run a startup command in each pane when a session is restored, from an optional `pane_commands` list written by hand in the session file
 - respond to OSC 10/11 foreground/background color queries so TUIs can auto-detect a dark/light theme
 - `Ctrl+Tab` switches to the last used tab, and back again when pressed twice
 - mark a background tab when its bell rang (yellow square) or a command in it failed (red line along the bottom of the tab; needs shell integration), next to the existing output marker
