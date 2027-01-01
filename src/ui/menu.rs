@@ -119,6 +119,9 @@ pub(crate) fn menu_bar() -> Vec<Menu> {
                 command("Split Horizontal", "", false, || Action::SplitH),
                 command("Split Vertical", "", false, || Action::SplitV),
                 command("Focus Next Pane", "", false, || Action::FocusNext),
+                command("Move Pane to New Tab", "", false, || {
+                    Action::MovePaneToNewTab
+                }),
                 Item::Separator,
                 command("Close Pane", "", false, || Action::ClosePane),
                 command("Close Tab", "w", true, || Action::CloseTab),

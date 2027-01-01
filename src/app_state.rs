@@ -68,6 +68,7 @@ pub enum AppEffect {
     QuitPending,
     ToggleFullscreen,
     NewTab,
+    MovePaneToNewTab,
     ClosePane,
     CloseTab,
     SplitPane(SplitDir),
@@ -258,6 +259,60 @@ impl AppState {
         if matches!(self.mode(), InputMode::Search { .. }) {
             self.update_search_matches();
         }
+    }
+
+    /// Detach the active pane of the active tab into a new tab of its own,
+    /// placed right after the source tab and brought to the front. The pane's
+    /// `PaneEntry` is moved as it is, so its shell keeps running.
+    ///
+    /// Returns `false` and changes nothing when the tab has a single pane.
+    /// Pane sizes are not touched here: the caller resizes both tabs.
+    pub(crate) fn move_active_pane_to_new_tab(&mut self) -> bool {
+        let src = self.active_tab;
+        let Some(tab) = self.tabs.get_mut(src) else {
+            return false;
+        };
+        let pane_id = tab.active;
+        let leaves = tab.layout.leaves();
+        if leaves.len() < 2 || !leaves.contains(&pane_id) {
+            return false;
+        }
+        tab.zoomed = false;
+        // Same removal as closing the pane: its sibling takes the freed space.
+        let Some(neighbour) = tab.layout.remove(pane_id) else {
+            return false;
+        };
+        tab.active = neighbour;
+        let entry = tab.panes.remove(&pane_id);
+        // The mode (Normal, Visual…) describes the pane the user is working
+        // in, so it follows the pane; the tab left behind starts clean.
+        let mode = std::mem::replace(&mut tab.mode, InputMode::Insert);
+        let layout = Layout::new(pane_id, tab.layout.width, tab.layout.height);
+        let dst = crate::ui::tabs::new_tab_index(src, self.tabs.len());
+        self.tabs.insert(
+            dst,
+            TabState {
+                panes: entry.into_iter().map(|e| (pane_id, e)).collect(),
+                layout,
+                active: pane_id,
+                name: None,
+                zoomed: false,
+                has_activity: false,
+                has_bell: false,
+                has_failed: false,
+                bell_flash_start: None,
+                bell_flash_until: None,
+                bell_cooldown_until: None,
+                passthrough: false,
+                mode,
+            },
+        );
+        // A separator drag in progress pointed into the tree that just changed.
+        self.drag_separator = None;
+        self.active_tab = dst;
+        self.last_tab = Some(src);
+        self.on_active_tab_changed();
+        true
     }
 
     pub fn move_tab_left(&mut self) {
@@ -816,6 +871,7 @@ impl AppState {
 
             // ── Tab management ───────────────────────────────────────────────
             Action::NewTab => vec![AppEffect::NewTab],
+            Action::MovePaneToNewTab => vec![AppEffect::MovePaneToNewTab],
             Action::NextTab => {
                 self.next_tab();
                 vec![AppEffect::Redraw]

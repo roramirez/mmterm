@@ -22,6 +22,8 @@ pub enum Action {
     FocusNext,
     ClosePane,
     ZoomPane,
+    /// Detach the active pane into a tab of its own.
+    MovePaneToNewTab,
     RotatePanesForward,
     RotatePanesBackward,
     ToggleFullscreen,
@@ -460,8 +462,11 @@ fn handle_global_shortcuts(
 pub(crate) fn ctrl_w_action(key: &Key) -> Action {
     match key {
         Key::Character(s) => {
-            if s.as_str() == "R" {
-                return Action::RotatePanesBackward;
+            match s.as_str() {
+                "R" => return Action::RotatePanesBackward,
+                // Capital only: lowercase `t` stays free.
+                "T" => return Action::MovePaneToNewTab,
+                _ => {}
             }
             match s.to_lowercase().as_str() {
                 "v" => Action::SplitH,

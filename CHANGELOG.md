@@ -19,6 +19,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - mark a background tab when its bell rang (yellow square) or a command in it failed (red line along the bottom of the tab; needs shell integration), next to the existing output marker
 - native macOS menu bar (mmterm, Shell, Edit, View, Window) listing the main commands with their `Cmd` shortcuts, plus About, Services, Hide, Minimize and Zoom
 - use the mouse on the tab bar: click a tab to switch to it, double-click to rename it, middle-click to close it, click the `‹` / `›` chevrons or turn the wheel to walk through tabs, and double-click the empty part of the bar for a new tab
+- move the active pane to a new tab of its own with `Ctrl+W T`, the command palette or the Shell menu; its shell, scrollback and font size move with it
 - switch tabs from the command palette: every open tab is listed after the commands, so typing its name or `tab 3` and pressing Enter jumps to it
 
 ### Changed

@@ -80,6 +80,19 @@ fn ctrl_w_uppercase_r_rotates_backward() {
 }
 
 #[test]
+fn ctrl_w_uppercase_t_moves_pane_to_new_tab() {
+    assert!(matches!(
+        ctrl_w_action(&char_key("T")),
+        Action::MovePaneToNewTab
+    ));
+}
+
+#[test]
+fn ctrl_w_lowercase_t_is_unbound() {
+    assert!(matches!(ctrl_w_action(&char_key("t")), Action::None));
+}
+
+#[test]
 fn ctrl_w_uppercase_v_splits_horizontal() {
     assert!(matches!(ctrl_w_action(&char_key("V")), Action::SplitH));
 }
