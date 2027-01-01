@@ -1861,8 +1861,9 @@ fn draw_tab_bar_with_no_tabs_clears_the_recorded_layout() {
 
 /// Pixels of `color` inside the tab bar after drawing one inactive tab with `mark`
 /// next to an active one.
-fn mark_pixels(mark: TabMark, color: u32) -> usize {
+fn mark_pixels(mark: TabMark, color: u32, scale: f64) -> usize {
     let mut r = make_renderer();
+    r.scale = crate::dpi::Scale::new(scale);
     let theme = default_theme();
     let (w, h) = (800u32, 200u32);
     let mut buf = vec![0u32; (w * h) as usize];
@@ -1883,17 +1884,30 @@ fn tab_marks_are_drawn_in_their_own_colour_and_shape() {
     let theme = default_theme();
     let red = color_u32(theme.palette[1]);
     let yellow = color_u32(theme.palette[3]);
+    let dot = super::TAB_MARK_DOT as usize;
 
-    assert_eq!(mark_pixels(TabMark::None, red), 0);
-    assert_eq!(mark_pixels(TabMark::None, yellow), 0);
+    assert_eq!(mark_pixels(TabMark::None, red, 1.0), 0);
+    assert_eq!(mark_pixels(TabMark::None, yellow, 1.0), 0);
 
-    // Activity: a 4x4 red square. Bell: the same square in yellow.
-    assert_eq!(mark_pixels(TabMark::Activity, red), 16);
-    assert_eq!(mark_pixels(TabMark::Activity, yellow), 0);
-    assert_eq!(mark_pixels(TabMark::Bell, yellow), 16);
-    assert_eq!(mark_pixels(TabMark::Bell, red), 0);
+    // Activity: a red square. Bell: the same square in yellow.
+    assert_eq!(mark_pixels(TabMark::Activity, red, 1.0), dot * dot);
+    assert_eq!(mark_pixels(TabMark::Activity, yellow, 1.0), 0);
+    assert_eq!(mark_pixels(TabMark::Bell, yellow, 1.0), dot * dot);
+    assert_eq!(mark_pixels(TabMark::Bell, red, 1.0), 0);
 
     // Failed command: a red line as wide as the badge, so far more than a dot.
-    assert!(mark_pixels(TabMark::Failed, red) > 16 * 4);
-    assert_eq!(mark_pixels(TabMark::Failed, yellow), 0);
+    assert!(mark_pixels(TabMark::Failed, red, 1.0) > dot * dot * 2);
+    assert_eq!(mark_pixels(TabMark::Failed, yellow, 1.0), 0);
+}
+
+#[test]
+fn tab_marks_grow_with_the_display_scale() {
+    let theme = default_theme();
+    let red = color_u32(theme.palette[1]);
+    let yellow = color_u32(theme.palette[3]);
+    let dot = super::TAB_MARK_DOT as usize;
+    // At 2x the square has twice the side, so four times the pixels.
+    assert_eq!(mark_pixels(TabMark::Activity, red, 2.0), dot * dot * 4);
+    assert_eq!(mark_pixels(TabMark::Bell, yellow, 2.0), dot * dot * 4);
+    assert!(mark_pixels(TabMark::Failed, red, 2.0) > mark_pixels(TabMark::Failed, red, 1.0) * 2);
 }

@@ -99,6 +99,11 @@ impl FontMetrics {
     }
 }
 
+/// Side of the square tab marker (activity, bell), in logical pixels.
+pub(super) const TAB_MARK_DOT: u32 = 7;
+/// Thickness of the failed-command line under a tab, in logical pixels.
+pub(super) const TAB_MARK_LINE: u32 = 3;
+
 /// One tab's geometry and content, passed to `draw_tab_badge`.
 struct TabBadge<'a> {
     x: u32,
@@ -682,30 +687,50 @@ impl Renderer {
             text_color,
         );
 
-        // Marker for an inactive tab, by what happened in it.
+        // Marker for an inactive tab, by what happened in it. Sizes are in
+        // logical pixels so the marker stays readable on HiDPI displays.
         use crate::ui::tabs::TabMark;
-        const DOT: u32 = 4;
-        let dot_x = badge.x + badge.w.saturating_sub(DOT + 3);
+        let dot = self.scale.chrome(TAB_MARK_DOT);
+        let inset = self.scale.chrome(2);
+        let dot_x = badge.x + badge.w.saturating_sub(dot + inset);
+        let dot_y = 2 + inset;
         match badge.mark {
             TabMark::None => {}
-            // Output: small red square in the top-right corner.
+            // Output: red square in the top-right corner.
             TabMark::Activity => {
-                fill_rect(buf, width, dot_x, 4, DOT, DOT, color_u32(theme.palette[1]));
+                fill_rect(
+                    buf,
+                    width,
+                    dot_x,
+                    dot_y,
+                    dot,
+                    dot,
+                    color_u32(theme.palette[1]),
+                );
             }
             // Bell: the same square in yellow.
             TabMark::Bell => {
-                fill_rect(buf, width, dot_x, 4, DOT, DOT, color_u32(theme.palette[3]));
+                fill_rect(
+                    buf,
+                    width,
+                    dot_x,
+                    dot_y,
+                    dot,
+                    dot,
+                    color_u32(theme.palette[3]),
+                );
             }
             // Failed command: a red line along the bottom of the badge.
             TabMark::Failed => {
-                let y = (badge.bar_h.saturating_sub(4)).max(2);
+                let line = self.scale.chrome(TAB_MARK_LINE);
+                let y = badge.bar_h.saturating_sub(2 + line);
                 fill_rect(
                     buf,
                     width,
                     badge.x,
                     y,
                     badge.w,
-                    2,
+                    line,
                     color_u32(theme.palette[1]),
                 );
             }
