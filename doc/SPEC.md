@@ -163,6 +163,7 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `Ctrl+PageUp` / `Ctrl+PageDown` — previous / next tab.
 - `Ctrl+Shift+W` — close active tab. A tab with several panes shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
 - Tab bar drawn at the top (22 px). Active tab is visually highlighted.
+- A tab shows its position, followed by its name when it has one (`2: vim`). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.
 
 ### Font Size (per-tab, session-only)

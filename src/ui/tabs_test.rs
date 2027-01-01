@@ -148,19 +148,20 @@ fn tab_label_defaults_to_1_indexed_number() {
 
 #[test]
 fn tab_label_uses_user_name() {
-    assert_eq!(tab_label(0, Some("shell"), None, false, None), " shell ");
+    assert_eq!(tab_label(0, Some("shell"), None, false, None), " 1: shell ");
+    assert_eq!(tab_label(8, Some("shell"), None, false, None), " 9: shell ");
 }
 
 #[test]
 fn tab_label_uses_osc_title_when_no_user_name() {
-    assert_eq!(tab_label(0, None, Some("vim"), false, None), " vim ");
+    assert_eq!(tab_label(2, None, Some("vim"), false, None), " 3: vim ");
 }
 
 #[test]
 fn tab_label_user_name_takes_priority_over_osc() {
     assert_eq!(
         tab_label(0, Some("myshell"), Some("vim"), false, None),
-        " myshell "
+        " 1: myshell "
     );
 }
 
@@ -411,8 +412,8 @@ fn tab_label_shortens_long_names_and_titles() {
         tab_label(0, Some(&long), None, false, None),
         tab_label(0, None, Some(&long), false, None),
     ] {
-        // Name capped, plus the one-space padding on each side.
-        assert_eq!(display_cols(&label), MAX_TAB_NAME_COLS + 2);
+        // "1: " prefix, the capped name, and one space of padding on each side.
+        assert_eq!(display_cols(&label), MAX_TAB_NAME_COLS + 5);
         assert!(label.ends_with("… "));
     }
 }
@@ -423,4 +424,18 @@ fn tab_label_rename_prompt_keeps_the_typed_end_visible() {
     let label = tab_label(0, None, None, true, Some(&long));
     assert!(label.starts_with(" …"));
     assert!(label.ends_with("END| "));
+}
+
+#[test]
+fn tab_label_number_follows_the_position_not_the_name() {
+    // The same named tab moved to another slot shows the new number.
+    assert_eq!(tab_label(0, Some("api"), None, false, None), " 1: api ");
+    assert_eq!(tab_label(3, Some("api"), None, false, None), " 4: api ");
+    // Beyond 9 there is no shortcut, but the number still shows.
+    assert_eq!(tab_label(11, Some("api"), None, true, None), " 12: api ");
+}
+
+#[test]
+fn tab_label_rename_prompt_shows_only_the_text_being_typed() {
+    assert_eq!(tab_label(4, Some("old"), None, true, Some("ne")), " ne| ");
 }

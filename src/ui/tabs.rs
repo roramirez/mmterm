@@ -175,8 +175,10 @@ pub fn truncate_start(s: &str, max_cols: usize) -> String {
 /// `rename_buf` — `Some(buf)` when the tab is being renamed (overrides all other names).
 /// `osc_title`  — OSC 0/2 title set by the running process (pre-filtered: no `/` or `~` prefix).
 /// `name`       — user-assigned tab name.
-/// Falls back to `" {index+1} "` when no name is available. Names longer than
-/// `MAX_TAB_NAME_COLS` are shortened with an ellipsis.
+/// A named tab reads `" {index+1}: {name} "`, so the position used by the
+/// `Alt+N` / `Cmd+N` shortcuts is always on screen; without a name it is just
+/// `" {index+1} "`. Names longer than `MAX_TAB_NAME_COLS` are shortened with
+/// an ellipsis.
 pub fn tab_label(
     index: usize,
     name: Option<&str>,
@@ -188,7 +190,7 @@ pub fn tab_label(
         return format!(" {}| ", truncate_start(buf, MAX_TAB_NAME_COLS));
     }
     name.or(osc_title)
-        .map(|n| format!(" {} ", truncate_end(n, MAX_TAB_NAME_COLS)))
+        .map(|n| format!(" {}: {} ", index + 1, truncate_end(n, MAX_TAB_NAME_COLS)))
         .unwrap_or_else(|| format!(" {} ", index + 1))
 }
 
