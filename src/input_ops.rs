@@ -71,6 +71,7 @@ impl App {
                 AppEffect::NewTab => self.do_new_tab(),
                 AppEffect::ClosePane => self.do_close_pane(event_loop),
                 AppEffect::CloseTab => self.close_tab(event_loop),
+                AppEffect::ReopenClosedTab => self.reopen_closed_tab(),
                 AppEffect::SplitPane(dir) => self.do_split(dir),
                 AppEffect::AutoSplitPane => self.do_auto_split(),
                 AppEffect::ChangeFontSize(delta) => self.change_font_size(delta),
@@ -244,15 +245,19 @@ impl App {
         }
     }
 
-    pub(crate) fn do_new_tab(&mut self) {
-        let (w, h) = self
-            .window
+    /// Inner size of the window in pixels, or a nominal size before it exists.
+    pub(crate) fn window_size(&self) -> (u32, u32) {
+        self.window
             .as_ref()
             .map(|win| {
                 let s = win.inner_size();
                 (s.width, s.height)
             })
-            .unwrap_or((800, 600));
+            .unwrap_or((800, 600))
+    }
+
+    pub(crate) fn do_new_tab(&mut self) {
+        let (w, h) = self.window_size();
         self.new_tab(w, h);
     }
 

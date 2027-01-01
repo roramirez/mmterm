@@ -70,6 +70,7 @@ pub enum AppEffect {
     NewTab,
     ClosePane,
     CloseTab,
+    ReopenClosedTab,
     SplitPane(SplitDir),
     AutoSplitPane,
     ChangeFontSize(f32),
@@ -96,6 +97,9 @@ pub struct AppState {
     pub quit_pending: bool,
     /// The "close this tab and its panes?" dialog is open for the active tab.
     pub close_tab_pending: bool,
+    /// Tabs the user closed, newest last, for `Action::ReopenClosedTab`.
+    /// Session-only: never written to the config or the session file.
+    pub closed_tabs: crate::ui::closed_tabs::ClosedTabs,
     /// When the wheel over the tab bar last switched tabs (rate limit).
     pub tab_wheel_last: Option<Instant>,
     /// Raw clipboard text awaiting a multi-line paste confirmation.
@@ -168,6 +172,7 @@ impl AppState {
             ctrl_w_pending: false,
             quit_pending: false,
             close_tab_pending: false,
+            closed_tabs: crate::ui::closed_tabs::ClosedTabs::default(),
             tab_wheel_last: None,
             pending_paste: None,
             config_panel: None,
@@ -838,6 +843,7 @@ impl AppState {
                 vec![AppEffect::Redraw]
             }
             Action::CloseTab => self.do_close_tab(),
+            Action::ReopenClosedTab => self.do_reopen_closed_tab(),
             Action::RenameTab => {
                 self.do_rename_tab();
                 vec![AppEffect::Redraw]
@@ -1145,6 +1151,16 @@ impl AppState {
                 vec![AppEffect::Redraw]
             }
             CloseTabDecision::Close => vec![AppEffect::CloseTab],
+        }
+    }
+
+    /// Reopen the most recently closed tab. Nothing to reopen: nothing happens
+    /// (the tab itself is rebuilt by `App`, which owns the shells).
+    fn do_reopen_closed_tab(&mut self) -> Vec<AppEffect> {
+        if self.closed_tabs.is_empty() {
+            vec![]
+        } else {
+            vec![AppEffect::ReopenClosedTab]
         }
     }
 

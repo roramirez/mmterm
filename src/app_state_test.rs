@@ -2048,3 +2048,79 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Reopen closed tab ─────────────────────────────────────────────────────
+
+fn closed_tab(index: usize, name: &str) -> crate::ui::closed_tabs::ClosedTab {
+    crate::ui::closed_tabs::ClosedTab {
+        index,
+        tab: crate::session::SavedTab {
+            name: Some(name.into()),
+            active_pane: 0,
+            pane_cwds: vec![std::path::PathBuf::from("/tmp")],
+            pane_commands: vec![],
+            layout: crate::session::SavedNode::Leaf { slot: 0 },
+        },
+    }
+}
+
+#[test]
+fn no_closed_tab_is_remembered_at_startup() {
+    assert!(make_state().closed_tabs.is_empty());
+}
+
+#[test]
+fn reopen_closed_tab_with_nothing_closed_does_nothing() {
+    let mut s = make_state_with_tabs(2);
+    s.active_tab = 1;
+    let effects = s.dispatch_action(Action::ReopenClosedTab);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(s.tabs.len(), 2);
+    assert_eq!(s.active_tab, 1);
+}
+
+#[test]
+fn reopen_closed_tab_asks_the_app_to_rebuild_the_tab() {
+    let mut s = make_state_with_tabs(2);
+    s.closed_tabs.push(closed_tab(1, "logs"));
+    let effects = s.dispatch_action(Action::ReopenClosedTab);
+    assert_eq!(effects.len(), 1);
+    assert!(matches!(effects[0], AppEffect::ReopenClosedTab));
+    // The entry is consumed by the App when it rebuilds the tab, not here.
+    assert_eq!(s.closed_tabs.len(), 1);
+}
+
+#[test]
+fn reopen_closed_tab_works_from_normal_and_visual_mode() {
+    for mode in [
+        InputMode::Normal,
+        InputMode::Visual {
+            start_col: 0,
+            start_row: 0,
+            cur_col: 0,
+            cur_row: 0,
+            anchored: false,
+            linewise: false,
+        },
+    ] {
+        let mut s = make_state_with_tabs(2);
+        s.set_mode(mode.clone());
+        s.closed_tabs.push(closed_tab(0, "a"));
+        let effects = s.dispatch_action(Action::ReopenClosedTab);
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, AppEffect::ReopenClosedTab)),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn asking_to_close_a_tab_does_not_remember_it_yet() {
+    // The description is taken by the App at the moment the tab is removed,
+    // so a cancelled confirmation leaves nothing behind.
+    let mut s = make_state_with_tabs(2);
+    let _ = s.dispatch_action(Action::CloseTab);
+    assert!(s.closed_tabs.is_empty());
+}

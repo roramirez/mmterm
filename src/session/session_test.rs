@@ -734,3 +734,28 @@ fn fewer_commands_than_panes_leaves_the_rest_as_plain_shells() {
     );
     assert!(commands_to_run(&[], 2, &[(0, 10), (1, 11)]).is_empty());
 }
+
+// ── cwd_or_home ───────────────────────────────────────────────────────────────
+
+#[test]
+fn an_existing_directory_is_kept() {
+    let dir = std::env::temp_dir();
+    assert_eq!(cwd_or_home(&dir, Path::new("/home/u")), dir);
+}
+
+#[test]
+fn a_directory_that_is_gone_falls_back_to_home() {
+    let gone = Path::new("/nonexistent/path/should/not/exist");
+    assert_eq!(
+        cwd_or_home(gone, Path::new("/home/u")),
+        PathBuf::from("/home/u")
+    );
+}
+
+#[test]
+fn an_empty_directory_name_falls_back_to_home() {
+    assert_eq!(
+        cwd_or_home(Path::new(""), Path::new("/home/u")),
+        PathBuf::from("/home/u")
+    );
+}

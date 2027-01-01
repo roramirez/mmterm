@@ -194,6 +194,10 @@ fn tags_resolve_to_the_matching_command() {
         Some(Action::Paste)
     ));
     assert!(matches!(
+        action_for_tag(tag_of("Reopen Closed Tab")),
+        Some(Action::ReopenClosedTab)
+    ));
+    assert!(matches!(
         action_for_tag(tag_of("Command Palette…")),
         Some(Action::OpenCommandPalette)
     ));
@@ -278,4 +282,43 @@ fn queue_returns_commands_oldest_first_and_empties() {
 #[test]
 fn empty_queue_takes_nothing() {
     assert!(CommandQueue::new().take().is_empty());
+}
+
+// ── reopen closed tab ─────────────────────────────────────────────────────────
+
+#[test]
+fn reopen_closed_tab_sits_in_the_shell_menu_on_shift_t() {
+    let (_, _, key, shift) = commands()
+        .into_iter()
+        .find(|(_, title, _, _)| *title == "Reopen Closed Tab")
+        .expect("menu item exists");
+    assert_eq!((key, shift), ("t", true));
+    let shell = menu_bar()
+        .into_iter()
+        .find(|m| m.title == "Shell")
+        .expect("Shell menu");
+    assert!(
+        shell
+            .items
+            .iter()
+            .any(|i| matches!(i, Item::Command { title, .. } if *title == "Reopen Closed Tab"))
+    );
+}
+
+#[test]
+fn reopen_closed_tab_is_blocked_while_a_dialog_or_prompt_is_open() {
+    let action = Action::ReopenClosedTab;
+    assert!(command_allowed(&action, &insert(), false));
+    assert!(command_allowed(&action, &InputMode::Normal, false));
+    assert!(command_allowed(&action, &visual(), false));
+    assert!(!command_allowed(&action, &insert(), true));
+    assert!(!command_allowed(
+        &action,
+        &InputMode::Search {
+            query: String::new(),
+            history_pos: None
+        },
+        false
+    ));
+    assert!(!command_allowed(&action, &InputMode::QuitSave, false));
 }

@@ -166,6 +166,7 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `Ctrl+Tab` — the tab that was in front before the current one; pressing it again comes back.
 - A new tab opens right after the active one.
 - `Ctrl+Shift+W` — close active tab. A tab with several panes shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
+- `Ctrl+Shift+T` — reopen the most recently closed tab. See *Reopen closed tab* below.
 - Tab bar drawn at the top (22 px). Active tab is visually highlighted.
 - A tab shows its position, followed by its name (`2: vim`). The name is, in order: the one set with `Ctrl+Shift+R`, the title set by the running program (OSC 0/2, unless it is a path), or the folder of the active pane's working directory (`~` for the home directory). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.
@@ -180,6 +181,16 @@ was last looked at; switching to the tab clears it:
 | Red line along the bottom | A command finished with a non-zero exit code (needs `general.shell_integration` and a shell that emits OSC 133) |
 
 When several apply, the bell wins, then the failed command.
+
+Reopen closed tab (`Ctrl+Shift+T`, `Cmd+Shift+T` on macOS, *Reopen Closed Tab* in the command palette and in the macOS Shell menu):
+
+- Closing a tab on purpose — `Ctrl+Shift+W`, middle click, the palette, the menu, or closing its only pane with `Ctrl-W c` — remembers a description of it: position in the bar, name, pane layout with split ratios, the working directory of each pane and which pane had focus. The last 10 closed tabs are remembered; closing one more forgets the oldest.
+- A tab that goes away because its shell exited (`exit`, `Ctrl+D`) is not remembered: it was ended from the inside.
+- Reopening takes the most recently closed tab and puts it back at its old position (at the end of the bar when fewer tabs are open now), with the same name and layout, and brings it to the front. Pressing it again reopens the one closed before that.
+- Every pane starts a **new shell** in the directory its pane was in; a directory that no longer exists falls back to `$HOME`. Screen content, scrollback, running programs, per-pane font size and pane zoom are not restored — the old shells ended when the tab was closed.
+- A pane's session command (`pane_commands` in a session file) is kept attached to the reopened pane, so it is written back when the session is saved, but it is not run again.
+- With nothing to reopen the key does nothing; it is never sent to the shell.
+- The list lives in memory only: it is not written to the session file or the config and is empty after a restart.
 
 Mouse on the tab bar:
 
@@ -581,6 +592,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `Ctrl+Shift+PageUp` | Move tab left |
 | `Ctrl+Shift+PageDown` | Move tab right |
 | `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
+| `Ctrl+Shift+T` | Reopen the last closed tab (fresh shells; screen content is not restored) |
 | `Ctrl+Shift+R` | Rename tab — `Enter` saves, `Esc` cancels, `Ctrl+V` pastes |
 | `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position (1-indexed) |
 | `Ctrl++` / `Ctrl+=` | Increase font size (active tab) |

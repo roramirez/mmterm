@@ -200,3 +200,57 @@ fn saving_a_session_writes_back_the_command_a_pane_was_restored_with() {
     let again = app.build_saved_session();
     assert_eq!(again.tabs[0].pane_commands, vec!["true".to_string()]);
 }
+
+// ── snapshot_tab ──────────────────────────────────────────────────────────────
+
+/// A tab with a layout but no live panes: enough to check what the snapshot
+/// reads from the tab itself, without starting a shell.
+fn bare_tab(layout: crate::ui::Layout, active: usize, name: Option<&str>) -> crate::TabState {
+    crate::TabState {
+        panes: std::collections::HashMap::new(),
+        layout,
+        active,
+        name: name.map(str::to_string),
+        zoomed: true,
+        has_activity: false,
+        has_bell: false,
+        has_failed: false,
+        bell_flash_start: None,
+        bell_flash_until: None,
+        bell_cooldown_until: None,
+        passthrough: false,
+        mode: crate::InputMode::Insert,
+    }
+}
+
+#[test]
+fn snapshot_tab_keeps_name_layout_and_focused_pane() {
+    let mut layout = crate::ui::Layout::new(7, 800, 600);
+    layout.split(7, 9, crate::ui::SplitDir::H);
+    let tab = bare_tab(layout, 9, Some("build"));
+    let (saved, ids) = App::snapshot_tab(&tab);
+    assert_eq!(ids, vec![7, 9], "pane ids in slot order");
+    assert_eq!(saved.name.as_deref(), Some("build"));
+    assert_eq!(saved.active_pane, 1, "slot of the focused pane, not its id");
+    assert_eq!(saved.pane_cwds.len(), 2, "one directory per pane");
+    assert!(matches!(saved.layout, SavedNode::Split { .. }));
+}
+
+#[test]
+fn snapshot_tab_of_an_unnamed_single_pane_tab() {
+    let tab = bare_tab(crate::ui::Layout::new(3, 800, 600), 3, None);
+    let (saved, ids) = App::snapshot_tab(&tab);
+    assert_eq!(ids, vec![3]);
+    assert_eq!(saved.name, None);
+    assert_eq!(saved.active_pane, 0);
+    assert!(matches!(saved.layout, SavedNode::Leaf { slot: 0 }));
+    // No pane has a session command, so none is recorded.
+    assert!(saved.pane_commands.iter().all(|c| c.is_empty()));
+}
+
+#[test]
+fn snapshot_tab_with_a_stale_focus_falls_back_to_the_first_pane() {
+    let tab = bare_tab(crate::ui::Layout::new(3, 800, 600), 99, None);
+    let (saved, _) = App::snapshot_tab(&tab);
+    assert_eq!(saved.active_pane, 0);
+}

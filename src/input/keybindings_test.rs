@@ -3074,3 +3074,111 @@ fn shift_v_in_insert_is_not_visual_line_anchor() {
     );
     assert!(!matches!(a, Action::VisualLineAnchor));
 }
+
+// ── Ctrl+Shift+T: reopen closed tab ──────────────────────────────────────────
+
+#[test]
+fn ctrl_shift_t_reopens_closed_tab_in_every_mode() {
+    let modes = [
+        insert(),
+        normal(),
+        visual(),
+        visual_anchored(),
+        InputMode::QuitSave,
+        InputMode::RenameTab { buf: String::new() },
+        InputMode::Search {
+            query: String::new(),
+            history_pos: None,
+        },
+        InputMode::CommandPalette {
+            query: String::new(),
+            selected: 0,
+        },
+        InputMode::Screenshot {
+            cx: 10,
+            cy: 10,
+            half_w: 5,
+            half_h: 5,
+        },
+    ];
+    for mode in modes {
+        for key in ["t", "T"] {
+            let a = handle_key_inner(&char_key(key), true, true, false, &mode, 80, 24, false);
+            assert!(
+                matches!(a, Action::ReopenClosedTab),
+                "Ctrl+Shift+{key} in {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ctrl_shift_char_t_reopens_closed_tab() {
+    assert!(matches!(
+        ctrl_shift_char_action("t"),
+        Some(Action::ReopenClosedTab)
+    ));
+    assert!(matches!(
+        ctrl_shift_char_action("T"),
+        Some(Action::ReopenClosedTab)
+    ));
+}
+
+#[test]
+fn ctrl_shift_alt_t_reopens_closed_tab_like_the_other_ctrl_shift_shortcuts() {
+    let a = handle_key_inner(&char_key("T"), true, true, true, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::ReopenClosedTab));
+}
+
+#[test]
+fn ctrl_t_without_shift_still_opens_a_new_tab() {
+    for mode in [insert(), normal(), visual()] {
+        let a = handle_key_inner(&char_key("t"), true, false, false, &mode, 80, 24, false);
+        assert!(matches!(a, Action::NewTab), "{mode:?}");
+    }
+}
+
+#[test]
+fn ctrl_alt_t_without_shift_still_opens_a_new_tab() {
+    let a = handle_key_inner(&char_key("t"), true, false, true, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::NewTab));
+}
+
+#[test]
+fn shift_t_alone_types_a_capital_t() {
+    let a = handle_key_inner(&char_key("T"), false, true, false, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::SendToPty(ref b) if b == b"T"));
+}
+
+#[test]
+fn alt_shift_t_does_not_reopen_a_tab() {
+    for mode in [insert(), normal(), visual()] {
+        let a = handle_key_inner(&char_key("T"), false, true, true, &mode, 80, 24, false);
+        assert!(!matches!(a, Action::ReopenClosedTab), "{mode:?}");
+    }
+}
+
+#[test]
+fn cmd_shift_t_reopens_closed_tab_in_every_mode() {
+    for mode in [insert(), normal(), visual(), visual_anchored()] {
+        for key in ["t", "T"] {
+            let a = cmd_key(&char_key(key), false, true, false, &mode);
+            assert!(
+                matches!(a, Action::ReopenClosedTab),
+                "Cmd+Shift+{key} in {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cmd_ctrl_shift_t_reopens_closed_tab() {
+    let a = cmd_key(&char_key("T"), true, true, false, &insert());
+    assert!(matches!(a, Action::ReopenClosedTab));
+}
+
+#[test]
+fn cmd_t_without_shift_still_opens_a_new_tab() {
+    let a = cmd_key(&char_key("t"), false, false, false, &insert());
+    assert!(matches!(a, Action::NewTab));
+}

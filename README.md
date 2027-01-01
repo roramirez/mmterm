@@ -253,6 +253,7 @@ They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC 
 | `Ctrl+Tab` | Last used tab (press again to come back) |
 | `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` | Move tab left / right |
 | `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
+| `Ctrl+Shift+T` | Reopen the last closed tab — same position, name, pane layout and working directories, with fresh shells (screen content is not brought back) |
 | `Ctrl+Shift+R` | Rename tab — `Enter` saves, `Esc` cancels, `Ctrl+V` pastes |
 | `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position |
 | `Ctrl++` / `Ctrl+=` | Increase font size (current tab) |

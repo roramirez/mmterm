@@ -33,6 +33,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/ui/command_palette.rs` | static command palette entries plus one row per open tab (`PaletteItem`, `items`); filter and action dispatch |
 | `src/ui/statusbar.rs` | right-side status bar template resolution (`%pwd`, `%date`) |
 | `src/ui/tabs.rs` | tab index arithmetic (next/prev/move/close) |
+| `src/ui/closed_tabs.rs` | `ClosedTabs` — bounded stack of closed tabs for Reopen Closed Tab; insert-index helpers |
 | `src/renderer/views.rs` | `collect_pane_views`, `build_tab_titles` — pane view assembly |
 | `src/renderer/render_ops.rs` | `impl App` — `redraw()`, focus, frame orchestration |
 | `src/renderer/screenshot.rs` | screenshot save to PNG |
@@ -85,6 +86,15 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - left click selects, double click renames, middle click closes (through the `CloseTab` confirmation flow), chevrons step, double click on the empty bar opens a tab
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
 - ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
+
+## Reopen Closed Tab (implemented)
+
+- `AppState.closed_tabs: ui::closed_tabs::ClosedTabs` — bounded stack (`MAX_CLOSED_TABS = 10`) of `ClosedTab { index, tab: SavedTab }`; session-only, never persisted
+- pushed by `App::close_tab` (the user-initiated path: `AppEffect::CloseTab`, and `ClosePane` on a tab's only pane) via `App::remember_closed_tab`; **not** by `close_tab_at`, which shell exits also use
+- `Action::ReopenClosedTab` (`Ctrl+Shift+T`) → `AppState::do_reopen_closed_tab` (no-op on an empty stack) → `AppEffect::ReopenClosedTab` → `App::reopen_closed_tab` (`src/restore.rs`)
+- snapshot and restore are shared with session persistence: `App::snapshot_tab` (no file writes) and `App::restore_tab_at(idx, &SavedTab, w, h)`
+- position: `closed_tabs::reopen_index` (clamped to the tab count); `active_tab` / `last_tab` fixed with `closed_tabs::index_after_insert`
+- fresh shells in the saved cwds (`$HOME` fallback); no scrollback, and `session_command` is re-attached to the pane but not run
 
 ## Pane Zoom (implemented)
 
@@ -198,7 +208,7 @@ pub enum Action {
     SplitH, SplitV,
     FocusLeft, FocusRight, FocusUp, FocusDown, FocusNext, ClosePane,
     CtrlWPrefix, OpenConfig,
-    NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
+    NewTab, NextTab, PrevTab, LastTab, CloseTab, ReopenClosedTab, RenameTab,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
     VisualAnchor, VisualSwapAnchor,

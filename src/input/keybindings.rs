@@ -36,6 +36,8 @@ pub enum Action {
     MoveTabLeft,
     MoveTabRight,
     CloseTab,
+    /// Bring back the most recently closed tab.
+    ReopenClosedTab,
     RenameTab,
     IncreaseFontSize,
     DecreaseFontSize,
@@ -304,6 +306,7 @@ fn ctrl_shift_char_action(s: &str) -> Option<Action> {
     match s.to_lowercase().as_str() {
         "v" => Some(Action::Paste),
         "w" => Some(Action::CloseTab),
+        "t" => Some(Action::ReopenClosedTab),
         "r" => Some(Action::RenameTab),
         "k" => Some(Action::ClearScrollback),
         "l" => Some(Action::ToggleLog),
