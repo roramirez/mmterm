@@ -581,7 +581,8 @@ impl Renderer {
         );
     }
 
-    /// `entries` is a slice of `(label, shortcut)` pairs — e.g. `("Split Vertical", "Ctrl+W s")`.
+    /// `entries` is a slice of `(label, shortcut)` pairs — e.g. `("Split Vertical", "Ctrl+W s")`;
+    /// `total` is how many rows exist before filtering.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_command_palette(
         &mut self,
@@ -590,6 +591,7 @@ impl Renderer {
         bh: u32,
         query: &str,
         entries: &[(&str, &str)],
+        total: usize,
         selected: usize,
         theme: &ResolvedTheme,
     ) {
@@ -625,7 +627,7 @@ impl Renderer {
         );
 
         // Entry count indicator
-        let count_str = format!("{}/{}", entries.len(), crate::ui::command_palette::total());
+        let count_str = format!("{}/{}", entries.len(), total);
         let count_x = px + panel_w - cw * count_str.len() as u32 - pad;
         self.draw_str(buf, bw, bh, count_x, py + 4, &count_str, fp, false, c.dim);
 

@@ -192,6 +192,7 @@ fn draw_command_palette_empty_entries_does_not_panic() {
         "",
         &[],
         0,
+        0,
         &crate::theme::default_theme(),
     );
 }
@@ -211,6 +212,7 @@ fn draw_command_palette_with_entries_does_not_panic() {
         600,
         "sp",
         &entries,
+        entries.len(),
         0,
         &crate::theme::default_theme(),
     );
@@ -229,6 +231,7 @@ fn draw_command_palette_selected_entry_differs_from_unselected() {
         600,
         "",
         &entries,
+        entries.len(),
         0,
         &crate::theme::default_theme(),
     );
@@ -240,6 +243,7 @@ fn draw_command_palette_selected_entry_differs_from_unselected() {
         600,
         "",
         &entries,
+        entries.len(),
         1,
         &crate::theme::default_theme(),
     );

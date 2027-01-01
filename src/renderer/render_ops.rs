@@ -36,17 +36,28 @@ pub(super) fn draw_overlays(
         renderer.draw_config_panel(pixels, w, h, panel, &state.theme);
     }
     if let InputMode::CommandPalette { query, selected } = state.mode() {
-        let filtered = command_palette::filter(query);
-        let entries: Vec<(&str, &str)> = filtered
-            .iter()
-            .map(|&i| {
-                (
-                    command_palette::entry_label(i),
-                    command_palette::entry_shortcut(i),
-                )
-            })
+        let tab_labels: Vec<String> = super::views::build_tab_titles(state)
+            .into_iter()
+            .map(|(label, _, _)| label)
             .collect();
-        renderer.draw_command_palette(pixels, w, h, query, &entries, *selected, &state.theme);
+        let rows: Vec<(String, String)> = command_palette::items(query, &tab_labels)
+            .into_iter()
+            .map(|item| command_palette::item_text(item, &tab_labels))
+            .collect();
+        let entries: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|(label, shortcut)| (label.as_str(), shortcut.as_str()))
+            .collect();
+        renderer.draw_command_palette(
+            pixels,
+            w,
+            h,
+            query,
+            &entries,
+            command_palette::total_items(tab_labels.len()),
+            *selected,
+            &state.theme,
+        );
     }
     if state.quit_pending {
         renderer.draw_quit_confirm(pixels, w, h, &state.theme);
