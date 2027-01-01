@@ -1174,6 +1174,20 @@ impl AppState {
 
     /// Whether the tab bar should ignore the mouse: a dialog, the config
     /// panel or a text prompt is open and owns the input.
+    /// Whether the tab bar takes its row of the window right now.
+    pub(crate) fn tab_bar_visible(&self) -> bool {
+        self.tab_bar_visible_with(self.tabs.len())
+    }
+
+    /// `tab_bar_visible` as it will be with `tab_count` tabs.
+    pub(crate) fn tab_bar_visible_with(&self, tab_count: usize) -> bool {
+        crate::ui::tabs::tab_bar_visible(
+            crate::ui::tabs::TabBarMode::from_config(&self.config.window.tab_bar),
+            tab_count,
+            matches!(self.mode(), InputMode::RenameTab { .. }),
+        )
+    }
+
     pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
         self.quit_pending
             || self.close_tab_pending

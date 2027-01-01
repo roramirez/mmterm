@@ -657,8 +657,94 @@ fn last_tab_follows_a_swap() {
 
 #[test]
 fn new_tab_opens_right_after_the_active_one() {
-    assert_eq!(new_tab_index(0, 0), 0); // first tab ever
-    assert_eq!(new_tab_index(0, 1), 1);
-    assert_eq!(new_tab_index(1, 4), 2); // in the middle, not at the end
-    assert_eq!(new_tab_index(3, 4), 4); // after the last one
+    assert_eq!(new_tab_index(0, 0, NewTabPosition::AfterCurrent), 0); // first tab ever
+    assert_eq!(new_tab_index(0, 1, NewTabPosition::AfterCurrent), 1);
+    assert_eq!(new_tab_index(1, 4, NewTabPosition::AfterCurrent), 2); // in the middle, not at the end
+    assert_eq!(new_tab_index(3, 4, NewTabPosition::AfterCurrent), 4); // after the last one
+}
+
+#[test]
+fn new_tab_at_the_end_goes_after_the_last_tab() {
+    assert_eq!(new_tab_index(0, 0, NewTabPosition::End), 0); // first tab ever
+    assert_eq!(new_tab_index(0, 1, NewTabPosition::End), 1);
+    assert_eq!(new_tab_index(1, 4, NewTabPosition::End), 4); // not next to the active one
+    assert_eq!(new_tab_index(3, 4, NewTabPosition::End), 4);
+}
+
+#[test]
+fn new_tab_never_moves_the_tab_it_was_opened_from() {
+    // `last_tab` is set to the old active index after the insert, so the new
+    // index must be past it whatever the position.
+    for position in [NewTabPosition::AfterCurrent, NewTabPosition::End] {
+        for count in 1..6 {
+            for active in 0..count {
+                let idx = new_tab_index(active, count, position);
+                assert!(idx > active, "{position:?} active={active} count={count}");
+                assert!(idx <= count, "{position:?} active={active} count={count}");
+            }
+        }
+    }
+}
+
+#[test]
+fn new_tab_position_parses_config_values() {
+    assert_eq!(
+        NewTabPosition::from_config("after_current"),
+        NewTabPosition::AfterCurrent
+    );
+    assert_eq!(NewTabPosition::from_config("end"), NewTabPosition::End);
+    // Unknown values (typos, other case) are the default.
+    assert_eq!(
+        NewTabPosition::from_config("End"),
+        NewTabPosition::AfterCurrent
+    );
+    assert_eq!(
+        NewTabPosition::from_config(""),
+        NewTabPosition::AfterCurrent
+    );
+    for name in NewTabPosition::NAMES {
+        assert_eq!(
+            NewTabPosition::from_config(name) == NewTabPosition::End,
+            name == "end"
+        );
+    }
+}
+
+#[test]
+fn tab_bar_mode_parses_config_values() {
+    assert_eq!(TabBarMode::from_config("always"), TabBarMode::Always);
+    assert_eq!(TabBarMode::from_config("auto"), TabBarMode::Auto);
+    assert_eq!(TabBarMode::from_config("never"), TabBarMode::Always);
+    assert_eq!(TabBarMode::from_config(""), TabBarMode::Always);
+    assert_eq!(TabBarMode::NAMES, ["always", "auto"]);
+}
+
+#[test]
+fn tab_bar_is_always_visible_in_always_mode() {
+    for count in 0..4 {
+        for renaming in [false, true] {
+            assert!(tab_bar_visible(TabBarMode::Always, count, renaming));
+        }
+    }
+}
+
+#[test]
+fn auto_tab_bar_hides_with_a_single_tab() {
+    assert!(!tab_bar_visible(TabBarMode::Auto, 0, false));
+    assert!(!tab_bar_visible(TabBarMode::Auto, 1, false));
+    assert!(tab_bar_visible(TabBarMode::Auto, 2, false));
+    assert!(tab_bar_visible(TabBarMode::Auto, 9, false));
+}
+
+#[test]
+fn auto_tab_bar_shows_while_the_single_tab_is_renamed() {
+    assert!(tab_bar_visible(TabBarMode::Auto, 1, true));
+    assert!(tab_bar_visible(TabBarMode::Auto, 2, true));
+}
+
+#[test]
+fn hidden_tab_bar_takes_no_height() {
+    assert_eq!(effective_tab_bar_height(true, 22), 22);
+    assert_eq!(effective_tab_bar_height(true, 44), 44);
+    assert_eq!(effective_tab_bar_height(false, 22), 0);
 }

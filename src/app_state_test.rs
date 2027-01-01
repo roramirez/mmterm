@@ -2048,3 +2048,85 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Tab bar visibility (`window.tab_bar`) ─────────────────────────────────
+
+fn make_state_with_tab_bar(mode: &str, tabs: usize) -> AppState {
+    let mut s = make_state_with_tabs(tabs);
+    s.config.window.tab_bar = mode.into();
+    s
+}
+
+#[test]
+fn tab_bar_is_visible_by_default_with_any_tab_count() {
+    for n in 0..4 {
+        assert!(make_state_with_tabs(n).tab_bar_visible(), "{n} tabs");
+    }
+}
+
+#[test]
+fn auto_tab_bar_follows_the_tab_count() {
+    assert!(!make_state_with_tab_bar("auto", 0).tab_bar_visible());
+    assert!(!make_state_with_tab_bar("auto", 1).tab_bar_visible());
+    assert!(make_state_with_tab_bar("auto", 2).tab_bar_visible());
+    assert!(make_state_with_tab_bar("auto", 3).tab_bar_visible());
+}
+
+#[test]
+fn auto_tab_bar_appears_when_the_second_tab_is_added() {
+    let mut s = make_state_with_tab_bar("auto", 1);
+    assert!(!s.tab_bar_visible());
+    s.add_empty_tab();
+    assert!(s.tab_bar_visible());
+    s.tabs.pop();
+    s.active_tab = 0;
+    assert!(!s.tab_bar_visible());
+}
+
+#[test]
+fn auto_tab_bar_is_visible_for_a_future_tab_count() {
+    // Session restore sizes its panes before the tabs exist.
+    let s = make_state_with_tab_bar("auto", 0);
+    assert!(!s.tab_bar_visible_with(1));
+    assert!(s.tab_bar_visible_with(2));
+}
+
+#[test]
+fn auto_tab_bar_shows_while_the_single_tab_is_renamed() {
+    let mut s = make_state_with_tab_bar("auto", 1);
+    s.dispatch_action(Action::RenameTab);
+    assert!(s.tab_bar_visible(), "the rename prompt lives in the bar");
+    // Cancelling hides it again.
+    s.apply_rename_key(&rename_named(winit::keyboard::NamedKey::Escape));
+    assert!(!s.tab_bar_visible());
+    // So does confirming.
+    s.dispatch_action(Action::RenameTab);
+    s.apply_rename_key(&rename_key("x"));
+    assert!(s.tab_bar_visible());
+    s.apply_rename_key(&rename_named(winit::keyboard::NamedKey::Enter));
+    assert!(!s.tab_bar_visible());
+}
+
+#[test]
+fn other_modes_do_not_bring_the_hidden_tab_bar_back() {
+    let mut s = make_state_with_tab_bar("auto", 1);
+    s.dispatch_action(Action::SetMode(InputMode::Normal));
+    assert!(!s.tab_bar_visible());
+    s.dispatch_action(Action::SearchOpen);
+    assert!(!s.tab_bar_visible());
+}
+
+#[test]
+fn changing_the_option_takes_effect_at_once() {
+    let mut s = make_state_with_tab_bar("always", 1);
+    assert!(s.tab_bar_visible());
+    s.config.window.tab_bar = "auto".into();
+    assert!(!s.tab_bar_visible());
+    s.config.window.tab_bar = "always".into();
+    assert!(s.tab_bar_visible());
+}
+
+#[test]
+fn unknown_tab_bar_value_keeps_the_bar() {
+    assert!(make_state_with_tab_bar("sometimes", 1).tab_bar_visible());
+}

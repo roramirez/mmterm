@@ -86,6 +86,14 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
 - ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
 
+## Tab Bar Options (implemented)
+
+- `window.tab_bar` (`"always"` | `"auto"`) → `ui::tabs::TabBarMode`; `ui::tabs::tab_bar_visible(mode, tab_count, renaming)` and `effective_tab_bar_height(visible, bar_h)` are pure
+- `AppState::tab_bar_visible()` feeds them from the config, `tabs.len()` and `InputMode::RenameTab`; `App::tab_h()` is the only source of the bar height (0 when hidden) — never use `TAB_BAR_H` directly for layout, PTY sizes or hit tests
+- `App::sync_tab_bar_height()` runs at the start of `redraw()` and calls `sync_all_pane_sizes()` when `tab_h()` differs from `App.laid_out_tab_h`; nothing else has to resize panes when the tab count crosses one, the option changes or a rename starts/ends
+- `Renderer.show_tab_bar` (set in `redraw()`) skips `draw_tab_bar` and clears `tab_bar_layout` when hidden
+- `window.new_tab_position` (`"after_current"` | `"end"`) → `ui::tabs::NewTabPosition`, used by `new_tab_index(active, count, position)`; the index is always past `active`, so `last_tab = old_active` holds for both
+
 ## Pane Zoom (implemented)
 
 - `TabState.zoomed: bool` — session-only flag, never persisted

@@ -64,6 +64,8 @@ struct App {
     modifiers: Modifiers,
     proxy: EventLoopProxy<()>,
     surface_size: (u32, u32),
+    /// Tab bar height the panes were last sized for; see `sync_tab_bar_height`.
+    laid_out_tab_h: Option<u32>,
     wakeup_pending: Arc<AtomicBool>,
     /// Pending screenshot crop [x, y, w, h]; captured in redraw() before overlays are drawn.
     pending_screenshot: Option<([u32; 4], String)>,
@@ -122,6 +124,7 @@ impl App {
             modifiers: Modifiers::default(),
             proxy,
             surface_size: (0, 0),
+            laid_out_tab_h: None,
             wakeup_pending,
             pending_screenshot: None,
             scope,
@@ -205,8 +208,36 @@ impl App {
         session::session_path_for(self.scope.as_deref())
     }
 
+    /// Height of the tab bar row, 0 while the bar is hidden
+    /// (`window.tab_bar = "auto"` with a single tab). The only source of that
+    /// height for layout, PTY sizes, hit tests and drawing.
     pub(crate) fn tab_h(&self) -> u32 {
-        self.scale.chrome(crate::ui::layout::TAB_BAR_H)
+        self.tab_h_with(self.state.tab_bar_visible())
+    }
+
+    /// Height of the tab bar row once there are `tab_count` tabs, for sizing
+    /// panes before the tabs exist (session restore).
+    pub(crate) fn tab_h_for_tab_count(&self, tab_count: usize) -> u32 {
+        self.tab_h_with(self.state.tab_bar_visible_with(tab_count))
+    }
+
+    fn tab_h_with(&self, visible: bool) -> u32 {
+        crate::ui::tabs::effective_tab_bar_height(
+            visible,
+            self.scale.chrome(crate::ui::layout::TAB_BAR_H),
+        )
+    }
+
+    /// Resizes every pane when the tab bar appeared or disappeared since the
+    /// panes were last sized: the tab count crossed one, the option changed,
+    /// or a rename started or ended. Called at the start of every frame, so
+    /// no path that changes any of those has to remember to do it.
+    pub(crate) fn sync_tab_bar_height(&mut self) {
+        let tab_h = self.tab_h();
+        if self.laid_out_tab_h != Some(tab_h) {
+            self.laid_out_tab_h = Some(tab_h);
+            self.sync_all_pane_sizes();
+        }
     }
 
     pub(crate) fn status_h(&self) -> u32 {

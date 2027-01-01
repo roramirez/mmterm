@@ -16,6 +16,10 @@ opacity         = 1.0
 cursor_style    = "block"
 # Confirm before pasting clipboard content with this many or more lines (0 = off)
 paste_confirm_lines = 0
+# When the tab bar is shown: always | auto (hidden while there is a single tab)
+tab_bar         = "always"
+# Where a new tab opens: after_current | end
+new_tab_position = "after_current"
 
 [shell]
 # program = "/bin/zsh"

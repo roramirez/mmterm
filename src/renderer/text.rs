@@ -124,6 +124,9 @@ pub struct Renderer {
     /// Where the tab bar drew its tabs and chevrons last frame. Set by
     /// draw_tab_bar; read by the app for click hit-testing.
     pub tab_bar_layout: crate::ui::tabs::TabBarLayout,
+    /// Whether the tab bar is drawn. Set by render_ops::redraw() before any
+    /// draw; false while `window.tab_bar = "auto"` hides it.
+    pub show_tab_bar: bool,
     /// Current display scale. Set by render_ops::redraw() and handle_scale_changed()
     /// before any draw so all chrome math derives physical px from this value.
     pub scale: crate::dpi::Scale,
@@ -159,6 +162,7 @@ impl Renderer {
             glyphs,
             update_badge_rect: None,
             tab_bar_layout: Default::default(),
+            show_tab_bar: true,
             scale: crate::dpi::Scale::new(1.0),
         }
     }
@@ -233,12 +237,20 @@ impl Renderer {
                 buf_height,
                 color_u32(theme.foreground),
                 intensity,
-                self.scale.chrome(TAB_BAR_H),
+                crate::ui::tabs::effective_tab_bar_height(
+                    self.show_tab_bar,
+                    self.scale.chrome(TAB_BAR_H),
+                ),
                 self.scale.chrome(STATUS_BAR_H),
             );
         }
 
-        self.draw_tab_bar(buf, buf_width, tab_titles, theme);
+        if self.show_tab_bar {
+            self.draw_tab_bar(buf, buf_width, tab_titles, theme);
+        } else {
+            // Nothing was drawn, so nothing can be hit.
+            self.tab_bar_layout = Default::default();
+        }
         self.draw_status_bar(
             buf,
             buf_width,

@@ -396,3 +396,39 @@ fn paste_confirm_lines_round_trips_through_toml() {
     let back: Config = toml::from_str(&s).expect("parse failed");
     assert_eq!(back.window.paste_confirm_lines, 4);
 }
+
+#[test]
+fn tab_bar_options_default_values() {
+    assert_eq!(default_tab_bar(), "always");
+    assert_eq!(default_new_tab_position(), "after_current");
+    let cfg = Config::default();
+    assert_eq!(cfg.window.tab_bar, "always");
+    assert_eq!(cfg.window.new_tab_position, "after_current");
+}
+
+#[test]
+fn tab_bar_options_default_applied_when_missing() {
+    // A config written before the options existed still loads.
+    let mut value: toml::Value =
+        toml::from_str(&toml::to_string_pretty(&Config::default()).unwrap()).unwrap();
+    let window = value
+        .get_mut("window")
+        .and_then(|w| w.as_table_mut())
+        .unwrap();
+    assert!(window.remove("tab_bar").is_some());
+    assert!(window.remove("new_tab_position").is_some());
+    let cfg: Config = value.try_into().unwrap();
+    assert_eq!(cfg.window.tab_bar, "always");
+    assert_eq!(cfg.window.new_tab_position, "after_current");
+}
+
+#[test]
+fn tab_bar_options_round_trip_through_toml() {
+    let mut cfg = Config::default();
+    cfg.window.tab_bar = "auto".into();
+    cfg.window.new_tab_position = "end".into();
+    let text = toml::to_string_pretty(&cfg).unwrap();
+    let back: Config = toml::from_str(&text).unwrap();
+    assert_eq!(back.window.tab_bar, "auto");
+    assert_eq!(back.window.new_tab_position, "end");
+}
