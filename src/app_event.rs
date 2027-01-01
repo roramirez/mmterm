@@ -18,6 +18,16 @@ use crate::ui::{SplitDir, command_palette, layout::SeparatorHandle};
 
 use super::App;
 
+/// The text a key press adds to the command palette query, if any. The space
+/// bar arrives as a named key, not as a character.
+fn palette_typed_text(key: &Key) -> Option<&str> {
+    match key {
+        Key::Named(NamedKey::Space) => Some(" "),
+        Key::Character(s) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
 fn palette_move_selection(selected: usize, filtered_len: usize, up: bool) -> usize {
     if filtered_len == 0 {
         0
@@ -199,7 +209,8 @@ impl App {
                 return;
             };
 
-        let filtered = command_palette::filter(&query);
+        let tab_labels = self.palette_tab_labels();
+        let filtered = command_palette::items(&query, &tab_labels);
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => {
                 self.state.tab_mut().mode = InputMode::Insert;
@@ -218,9 +229,8 @@ impl App {
             }
             Key::Named(NamedKey::Enter) => {
                 self.state.tab_mut().mode = InputMode::Insert;
-                if let Some(&entry_idx) = filtered.get(selected) {
-                    let action = command_palette::entry_action(entry_idx);
-                    self.execute_action(action, event_loop);
+                if let Some(&item) = filtered.get(selected) {
+                    self.execute_action(command_palette::item_action(item), event_loop);
                 }
             }
             Key::Named(NamedKey::Backspace) => {
@@ -231,16 +241,25 @@ impl App {
                     query: q,
                 };
             }
-            Key::Character(s) => {
-                let mut q = query;
-                q.push_str(s);
-                self.state.tab_mut().mode = InputMode::CommandPalette {
-                    selected: 0,
-                    query: q,
-                };
+            key => {
+                if let Some(text) = palette_typed_text(key) {
+                    let mut q = query;
+                    q.push_str(text);
+                    self.state.tab_mut().mode = InputMode::CommandPalette {
+                        selected: 0,
+                        query: q,
+                    };
+                }
             }
-            _ => {}
         }
+    }
+
+    /// The tab-bar label of every open tab, for the palette's tab rows.
+    fn palette_tab_labels(&self) -> Vec<String> {
+        crate::renderer::views::build_tab_titles(&self.state)
+            .into_iter()
+            .map(|(label, _, _)| label)
+            .collect()
     }
 
     pub(super) fn copy_current_match(&mut self) {

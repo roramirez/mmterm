@@ -17,6 +17,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - mark a background tab when its bell rang (yellow square) or a command in it failed (red line along the bottom of the tab; needs shell integration), next to the existing output marker
 - native macOS menu bar (mmterm, Shell, Edit, View, Window) listing the main commands with their `Cmd` shortcuts, plus About, Services, Hide, Minimize and Zoom
 - use the mouse on the tab bar: click a tab to switch to it, double-click to rename it, middle-click to close it, click the `‹` / `›` chevrons or turn the wheel to walk through tabs, and double-click the empty part of the bar for a new tab
+- switch tabs from the command palette: every open tab is listed after the commands, so typing its name or `tab 3` and pressing Enter jumps to it
 
 ### Changed
 - open a new tab right after the active one instead of at the end of the bar
@@ -26,7 +27,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - re-wrap restored session text to the window width; lines saved in a narrower window no longer stay cut after resizing or maximizing, and lines wider than the window are wrapped instead of truncated
+- type spaces in the command palette query; the space bar did nothing, so `new tab` could not be typed
 - a middle click on the tab bar no longer pastes the clipboard into the active pane
+
+### Documentation
+- document the tab rows of the command palette in the README and the spec
 
 ## [0.11.0] - 2027-01-01
 

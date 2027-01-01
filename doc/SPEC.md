@@ -117,6 +117,8 @@ vim-style modal input, split panes, and multi-tab sessions.
 - `Enter` — execute the selected action and close the palette.
 - `Esc` — close without executing; returns to Insert mode.
 - Each row shows the human-readable label on the left and the keyboard shortcut on the right.
+- Every open tab is listed after the matching actions as `Tab N: name` (the same text as the tab bar, `Tab N` for a tab without a name), with `Alt+N` / `Cmd+N` as its shortcut for the first nine. Typing a tab's name or `tab 3` filters to it and `Enter` switches to that tab.
+- The counter on the query row shows matched rows over all rows (actions plus open tabs).
 - The filter resets the selection to the first entry on every keystroke.
 - Rendered as a 62%-wide centered overlay with a dimmed background; disappears as soon as an action runs.
 - Escape is always forwarded to the PTY — vim, less, etc. work as expected.
