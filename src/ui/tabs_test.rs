@@ -148,19 +148,20 @@ fn tab_label_defaults_to_1_indexed_number() {
 
 #[test]
 fn tab_label_uses_user_name() {
-    assert_eq!(tab_label(0, Some("shell"), None, false, None), " shell ");
+    assert_eq!(tab_label(0, Some("shell"), None, false, None), " 1: shell ");
+    assert_eq!(tab_label(8, Some("shell"), None, false, None), " 9: shell ");
 }
 
 #[test]
 fn tab_label_uses_osc_title_when_no_user_name() {
-    assert_eq!(tab_label(0, None, Some("vim"), false, None), " vim ");
+    assert_eq!(tab_label(2, None, Some("vim"), false, None), " 3: vim ");
 }
 
 #[test]
 fn tab_label_user_name_takes_priority_over_osc() {
     assert_eq!(
         tab_label(0, Some("myshell"), Some("vim"), false, None),
-        " myshell "
+        " 1: myshell "
     );
 }
 
@@ -262,4 +263,402 @@ fn window_active_overwide_in_strip_still_visible() {
     let widths = [50, 500, 50];
     let w = visible_tab_window(&widths, 1, 100, 20);
     assert!(w.first <= 1 && 1 <= w.last);
+}
+
+// ── close_tab_decision / close_pane_quits ─────────────────────────────────────
+
+#[test]
+fn close_last_tab_goes_through_quit_flow() {
+    assert_eq!(close_tab_decision(1, 1), CloseTabDecision::Quit);
+    // Even with several panes: the quit flow owns that confirmation.
+    assert_eq!(close_tab_decision(1, 3), CloseTabDecision::Quit);
+}
+
+#[test]
+fn close_multi_pane_tab_asks_first() {
+    assert_eq!(close_tab_decision(2, 2), CloseTabDecision::Confirm);
+    assert_eq!(close_tab_decision(5, 4), CloseTabDecision::Confirm);
+}
+
+#[test]
+fn close_single_pane_tab_among_several_closes_directly() {
+    assert_eq!(close_tab_decision(2, 1), CloseTabDecision::Close);
+    assert_eq!(close_tab_decision(2, 0), CloseTabDecision::Close);
+}
+
+#[test]
+fn close_tab_with_no_tabs_never_quits_or_asks() {
+    assert_eq!(close_tab_decision(0, 0), CloseTabDecision::Close);
+}
+
+#[test]
+fn close_pane_quits_only_for_the_last_pane_of_the_last_tab() {
+    assert!(close_pane_quits(1, 1));
+    assert!(!close_pane_quits(1, 2));
+    assert!(!close_pane_quits(2, 1));
+    assert!(!close_pane_quits(0, 0));
+}
+
+// ── active_after_remove ───────────────────────────────────────────────────────
+
+#[test]
+fn removing_a_tab_left_of_the_active_keeps_the_same_tab_focused() {
+    // Tabs [a, b, C, d] with C active; removing a leaves [b, C, d].
+    assert_eq!(active_after_remove(2, 0, 4), 1);
+    assert_eq!(active_after_remove(2, 1, 4), 1);
+    assert_eq!(active_after_remove(3, 0, 4), 2);
+}
+
+#[test]
+fn removing_a_tab_right_of_the_active_leaves_the_index_alone() {
+    assert_eq!(active_after_remove(1, 2, 4), 1);
+    assert_eq!(active_after_remove(0, 3, 4), 0);
+}
+
+#[test]
+fn removing_the_active_tab_matches_close_tab_index() {
+    for count in 2..6 {
+        for active in 0..count {
+            assert_eq!(
+                active_after_remove(active, active, count),
+                close_tab_index(active, count)
+            );
+        }
+    }
+}
+
+#[test]
+fn active_after_remove_always_lands_inside_the_new_list() {
+    for count in 2..7 {
+        for active in 0..count {
+            for removed in 0..count {
+                assert!(active_after_remove(active, removed, count) < count - 1);
+            }
+        }
+    }
+}
+
+// ── rename_input_text ─────────────────────────────────────────────────────────
+
+#[test]
+fn rename_input_keeps_plain_text_and_spaces() {
+    assert_eq!(rename_input_text("my tab"), "my tab");
+    assert_eq!(rename_input_text("ñandú 日本"), "ñandú 日本");
+}
+
+#[test]
+fn rename_input_keeps_only_the_first_line() {
+    assert_eq!(rename_input_text("build\nrm -rf /"), "build");
+    assert_eq!(rename_input_text("one\r\ntwo"), "one");
+}
+
+#[test]
+fn rename_input_drops_control_characters() {
+    assert_eq!(rename_input_text("a\tb\x1b[31mc"), "ab[31mc");
+    assert_eq!(rename_input_text(""), "");
+    assert_eq!(rename_input_text("\n"), "");
+}
+
+// ── display_cols / truncation ─────────────────────────────────────────────────
+
+#[test]
+fn display_cols_counts_wide_characters_twice() {
+    assert_eq!(display_cols("abc"), 3);
+    assert_eq!(display_cols("日本"), 4);
+    assert_eq!(display_cols("a🚀b"), 4);
+    assert_eq!(display_cols(""), 0);
+}
+
+#[test]
+fn truncate_end_leaves_short_text_alone() {
+    assert_eq!(truncate_end("vim", 24), "vim");
+    assert_eq!(truncate_end("exactly10c", 10), "exactly10c");
+}
+
+#[test]
+fn truncate_end_cuts_and_adds_ellipsis_within_the_limit() {
+    let out = truncate_end("a-very-long-process-title", 10);
+    assert_eq!(out, "a-very-lo…");
+    assert_eq!(display_cols(&out), 10);
+}
+
+#[test]
+fn truncate_end_never_splits_a_wide_character() {
+    // 5 wide chars = 10 columns; limit 6 fits two of them plus the ellipsis.
+    let out = truncate_end("日本語日本", 6);
+    assert_eq!(out, "日本…");
+    assert!(display_cols(&out) <= 6);
+}
+
+#[test]
+fn truncate_start_keeps_the_end_of_the_text() {
+    assert_eq!(truncate_start("short", 24), "short");
+    let out = truncate_start("0123456789abcdef", 8);
+    assert_eq!(out, "…9abcdef");
+    assert_eq!(display_cols(&out), 8);
+}
+
+#[test]
+fn truncation_handles_degenerate_limits() {
+    assert_eq!(truncate_end("abc", 1), "…");
+    assert_eq!(truncate_end("abc", 0), "…");
+    assert_eq!(truncate_start("abc", 1), "…");
+}
+
+#[test]
+fn tab_label_shortens_long_names_and_titles() {
+    let long = "x".repeat(60);
+    for label in [
+        tab_label(0, Some(&long), None, false, None),
+        tab_label(0, None, Some(&long), false, None),
+    ] {
+        // "1: " prefix, the capped name, and one space of padding on each side.
+        assert_eq!(display_cols(&label), MAX_TAB_NAME_COLS + 5);
+        assert!(label.ends_with("… "));
+    }
+}
+
+#[test]
+fn tab_label_rename_prompt_keeps_the_typed_end_visible() {
+    let long = format!("{}END", "x".repeat(60));
+    let label = tab_label(0, None, None, true, Some(&long));
+    assert!(label.starts_with(" …"));
+    assert!(label.ends_with("END| "));
+}
+
+#[test]
+fn tab_label_number_follows_the_position_not_the_name() {
+    // The same named tab moved to another slot shows the new number.
+    assert_eq!(tab_label(0, Some("api"), None, false, None), " 1: api ");
+    assert_eq!(tab_label(3, Some("api"), None, false, None), " 4: api ");
+    // Beyond 9 there is no shortcut, but the number still shows.
+    assert_eq!(tab_label(11, Some("api"), None, true, None), " 12: api ");
+}
+
+#[test]
+fn tab_label_rename_prompt_shows_only_the_text_being_typed() {
+    assert_eq!(tab_label(4, Some("old"), None, true, Some("ne")), " ne| ");
+}
+
+// ── cwd_tab_name ──────────────────────────────────────────────────────────────
+
+#[test]
+fn cwd_tab_name_is_the_last_folder() {
+    assert_eq!(
+        cwd_tab_name("/Users/me/code/mmterm", "/Users/me").as_deref(),
+        Some("mmterm")
+    );
+    assert_eq!(
+        cwd_tab_name("/Users/me/code/mmterm/", "/Users/me").as_deref(),
+        Some("mmterm")
+    );
+}
+
+#[test]
+fn cwd_tab_name_shows_home_as_tilde() {
+    assert_eq!(cwd_tab_name("/Users/me", "/Users/me").as_deref(), Some("~"));
+    assert_eq!(
+        cwd_tab_name("/Users/me/", "/Users/me").as_deref(),
+        Some("~")
+    );
+    // A folder that merely starts like the home path is not the home.
+    assert_eq!(
+        cwd_tab_name("/Users/meow", "/Users/me").as_deref(),
+        Some("meow")
+    );
+}
+
+#[test]
+fn cwd_tab_name_handles_root_and_empty() {
+    assert_eq!(cwd_tab_name("/", "/Users/me").as_deref(), Some("/"));
+    assert_eq!(cwd_tab_name("", "/Users/me"), None);
+    // Unknown home: nothing is treated as `~`.
+    assert_eq!(cwd_tab_name("/srv/app", "").as_deref(), Some("app"));
+}
+
+#[test]
+fn cwd_tab_name_keeps_folder_names_with_spaces_and_unicode() {
+    assert_eq!(
+        cwd_tab_name("/tmp/mis cosas/añadidos", "/Users/me").as_deref(),
+        Some("añadidos")
+    );
+}
+
+// ── tab bar mouse ─────────────────────────────────────────────────────────────
+
+fn sample_layout() -> TabBarLayout {
+    TabBarLayout {
+        tabs: vec![(2, 30, 90), (3, 92, 150)],
+        left_chevron: Some((4, 24)),
+        right_chevron: Some((770, 790)),
+    }
+}
+
+#[test]
+fn hit_finds_the_tab_under_the_pointer() {
+    let l = sample_layout();
+    assert_eq!(l.hit(30), TabBarHit::Tab(2));
+    assert_eq!(l.hit(89), TabBarHit::Tab(2));
+    assert_eq!(l.hit(92), TabBarHit::Tab(3));
+    assert_eq!(l.hit(149), TabBarHit::Tab(3));
+}
+
+#[test]
+fn hit_treats_span_ends_as_exclusive_and_gaps_as_empty() {
+    let l = sample_layout();
+    assert_eq!(l.hit(90), TabBarHit::Empty); // 2 px gap between badges
+    assert_eq!(l.hit(91), TabBarHit::Empty);
+    assert_eq!(l.hit(150), TabBarHit::Empty);
+    assert_eq!(l.hit(400), TabBarHit::Empty);
+    assert_eq!(l.hit(0), TabBarHit::Empty);
+}
+
+#[test]
+fn hit_finds_the_overflow_chevrons() {
+    let l = sample_layout();
+    assert_eq!(l.hit(4), TabBarHit::ScrollLeft);
+    assert_eq!(l.hit(23), TabBarHit::ScrollLeft);
+    assert_eq!(l.hit(24), TabBarHit::Empty);
+    assert_eq!(l.hit(770), TabBarHit::ScrollRight);
+    assert_eq!(l.hit(790), TabBarHit::Empty);
+}
+
+#[test]
+fn hit_on_an_empty_layout_is_always_empty() {
+    assert_eq!(TabBarLayout::default().hit(10), TabBarHit::Empty);
+}
+
+#[test]
+fn left_click_selects_and_double_click_renames() {
+    let tab = TabBarHit::Tab(3);
+    assert_eq!(
+        tab_bar_click(tab, TabBarButton::Left, 1),
+        Some(TabBarCommand::Select(3))
+    );
+    assert_eq!(
+        tab_bar_click(tab, TabBarButton::Left, 2),
+        Some(TabBarCommand::Rename(3))
+    );
+    // A triple click is a plain selection again, not a second rename.
+    assert_eq!(
+        tab_bar_click(tab, TabBarButton::Left, 3),
+        Some(TabBarCommand::Select(3))
+    );
+}
+
+#[test]
+fn middle_click_closes_only_when_it_lands_on_a_tab() {
+    assert_eq!(
+        tab_bar_click(TabBarHit::Tab(1), TabBarButton::Middle, 1),
+        Some(TabBarCommand::Close(1))
+    );
+    for hit in [
+        TabBarHit::Empty,
+        TabBarHit::ScrollLeft,
+        TabBarHit::ScrollRight,
+    ] {
+        assert_eq!(tab_bar_click(hit, TabBarButton::Middle, 1), None);
+    }
+}
+
+#[test]
+fn chevrons_step_through_tabs_with_the_left_button() {
+    assert_eq!(
+        tab_bar_click(TabBarHit::ScrollLeft, TabBarButton::Left, 1),
+        Some(TabBarCommand::Prev)
+    );
+    assert_eq!(
+        tab_bar_click(TabBarHit::ScrollRight, TabBarButton::Left, 2),
+        Some(TabBarCommand::Next)
+    );
+}
+
+#[test]
+fn double_click_on_the_empty_bar_opens_a_tab() {
+    assert_eq!(tab_bar_click(TabBarHit::Empty, TabBarButton::Left, 1), None);
+    assert_eq!(
+        tab_bar_click(TabBarHit::Empty, TabBarButton::Left, 2),
+        Some(TabBarCommand::New)
+    );
+}
+
+#[test]
+fn other_buttons_do_nothing_on_the_tab_bar() {
+    for hit in [
+        TabBarHit::Tab(0),
+        TabBarHit::Empty,
+        TabBarHit::ScrollLeft,
+        TabBarHit::ScrollRight,
+    ] {
+        assert_eq!(tab_bar_click(hit, TabBarButton::Other, 1), None);
+    }
+}
+
+#[test]
+fn wheel_over_the_bar_is_rate_limited() {
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    assert!(tab_wheel_ready(None, t0));
+    assert!(!tab_wheel_ready(Some(t0), t0));
+    assert!(!tab_wheel_ready(Some(t0), t0 + Duration::from_millis(50)));
+    assert!(tab_wheel_ready(Some(t0), t0 + TAB_WHEEL_INTERVAL));
+    assert!(tab_wheel_ready(Some(t0), t0 + Duration::from_secs(1)));
+}
+
+// ── tab_mark ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn active_tab_never_has_a_mark() {
+    assert_eq!(tab_mark(true, true, true, true), TabMark::None);
+    assert_eq!(tab_mark(true, false, false, true), TabMark::None);
+}
+
+#[test]
+fn inactive_tab_without_events_has_no_mark() {
+    assert_eq!(tab_mark(false, false, false, false), TabMark::None);
+}
+
+#[test]
+fn each_event_alone_gives_its_own_mark() {
+    assert_eq!(tab_mark(false, false, false, true), TabMark::Activity);
+    assert_eq!(tab_mark(false, false, true, false), TabMark::Failed);
+    assert_eq!(tab_mark(false, true, false, false), TabMark::Bell);
+}
+
+#[test]
+fn bell_outranks_failure_which_outranks_activity() {
+    assert_eq!(tab_mark(false, true, true, true), TabMark::Bell);
+    assert_eq!(tab_mark(false, false, true, true), TabMark::Failed);
+    assert_eq!(tab_mark(false, true, false, true), TabMark::Bell);
+}
+
+// ── last used tab bookkeeping ─────────────────────────────────────────────────
+
+#[test]
+fn last_tab_is_forgotten_when_that_tab_is_removed() {
+    assert_eq!(last_tab_after_remove(Some(2), 2), None);
+    assert_eq!(last_tab_after_remove(None, 0), None);
+}
+
+#[test]
+fn last_tab_shifts_only_when_a_tab_to_its_left_is_removed() {
+    assert_eq!(last_tab_after_remove(Some(3), 1), Some(2));
+    assert_eq!(last_tab_after_remove(Some(1), 3), Some(1));
+    assert_eq!(last_tab_after_remove(Some(0), 1), Some(0));
+}
+
+#[test]
+fn last_tab_follows_a_swap() {
+    assert_eq!(last_tab_after_swap(Some(1), 1, 2), Some(2));
+    assert_eq!(last_tab_after_swap(Some(2), 1, 2), Some(1));
+    assert_eq!(last_tab_after_swap(Some(0), 1, 2), Some(0));
+    assert_eq!(last_tab_after_swap(None, 1, 2), None);
+}
+
+#[test]
+fn new_tab_opens_right_after_the_active_one() {
+    assert_eq!(new_tab_index(0, 0), 0); // first tab ever
+    assert_eq!(new_tab_index(0, 1), 1);
+    assert_eq!(new_tab_index(1, 4), 2); // in the middle, not at the end
+    assert_eq!(new_tab_index(3, 4), 4); // after the last one
 }

@@ -9,7 +9,7 @@ VERSION="${2:?version required}"
 OUT="${3:?output dir required}"
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ICON_SRC="${REPO_ROOT}/assets/icon.png"
+ICON_SRC="${REPO_ROOT}/assets/icon-1024.png"
 APP_NAME="mmterm"
 DMG="mmterm-macos-aarch64.dmg"
 
@@ -26,16 +26,18 @@ mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources"
 cp "${BIN}" "${app}/Contents/MacOS/${APP_NAME}"
 chmod 755 "${app}/Contents/MacOS/${APP_NAME}"
 
-# 2. Icon: build an iconset from the 256px source (no upscaling past source), then .icns
+# 2. Icon: build the full iconset from the 1024px master (rendered from
+# assets/icon.svg), then .icns. Retina displays use the @2x entries, up to
+# 1024px for the 512pt slot, so nothing is upscaled.
 iconset="${work}/${APP_NAME}.iconset"
 mkdir -p "${iconset}"
-sips -z 16 16   "${ICON_SRC}" --out "${iconset}/icon_16x16.png"      >/dev/null
-sips -z 32 32   "${ICON_SRC}" --out "${iconset}/icon_16x16@2x.png"   >/dev/null
-sips -z 32 32   "${ICON_SRC}" --out "${iconset}/icon_32x32.png"      >/dev/null
-sips -z 64 64   "${ICON_SRC}" --out "${iconset}/icon_32x32@2x.png"   >/dev/null
-sips -z 128 128 "${ICON_SRC}" --out "${iconset}/icon_128x128.png"    >/dev/null
-sips -z 256 256 "${ICON_SRC}" --out "${iconset}/icon_128x128@2x.png" >/dev/null
-sips -z 256 256 "${ICON_SRC}" --out "${iconset}/icon_256x256.png"    >/dev/null
+for size in 16 32 128 256 512; do
+  double=$((size * 2))
+  sips -z "${size}" "${size}" "${ICON_SRC}" \
+    --out "${iconset}/icon_${size}x${size}.png" >/dev/null
+  sips -z "${double}" "${double}" "${ICON_SRC}" \
+    --out "${iconset}/icon_${size}x${size}@2x.png" >/dev/null
+done
 iconutil -c icns "${iconset}" -o "${app}/Contents/Resources/${APP_NAME}.icns"
 
 # 3. Info.plist
