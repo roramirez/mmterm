@@ -77,6 +77,16 @@ pub fn panes_running_commands<T>(expected: usize, spawned: &[T]) -> &[T] {
     }
 }
 
+/// The directory a restored pane starts in: the saved one, or `home` when
+/// none was saved or it no longer exists.
+pub fn cwd_or_home(cwd: &Path, home: &Path) -> PathBuf {
+    if cwd.as_os_str().is_empty() || !cwd.exists() {
+        home.to_path_buf()
+    } else {
+        cwd.to_path_buf()
+    }
+}
+
 /// The `(pane id, command)` pairs to run after restoring a tab. `spawned`
 /// holds `(slot, pane id)` for every pane that started, so a command always
 /// goes to the pane saved in its own slot even when an earlier pane failed.

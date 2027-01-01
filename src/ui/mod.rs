@@ -1,3 +1,4 @@
+pub mod closed_tabs;
 pub mod command_palette;
 pub mod layout;
 pub mod menu;

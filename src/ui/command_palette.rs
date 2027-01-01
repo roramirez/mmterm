@@ -44,6 +44,12 @@ static ENTRIES: &[Entry] = &[
     ("Previous Tab", "PrevTab", "Ctrl+PgUp", || Action::PrevTab),
     ("Last Used Tab", "LastTab", "Ctrl+Tab", || Action::LastTab),
     ("Close Tab", "CloseTab", "Ctrl+Shift+W", || Action::CloseTab),
+    (
+        "Reopen Closed Tab",
+        "ReopenClosedTab",
+        "Ctrl+Shift+T",
+        || Action::ReopenClosedTab,
+    ),
     ("Rename Tab", "RenameTab", "Ctrl+Shift+R", || {
         Action::RenameTab
     }),
@@ -242,6 +248,15 @@ mod tests {
         assert!(codes.contains(&"NewTab"));
         assert!(codes.contains(&"NextTab"));
         assert!(codes.contains(&"CloseTab"));
+        assert!(codes.contains(&"ReopenClosedTab"));
+    }
+
+    #[test]
+    fn reopen_closed_tab_entry_dispatches_its_action() {
+        let idx = filter("Reopen Closed Tab")[0];
+        assert_eq!(entry_code(idx), "ReopenClosedTab");
+        assert_eq!(entry_shortcut(idx), "Ctrl+Shift+T");
+        assert!(matches!(entry_action(idx), Action::ReopenClosedTab));
     }
 
     #[test]

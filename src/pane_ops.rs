@@ -194,6 +194,10 @@ impl App {
             event_loop.exit();
             return;
         }
+        // Closed on purpose by the user: keep a description of it so it can
+        // be reopened. Tabs whose shell exited go through `close_tab_at`
+        // directly and are not remembered.
+        self.remember_closed_tab(self.state.active_tab);
         self.close_tab_at(self.state.active_tab, event_loop);
     }
 

@@ -112,6 +112,7 @@ pub(crate) fn menu_bar() -> Vec<Menu> {
             keys_are_labels: true,
             items: vec![
                 command("New Tab", "t", false, || Action::NewTab),
+                command("Reopen Closed Tab", "t", true, || Action::ReopenClosedTab),
                 command("Rename Tab…", "r", true, || Action::RenameTab),
                 command("Next Tab", PAGE_DOWN, false, || Action::NextTab),
                 command("Previous Tab", PAGE_UP, false, || Action::PrevTab),
