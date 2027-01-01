@@ -1619,3 +1619,62 @@ fn close_tab_with_several_panes_opens_the_confirmation() {
     assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
     assert!(s.close_tab_pending);
 }
+
+// ── Rename prompt: spaces and pasted text ─────────────────────────────────
+
+fn rename_buf(s: &AppState) -> String {
+    match s.mode() {
+        InputMode::RenameTab { buf } => buf.clone(),
+        other => panic!("not renaming: {other:?}"),
+    }
+}
+
+#[test]
+fn apply_rename_key_space_bar_inserts_a_space() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::RenameTab);
+    s.apply_rename_key(&rename_key("a"));
+    s.apply_rename_key(&rename_named(winit::keyboard::NamedKey::Space));
+    s.apply_rename_key(&rename_key("b"));
+    assert_eq!(rename_buf(&s), "a b");
+    s.apply_rename_key(&rename_named(winit::keyboard::NamedKey::Enter));
+    assert_eq!(s.tab().name.as_deref(), Some("a b"));
+}
+
+#[test]
+fn rename_insert_text_appends_only_the_first_line() {
+    let mut s = make_state_with_tabs(1);
+    s.dispatch_action(Action::RenameTab);
+    s.rename_insert_text("api server\nsecond line");
+    assert_eq!(rename_buf(&s), "api server");
+}
+
+#[test]
+fn rename_insert_text_is_inert_outside_the_prompt() {
+    let mut s = make_state_with_tabs(1);
+    s.rename_insert_text("nope");
+    assert!(matches!(s.mode(), InputMode::Insert));
+    assert_eq!(s.tab().name, None);
+}
+
+// ── tab_of_pane ───────────────────────────────────────────────────────────
+
+#[test]
+fn tab_of_pane_is_none_for_an_unknown_pane() {
+    assert_eq!(make_state().tab_of_pane(0), None);
+    assert_eq!(make_state_with_tabs(3).tab_of_pane(42), None);
+}
+
+/// Needs real panes (spawns `/bin/true`), so it only runs where that exists.
+#[test]
+fn tab_of_pane_follows_the_pane_when_tabs_to_its_left_are_removed() {
+    let mut s = make_state();
+    for _ in 0..3 {
+        s.add_empty_tab();
+        s.add_test_pane();
+    }
+    let last_pane = s.tabs[2].active;
+    assert_eq!(s.tab_of_pane(last_pane), Some(2));
+    s.tabs.remove(0);
+    assert_eq!(s.tab_of_pane(last_pane), Some(1));
+}

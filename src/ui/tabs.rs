@@ -32,6 +32,32 @@ pub fn close_tab_index(active: usize, count: usize) -> usize {
     }
 }
 
+/// Returns the new active-tab index after the tab at `removed` has been taken
+/// out of a list of `count` tabs, so that the same tab stays focused whenever
+/// it still exists.
+///
+/// Precondition: `count >= 2` (caller must handle the single-tab case).
+pub fn active_after_remove(active: usize, removed: usize, count: usize) -> usize {
+    use std::cmp::Ordering;
+    match removed.cmp(&active) {
+        // A tab to the left went away: the focused tab shifted one slot left.
+        Ordering::Less => active - 1,
+        Ordering::Equal => close_tab_index(active, count),
+        Ordering::Greater => active,
+    }
+}
+
+/// Text typed or pasted into the tab-rename prompt: the first line only, with
+/// control characters dropped.
+pub fn rename_input_text(text: &str) -> String {
+    text.lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect()
+}
+
 /// Returns the new active index after swapping the active tab one step to
 /// the left (`move_left`) or to the right (`!move_left`).
 /// Returns `active` unchanged when the move is out of bounds.

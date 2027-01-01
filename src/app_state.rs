@@ -211,7 +211,7 @@ impl AppState {
     /// Called whenever the *focused* tab changes (not on tab reordering). The
     /// global `search_matches`/`search_current` describe only the active tab's
     /// grid, so drop them; recompute if the newly-focused tab is in Search mode.
-    fn on_active_tab_changed(&mut self) {
+    pub(crate) fn on_active_tab_changed(&mut self) {
         self.search_matches.clear();
         self.search_current = 0;
         if matches!(self.mode(), InputMode::Search { .. }) {
@@ -922,13 +922,28 @@ impl AppState {
                 b.pop();
                 self.tab_mut().mode = InputMode::RenameTab { buf: b };
             }
-            Key::Character(s) => {
-                let mut b = buf;
-                b.push_str(s);
-                self.tab_mut().mode = InputMode::RenameTab { buf: b };
-            }
+            // The space bar arrives as a named key, not as a character.
+            Key::Named(NamedKey::Space) => self.rename_insert_text(" "),
+            Key::Character(s) => self.rename_insert_text(s),
             _ => {}
         }
+    }
+
+    /// Append typed or pasted text to the tab-rename prompt. No-op outside it.
+    pub(crate) fn rename_insert_text(&mut self, text: &str) {
+        if let InputMode::RenameTab { buf } = self.mode() {
+            let mut b = buf.clone();
+            b.push_str(&crate::ui::tabs::rename_input_text(text));
+            self.tab_mut().mode = InputMode::RenameTab { buf: b };
+        }
+    }
+
+    /// Index of the tab that currently holds `pane_id` (pane ids are unique
+    /// across tabs).
+    pub(crate) fn tab_of_pane(&self, pane_id: usize) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|t| t.panes.contains_key(&pane_id))
     }
 
     fn do_search_next(&mut self) {

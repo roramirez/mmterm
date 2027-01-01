@@ -21,6 +21,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - drop the unused `env_logger` dependency and clear the remaining compiler warnings in the test code
 
 ### Fixed
+- keep the focused tab when a shell exits in a tab to its left; the focus used to jump to the next tab
+- close the right tab when several shells exit at once; a stale index could close a tab that was still running
+- send the focus-in report to the pane that takes over when the focused pane's shell exits
+- type spaces and paste (`Ctrl+V` / `Cmd+V`) in the tab rename prompt; the space bar did nothing and paste typed a `v`
 - ask before `Ctrl+Shift+W` closes a tab that holds several panes, and route closing the last tab (or `Ctrl+W q` on the last pane) through the `Ctrl+Q` quit flow; it used to exit at once without offering to save the session
 - start the shell as a login shell on macOS, like Terminal.app and iTerm: `~/.zprofile` now runs, so a `PATH` set up there (Homebrew's, for instance) is available when mmterm is opened from Finder or the Dock
 - detect a pane's working directory on macOS: new splits and tabs open in the current directory and saved sessions restore each pane's directory instead of falling back to `$HOME`
