@@ -154,6 +154,9 @@ pub(crate) fn handle_key_with_cmd(
     grid_rows: usize,
     application_cursor_keys: bool,
 ) -> Action {
+    if let Some(action) = quit_save_dialog_action(key, ctrl || cmd, alt, mode) {
+        return action;
+    }
     if cmd
         && !ctrl
         && !alt
@@ -267,6 +270,9 @@ pub(crate) fn handle_key_inner(
     grid_rows: usize,
     application_cursor_keys: bool,
 ) -> Action {
+    if let Some(action) = quit_save_dialog_action(key, ctrl, alt, mode) {
+        return action;
+    }
     if let Some(action) = handle_global_shortcuts(key, ctrl, shift, alt, mode, grid_rows) {
         return action;
     }
@@ -296,6 +302,24 @@ pub(crate) fn handle_key_inner(
         InputMode::QuitSave => handle_quit_save(key),
         InputMode::Screenshot { .. } => handle_screenshot(key, shift),
     }
+}
+
+/// Keys while the save-session dialog owns the keyboard; `None` in every
+/// other mode.
+///
+/// Only the dialog's own keys act, and only without Ctrl / Cmd / Alt. Global
+/// shortcuts (new tab, switch tab, close tab, font size, paste, scrolling,
+/// a second Ctrl+Q, ...) are swallowed instead of changing the terminal
+/// behind the dialog, and nothing is sent to the PTY. `ctrl` is "Ctrl or Cmd".
+fn quit_save_dialog_action(key: &Key, ctrl: bool, alt: bool, mode: &InputMode) -> Option<Action> {
+    if !matches!(mode, InputMode::QuitSave) {
+        return None;
+    }
+    Some(if ctrl || alt {
+        Action::None
+    } else {
+        handle_quit_save(key)
+    })
 }
 
 // ── Global shortcut sub-handlers ────────────────────────────────────────────

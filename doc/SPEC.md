@@ -398,6 +398,7 @@ right = "%pwd  %date{%Y-%m-%d %H:%M}"
 - `s` / `S` — saves the session file and exits.
 - `q` / `Q` / `n` / `Enter` — exits without saving.
 - `Esc` — cancels the quit and returns to normal input.
+- Every other key does nothing while the dialog is open: global shortcuts (new tab, switch or close tab, font size, paste, scrolling, …) with `Ctrl`, `Cmd` or `Alt` are ignored, including a second `Ctrl+Q`, and nothing is sent to the PTY.
 
 #### Named scopes
 
