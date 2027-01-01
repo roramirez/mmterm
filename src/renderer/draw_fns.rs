@@ -63,6 +63,7 @@ pub(super) fn mode_style(
             (label, color_u32(theme.palette[5]))
         }
         InputMode::RenameTab { .. } => ("RENAME", color_u32(theme.palette[3])),
+        InputMode::PaneCommand { .. } => ("COMMAND", color_u32(theme.palette[3])),
         InputMode::Search { .. } => ("SEARCH", color_u32(theme.palette[3])),
         InputMode::CommandPalette { .. } => ("PALETTE", color_u32(theme.palette[6])),
         InputMode::QuitSave => ("INSERT", color_u32(theme.palette[2])),

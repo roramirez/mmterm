@@ -229,6 +229,10 @@ fn commands_are_held_back_while_a_dialog_is_open() {
 fn commands_are_held_back_while_a_prompt_owns_the_keyboard() {
     let prompts = [
         InputMode::RenameTab { buf: String::new() },
+        InputMode::PaneCommand {
+            pane: 0,
+            buf: String::new(),
+        },
         InputMode::Search {
             query: String::new(),
             history_pos: None,
@@ -278,4 +282,28 @@ fn queue_returns_commands_oldest_first_and_empties() {
 #[test]
 fn empty_queue_takes_nothing() {
     assert!(CommandQueue::new().take().is_empty());
+}
+
+// ── startup command ───────────────────────────────────────────────────────────
+
+#[test]
+fn shell_menu_sets_the_pane_startup_command() {
+    let tag = tag_of("Set Pane Startup Command…");
+    assert!(matches!(action_for_tag(tag), Some(Action::SetPaneCommand)));
+    // It has no Cmd shortcut: the keyboard way is the Ctrl+W prefix.
+    let (_, _, key, shift) = commands()[tag];
+    assert_eq!((key, shift), ("", false));
+}
+
+#[test]
+fn startup_command_prompt_opens_only_from_the_terminal_modes() {
+    for mode in [insert(), InputMode::Normal, visual()] {
+        assert!(command_allowed(&Action::SetPaneCommand, &mode, false));
+    }
+    assert!(!command_allowed(&Action::SetPaneCommand, &insert(), true));
+    let open = InputMode::PaneCommand {
+        pane: 0,
+        buf: String::new(),
+    };
+    assert!(!command_allowed(&Action::SetPaneCommand, &open, false));
 }

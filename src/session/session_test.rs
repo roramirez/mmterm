@@ -734,3 +734,114 @@ fn fewer_commands_than_panes_leaves_the_rest_as_plain_shells() {
     );
     assert!(commands_to_run(&[], 2, &[(0, 10), (1, 11)]).is_empty());
 }
+
+// ── startup command set from the prompt ───────────────────────────────────────
+
+#[test]
+fn pane_command_from_input_trims_and_keeps_the_command() {
+    assert_eq!(
+        pane_command_from_input("  cargo watch -x test "),
+        Some("cargo watch -x test".to_string())
+    );
+    assert_eq!(pane_command_from_input("htop"), Some("htop".to_string()));
+}
+
+#[test]
+fn pane_command_from_input_blank_means_no_command() {
+    assert_eq!(pane_command_from_input(""), None);
+    assert_eq!(pane_command_from_input("   "), None);
+    assert_eq!(pane_command_from_input("\t"), None);
+}
+
+#[test]
+fn pane_commands_in_order_writes_one_entry_per_pane() {
+    let commands = pane_commands_in_order(&[7, 3, 9], |id| match id {
+        3 => Some("htop".to_string()),
+        9 => Some("nvim .".to_string()),
+        _ => None,
+    });
+    assert_eq!(commands, ["", "htop", "nvim ."]);
+    assert!(pane_commands_in_order(&[], |_| Some("x".to_string())).is_empty());
+}
+
+/// Commands set on panes stay with those panes when splits and closes change
+/// the order the layout lists them in.
+#[test]
+fn pane_commands_follow_their_pane_through_splits_and_closes() {
+    use crate::ui::{Layout, SplitDir};
+    use std::collections::HashMap;
+
+    let mut layout = Layout::new(1, 800, 600);
+    layout.split(1, 2, SplitDir::H);
+    let mut commands: HashMap<usize, String> = HashMap::new();
+    commands.insert(1, "nvim .".to_string());
+    commands.insert(2, "htop".to_string());
+    let saved = |layout: &Layout, commands: &HashMap<usize, String>| {
+        let (_, order) = layout.to_saved_node();
+        let list = pane_commands_in_order(&order, |id| commands.get(&id).cloned());
+        (order, list)
+    };
+
+    // A pane opened between the two has no command of its own.
+    layout.split(1, 3, SplitDir::V);
+    let (order, list) = saved(&layout, &commands);
+    assert_eq!(order.len(), 3);
+    for (slot, id) in order.iter().enumerate() {
+        assert_eq!(
+            list[slot],
+            commands.get(id).cloned().unwrap_or_default(),
+            "slot {slot} holds pane {id}"
+        );
+    }
+    assert_eq!(list.iter().filter(|c| c.is_empty()).count(), 1);
+
+    // Closing the first pane takes its command with it; the other keeps its own.
+    layout.remove(1);
+    commands.remove(&1);
+    let (order, list) = saved(&layout, &commands);
+    assert_eq!(order.len(), 2);
+    let slot_of_2 = order
+        .iter()
+        .position(|&id| id == 2)
+        .expect("pane 2 is open");
+    assert_eq!(list[slot_of_2], "htop");
+    assert_eq!(list[1 - slot_of_2], "");
+
+    // Rotating the panes moves the command to the slot its pane now has.
+    layout.rotate_leaves(true);
+    let (order, list) = saved(&layout, &commands);
+    let slot_of_2 = order
+        .iter()
+        .position(|&id| id == 2)
+        .expect("pane 2 is open");
+    assert_eq!(list[slot_of_2], "htop");
+    assert_eq!(list[1 - slot_of_2], "");
+}
+
+/// What the prompt stores is what a restore runs: it goes through the file.
+#[test]
+fn a_command_set_from_the_prompt_survives_the_session_file() {
+    let command = pane_command_from_input(" cargo watch -x test ");
+    let tab = SavedTab {
+        name: None,
+        active_pane: 0,
+        pane_cwds: vec![PathBuf::from("/tmp"), PathBuf::from("/tmp")],
+        pane_commands: pane_commands_in_order(&[4, 5], |id| {
+            if id == 5 { command.clone() } else { None }
+        }),
+        layout: SavedNode::Leaf { slot: 0 },
+    };
+    let session = SavedSession {
+        active_tab: 0,
+        tabs: vec![tab],
+        theme: None,
+        window_state: None,
+    };
+    let text = toml::to_string_pretty(&session).expect("serialize");
+    let back: SavedSession = toml::from_str(&text).expect("parse");
+    assert_eq!(command_for_slot(&back.tabs[0].pane_commands, 0), None);
+    assert_eq!(
+        command_for_slot(&back.tabs[0].pane_commands, 1),
+        Some("cargo watch -x test")
+    );
+}

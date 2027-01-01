@@ -157,6 +157,15 @@ fn mode_style_returns_badge_for_each_mode() {
     let (label, _) = mode_style(&InputMode::RenameTab { buf: String::new() }, false, &theme);
     assert_eq!(label, "RENAME");
     let (label, _) = mode_style(
+        &InputMode::PaneCommand {
+            pane: 0,
+            buf: String::new(),
+        },
+        false,
+        &theme,
+    );
+    assert_eq!(label, "COMMAND");
+    let (label, _) = mode_style(
         &InputMode::Search {
             query: String::new(),
             history_pos: None,

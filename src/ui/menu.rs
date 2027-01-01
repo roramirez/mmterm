@@ -119,6 +119,9 @@ pub(crate) fn menu_bar() -> Vec<Menu> {
                 command("Split Horizontal", "", false, || Action::SplitH),
                 command("Split Vertical", "", false, || Action::SplitV),
                 command("Focus Next Pane", "", false, || Action::FocusNext),
+                command("Set Pane Startup Command…", "", false, || {
+                    Action::SetPaneCommand
+                }),
                 Item::Separator,
                 command("Close Pane", "", false, || Action::ClosePane),
                 command("Close Tab", "w", true, || Action::CloseTab),
@@ -187,7 +190,7 @@ pub(crate) fn action_for_tag(tag: usize) -> Option<Action> {
 
 /// Whether a menu command may run in the current state. While a dialog or a
 /// text prompt owns the keyboard (quit confirmation, config panel, rename,
-/// search, command palette, screenshot) the terminal behind it must not
+/// startup command, search, command palette, screenshot) the terminal behind it must not
 /// change, exactly as its shortcut would be ignored. Quit is always allowed.
 pub(crate) fn command_allowed(action: &Action, mode: &InputMode, dialog_open: bool) -> bool {
     if matches!(action, Action::Quit) {

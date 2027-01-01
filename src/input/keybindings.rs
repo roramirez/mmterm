@@ -37,6 +37,8 @@ pub enum Action {
     MoveTabRight,
     CloseTab,
     RenameTab,
+    /// Open the prompt that sets the active pane's session startup command.
+    SetPaneCommand,
     IncreaseFontSize,
     DecreaseFontSize,
     ResetFontSize,
@@ -290,6 +292,7 @@ pub(crate) fn handle_key_inner(
             grid_rows,
         ),
         InputMode::RenameTab { .. } => Action::None,
+        InputMode::PaneCommand { .. } => Action::None,
         InputMode::Search { .. } => Action::None,
         InputMode::CommandPalette { .. } => Action::None,
         InputMode::ScreenshotName { .. } => Action::None,
@@ -476,6 +479,7 @@ pub(crate) fn ctrl_w_action(key: &Key) -> Action {
                 "z" => Action::ZoomPane,
                 "r" => Action::RotatePanesForward,
                 "p" => Action::ScreenshotOpen,
+                "c" => Action::SetPaneCommand,
                 _ => Action::None,
             }
         }

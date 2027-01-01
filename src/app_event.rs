@@ -379,22 +379,39 @@ impl App {
         }
     }
 
+    /// The clipboard text, for pasting into a one-line prompt.
+    fn prompt_clipboard_text(&mut self) -> Option<String> {
+        self.state
+            .clipboard
+            .as_mut()
+            .and_then(|cb| cb.get_text().ok())
+            .or_else(|| Clipboard::new().ok()?.get_text().ok())
+    }
+
     pub(super) fn handle_rename_key(&mut self, event: &winit::event::KeyEvent) {
         let mods = self.modifiers.state();
         match rename_chord(&event.logical_key, mods.control_key() || mods.super_key()) {
             RenameChord::Paste => {
-                let text = self
-                    .state
-                    .clipboard
-                    .as_mut()
-                    .and_then(|cb| cb.get_text().ok())
-                    .or_else(|| Clipboard::new().ok()?.get_text().ok());
-                if let Some(text) = text {
+                if let Some(text) = self.prompt_clipboard_text() {
                     self.state.rename_insert_text(&text);
                 }
             }
             RenameChord::Ignore => {}
             RenameChord::Edit => self.state.apply_rename_key(&event.logical_key),
+        }
+    }
+
+    /// Keys of the startup-command prompt: the same chords as the tab rename.
+    pub(super) fn handle_pane_command_key(&mut self, event: &winit::event::KeyEvent) {
+        let mods = self.modifiers.state();
+        match rename_chord(&event.logical_key, mods.control_key() || mods.super_key()) {
+            RenameChord::Paste => {
+                if let Some(text) = self.prompt_clipboard_text() {
+                    self.state.pane_command_insert_text(&text);
+                }
+            }
+            RenameChord::Ignore => {}
+            RenameChord::Edit => self.state.apply_pane_command_key(&event.logical_key),
         }
     }
 
@@ -593,6 +610,9 @@ impl App {
         match self.state.mode() {
             InputMode::RenameTab { .. } => {
                 self.handle_rename_key(event);
+            }
+            InputMode::PaneCommand { .. } => {
+                self.handle_pane_command_key(event);
             }
             InputMode::Search { .. } => {
                 self.handle_search_key(event);

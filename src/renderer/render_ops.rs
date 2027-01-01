@@ -85,6 +85,9 @@ pub(super) fn draw_overlays(
     {
         renderer.draw_screenshot_selector(pixels, w, h, cx, cy, half_w, half_h);
     }
+    if let InputMode::PaneCommand { buf, .. } = state.mode() {
+        renderer.draw_pane_command_input(pixels, w, h, buf, &state.theme);
+    }
     if let &InputMode::ScreenshotName {
         cx,
         cy,

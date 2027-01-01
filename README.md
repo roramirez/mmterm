@@ -24,7 +24,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **Session logging** — capture PTY output per-pane to `~/.mmterm/` with `Ctrl+Shift+L`
 - **Color emoji** — rendered via FreeType CBDT/CBLC
 - **Visual bell** — BEL (0x07) shows a `●` dot next to the mode badge in the status bar for 150 ms; a 500 ms cooldown prevents spam from tab-completion; an optional screen flash is available via `visual_bell = true` in `[general]`
-- **Session persistence** — tabs, splits, and per-pane CWDs are saved on quit and restored on next launch; a centered dialog asks `[s] Save and quit / [q] Quit / [Esc] Cancel`; toggle with `restore_session` in `[general]`; named scopes (`--scope <name>`) keep isolated session files and each retain their own theme; a session file can list a startup command per pane (`pane_commands`, see `doc/SPEC.md` — read a session file before using one that is not yours, it can run commands)
+- **Session persistence** — tabs, splits, and per-pane CWDs are saved on quit and restored on next launch; a centered dialog asks `[s] Save and quit / [q] Quit / [Esc] Cancel`; toggle with `restore_session` in `[general]`; named scopes (`--scope <name>`) keep isolated session files and each retain their own theme; each pane can have a startup command that runs when the session is restored — set it with `Ctrl+W c` (or "Set Pane Startup Command" in the command palette / Shell menu), or write `pane_commands` in the session file (see `doc/SPEC.md` — read a session file before using one that is not yours, it can run commands)
 - **Command palette** — `Ctrl+Shift+P` fuzzy-filter and run any action by name; shows the keyboard shortcut for each entry; open tabs are listed too, so typing a tab's name or `tab 3` jumps to it
 - **TUI config editor** — edit settings in-process with `Ctrl+,`
 - **Zero-config startup** — bundled JetBrains Mono fallback font (regular, bold, italic)
@@ -280,6 +280,7 @@ They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC 
 | `Ctrl+W q` | Close pane — on the last pane of the last tab it behaves like `Ctrl+Q` |
 | `Ctrl+W z` | Toggle pane zoom |
 | `Ctrl+W p` | Enter screenshot mode |
+| `Ctrl+W c` | Set the active pane's startup command (runs when the session is restored, not now) — `Enter` saves, empty clears, `Esc` cancels, `Ctrl+V` pastes |
 | `Ctrl+Shift+←/→` | Grow/shrink active pane horizontally |
 | `Ctrl+Shift+↑/↓` | Grow/shrink active pane vertically |
 | drag separator | Drag the 1 px separator line to resize |
