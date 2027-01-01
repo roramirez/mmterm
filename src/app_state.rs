@@ -119,6 +119,8 @@ pub struct AppState {
     /// When true, scrollback search matching ignores case (toggled with Alt+C).
     pub search_case_insensitive: bool,
     pub hovered_url: Option<String>,
+    /// Input-method composition in progress (`general.ime`); session-only.
+    pub ime_preedit: Option<crate::input::ime::Preedit>,
     pub swallow_next_tab: bool,
     pub theme: ResolvedTheme,
     pub drag_separator: Option<SeparatorHandle>,
@@ -182,6 +184,7 @@ impl AppState {
             search_before_history: String::new(),
             search_case_insensitive: false,
             hovered_url: None,
+            ime_preedit: None,
             swallow_next_tab: false,
             theme,
             config,
@@ -1011,6 +1014,67 @@ impl AppState {
             Key::Character(s) => self.rename_insert_text(s),
             _ => {}
         }
+    }
+
+    /// What sits on top of the input mode, for routing input-method events.
+    pub(crate) fn ime_context(&self) -> crate::input::ime::ImeContext {
+        crate::input::ime::ImeContext {
+            passthrough: self
+                .tabs
+                .get(self.active_tab)
+                .is_some_and(|t| t.passthrough),
+            dialog_open: self.quit_pending
+                || self.close_tab_pending
+                || self.pending_paste.is_some()
+                || self.config_panel.is_some(),
+            ctrl_w_pending: self.ctrl_w_pending,
+        }
+    }
+
+    /// Append text committed by the input method to the prompt that is open
+    /// (rename, search, command palette, screenshot name). Returns false when
+    /// `target` is not a prompt or that prompt is not the current mode.
+    pub(crate) fn ime_commit_to_prompt(
+        &mut self,
+        target: crate::input::ime::CommitTarget,
+        text: &str,
+    ) -> bool {
+        use crate::input::ime::{CommitTarget, prompt_text};
+        let new_mode = match (target, self.mode()) {
+            (CommitTarget::RenameTab, InputMode::RenameTab { .. }) => {
+                self.rename_insert_text(text);
+                return true;
+            }
+            (CommitTarget::Search, InputMode::Search { query, .. }) => InputMode::Search {
+                query: format!("{query}{}", prompt_text(text)),
+                history_pos: None,
+            },
+            (CommitTarget::CommandPalette, InputMode::CommandPalette { query, .. }) => {
+                InputMode::CommandPalette {
+                    query: format!("{query}{}", prompt_text(text)),
+                    selected: 0,
+                }
+            }
+            (
+                CommitTarget::ScreenshotName,
+                &InputMode::ScreenshotName {
+                    cx,
+                    cy,
+                    half_w,
+                    half_h,
+                    ref name,
+                },
+            ) => InputMode::ScreenshotName {
+                cx,
+                cy,
+                half_w,
+                half_h,
+                name: format!("{name}{}", prompt_text(text)),
+            },
+            _ => return false,
+        };
+        self.tab_mut().mode = new_mode;
+        true
     }
 
     /// Append typed or pasted text to the tab-rename prompt. No-op outside it.

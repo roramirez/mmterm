@@ -2,6 +2,7 @@ mod blit;
 mod draw_fns;
 mod glyph;
 mod overlays;
+pub(crate) mod preedit;
 pub(crate) mod render_ops;
 mod sbix;
 pub mod screenshot;

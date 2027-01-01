@@ -396,3 +396,43 @@ fn paste_confirm_lines_round_trips_through_toml() {
     let back: Config = toml::from_str(&s).expect("parse failed");
     assert_eq!(back.window.paste_confirm_lines, 4);
 }
+
+#[test]
+fn ime_is_off_by_default() {
+    assert!(!default_ime());
+    assert!(!Config::default().general.ime);
+    assert!(!GeneralConfig::default().ime);
+}
+
+#[test]
+fn ime_default_applied_when_missing_and_round_trips() {
+    let cfg: Config = toml::from_str(
+        r###"
+[font]
+family = "Mono"
+size = 14.0
+[window]
+width = 800
+height = 600
+title = "t"
+cursor_blink_ms = 500
+[shell]
+[general]
+restore_session = false
+[colors]
+background = "#000000"
+foreground = "#ffffff"
+cursor = "#ffffff"
+selection = "#333333"
+palette = []
+"###,
+    )
+    .expect("parse failed");
+    assert!(!cfg.general.ime);
+
+    let mut on = Config::default();
+    on.general.ime = true;
+    let s = toml::to_string(&on).expect("serialize failed");
+    let back: Config = toml::from_str(&s).expect("parse failed");
+    assert!(back.general.ime);
+}

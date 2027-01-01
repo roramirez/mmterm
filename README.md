@@ -213,6 +213,22 @@ auto_update_check = false    # turn off the daily check + badge entirely
 auto_update_install = true   # Linux: opt in to silent self-replace (default: off)
 ```
 
+### Input methods (Chinese, Japanese, Korean)
+
+Composing text with the system input method is opt-in while it is being
+validated:
+
+```toml
+[general]
+ime = true   # default: false
+```
+
+With it on, the text being composed is drawn underlined at the cursor, the
+candidate window opens next to it, and the confirmed text is sent to the shell
+(or to the rename, search or command-palette prompt that is open). Composition
+is only active where text is typed: in Normal and Visual mode and after
+`Ctrl+W`, keys keep acting as commands.
+
 ### HiDPI / display scaling
 
 mmterm renders at the scale factor of the monitor the window is currently on, so text and

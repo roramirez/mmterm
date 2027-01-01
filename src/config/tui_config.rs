@@ -36,6 +36,7 @@ const F_DESKTOP_NOTIFICATIONS: usize = 40;
 const F_OPACITY: usize = 41;
 const F_CURSOR_STYLE: usize = 42;
 const F_PASTE_CONFIRM: usize = 43;
+const F_IME: usize = 44;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -324,6 +325,13 @@ impl ConfigPanel {
             hint: "confirm pasting N+ lines (0 = off)",
             value: cfg.window.paste_confirm_lines.to_string(),
             kind: FieldKind::UInt,
+            section: None,
+        });
+        fields.push(Field {
+            label: "Input Method (IME)",
+            hint: "compose CJK text with the system input method (opt-in)",
+            value: cfg.general.ime.to_string(),
+            kind: FieldKind::Bool,
             section: None,
         });
 
@@ -723,6 +731,10 @@ impl ConfigPanel {
 
         let cursor_style = get(F_CURSOR_STYLE);
 
+        let ime = get(F_IME)
+            .parse::<bool>()
+            .map_err(|_| "Invalid ime — use true or false")?;
+
         Ok(Config {
             font: FontConfig { family, size },
             window: WindowConfig {
@@ -758,6 +770,7 @@ impl ConfigPanel {
                 auto_update_install,
                 shell_integration,
                 desktop_notifications,
+                ime,
             },
         })
     }

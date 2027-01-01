@@ -116,6 +116,8 @@ impl ApplicationHandler for App {
 
         self.surface = Some(surface);
         self.window = Some(window.clone());
+        // Opt-in (`general.ime`): stays off unless the option is set.
+        self.sync_ime_allowed();
         #[cfg(target_os = "macos")]
         crate::macos_menu::install(self.proxy.clone());
         window.request_redraw();
@@ -141,10 +143,16 @@ impl ApplicationHandler for App {
             WindowEvent::ModifiersChanged(mods) => {
                 self.modifiers = mods;
             }
+            // A key pressed while the input method is composing belongs to it.
             WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed && !self.should_swallow_key(&event) =>
+                if event.state == ElementState::Pressed
+                    && !self.key_taken_by_composition(&event)
+                    && !self.should_swallow_key(&event) =>
             {
                 self.handle_keyboard_input(event, event_loop);
+            }
+            WindowEvent::Ime(ime) => {
+                self.handle_ime(ime, event_loop);
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.handle_cursor_moved(position.x, position.y);
@@ -166,6 +174,9 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+        // The mode may have changed (or the last tab closed): let the input
+        // method compose only where text is typed.
+        self.sync_ime_allowed();
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
@@ -179,6 +190,7 @@ impl ApplicationHandler for App {
         }
         self.wakeup_pending.store(false, Ordering::Release);
         self.run_menu_commands(event_loop);
+        self.sync_ime_allowed();
         if let Some(window) = &self.window {
             window.request_redraw();
         }

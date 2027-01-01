@@ -7,6 +7,7 @@ mod drain;
 mod font;
 mod geometry;
 mod history;
+mod ime_ops;
 mod input;
 mod input_ops;
 mod logging;
@@ -85,6 +86,11 @@ struct App {
     scale: crate::dpi::Scale,
     /// Sub-line remainder of trackpad (pixel) scrolling, carried between events.
     scroll_accum: crate::input::mouse::ScrollAccumulator,
+    /// Whether the window currently lets the input method compose
+    /// (`general.ime` and a text-accepting mode); see `sync_ime_allowed`.
+    ime_allowed: bool,
+    /// Cursor area last reported to the input method, to skip repeats.
+    ime_area: Option<[u32; 4]>,
 }
 
 impl App {
@@ -131,6 +137,8 @@ impl App {
             update_apply_rx: None,
             scale: crate::dpi::Scale::new(1.0),
             scroll_accum: Default::default(),
+            ime_allowed: false,
+            ime_area: None,
         }
     }
 

@@ -107,6 +107,22 @@ vim-style modal input, split panes, and multi-tab sessions.
 
 ### Input
 - Four modal modes: **Insert** (default), **Normal**, **Visual**, **Search**.
+- Input-method composition (`general.ime`, opt-in, default `false`):
+  - The window allows composition (`set_ime_allowed`) only where text is
+    typed — Insert mode, passthrough, and the rename / search / command-palette
+    / screenshot-name prompts — and never while a dialog, the config panel or
+    the `Ctrl+W` prefix is waiting for a key. Normal and Visual mode keys are
+    therefore plain key presses even with a composing input source selected.
+  - `Ime::Commit` text is written to the active pane's PTY in Insert mode and
+    passthrough, appended to the open prompt otherwise, and dropped elsewhere.
+  - `Ime::Preedit` is kept in `AppState.ime_preedit` (session-only) and drawn
+    underlined over the cursor cell of the active pane (bottom-left cell of
+    the pane when scrolled back or in a prompt); an empty preedit, a commit,
+    `Ime::Disabled` and losing focus clear it.
+  - A key press that arrives while a composition is in progress is not
+    handled (it belongs to the input method); `Esc` also drops the composition.
+  - The cursor cell is reported with `set_ime_cursor_area` so the candidate
+    window opens next to it.
 - Mode cycle: `Ctrl+.` (Insert → Normal → Visual → Insert).
 - `Ctrl+\` as alternative entry to Normal mode.
 
@@ -262,6 +278,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | logging | log_dir | string | `""` (→ `~/.mmterm`) |
 | status_bar | right | string | `""` |
 | theme | name | string | `"default"` |
+| general | ime | bool | `false` |
 
 `window.opacity` sets the alpha of the terminal background. Values below `1.0`
 make the window transparent while keeping text and UI chrome fully opaque; this

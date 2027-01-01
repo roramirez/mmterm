@@ -25,6 +25,9 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/session/mod.rs` | `SavedSession`, `SavedTab`, `SavedNode` — session persistence save/load |
 | `src/theme/mod.rs` | `ResolvedTheme`, `load_theme()`, `install_bundled_themes()` |
 | `src/theme/themes/*.toml` | 10 bundled theme files embedded via `include_str!` |
+| `src/input/ime.rs` | pure input-method decisions: `Preedit`, `commit_target`, `ime_allowed`, `preedit_after`, `composition_key`, `cell_area` |
+| `src/ime_ops.rs` | `impl App` — `handle_ime`, `sync_ime_allowed`, `report_ime_area`, `key_taken_by_composition` |
+| `src/renderer/preedit.rs` | `preedit_area`, `Renderer::draw_preedit` — composition drawn over the cursor cell |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
@@ -113,6 +116,15 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
 - **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset
+
+## Input Method Composition (implemented, opt-in)
+
+- `config.general.ime` (default `false`); nothing below runs while it is off
+- `App::sync_ime_allowed` runs after every window event and calls `window.set_ime_allowed(ime::ime_allowed(..))`: on only where text is typed (Insert, passthrough, rename / search / palette / screenshot-name prompts), off for Normal / Visual, dialogs, the config panel and a pending `Ctrl+W`
+- `WindowEvent::Ime` → `App::handle_ime`: `Commit` is routed by `ime::commit_target` (PTY via `Action::SendToPty`, or `AppState::ime_commit_to_prompt`); the preedit is `AppState.ime_preedit: Option<Preedit>` (session-only), updated by `ime::preedit_after`
+- while `ime_preedit` is `Some`, pressed keys are dropped (`App::key_taken_by_composition`); `Esc` also clears it; losing focus clears it
+- `redraw()` draws it last with `Renderer::draw_preedit` in the rect from `renderer::preedit::preedit_area` and reports that rect through `App::report_ime_area` → `window.set_ime_cursor_area`
+- macOS (winit 0.30): with IME allowed every key-down goes through `interpretKeyEvents`; a key the input method consumes arrives only as `Ime`, any other key only as `KeyboardInput` — dead keys (`´` + `a`) arrive as `Preedit("´")`, `Preedit("")`, `Commit("á")`
 
 ## OSC 8 Hyperlinks (implemented)
 
