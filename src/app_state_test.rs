@@ -1725,3 +1725,15 @@ fn tab_bar_mouse_is_blocked_while_a_dialog_or_prompt_is_open() {
     s.dispatch_action(Action::OpenConfig);
     assert!(s.tab_bar_mouse_blocked());
 }
+
+#[test]
+fn quit_dismisses_an_open_close_tab_dialog() {
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    s.add_empty_tab();
+    s.close_tab_pending = true;
+    let effects = s.dispatch_action(Action::Quit);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::QuitPending)));
+    assert!(s.quit_pending);
+    assert!(!s.close_tab_pending);
+}

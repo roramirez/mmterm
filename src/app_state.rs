@@ -1033,6 +1033,9 @@ impl AppState {
     }
 
     fn do_quit(&mut self) -> Vec<AppEffect> {
+        // Quit supersedes an open close-tab dialog (it can arrive from the
+        // menu bar while that dialog is up); never show both at once.
+        self.close_tab_pending = false;
         if self.config.general.restore_session {
             self.tab_mut().mode = crate::input::InputMode::QuitSave;
             return vec![AppEffect::Redraw];
