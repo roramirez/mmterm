@@ -477,16 +477,21 @@ impl ConfigPanel {
         None
     }
 
-    /// Toggle the collapsed state of the section whose header is at `selected`.
-    /// No-op if the selected field is not a section header.
+    /// Toggle the collapsed state of the section the selected field belongs
+    /// to. It works from any field of the section, not only from its first one;
+    /// when the section collapses the selection moves to its header, the only
+    /// row of it left on screen.
     pub fn toggle_collapse(&mut self) {
-        let Some(sec) = self.fields[self.selected].section else {
+        let Some(sec) = self.section_of(self.selected) else {
             return;
         };
         if self.collapsed.contains(sec) {
             self.collapsed.remove(sec);
         } else {
             self.collapsed.insert(sec);
+            if let Some(header) = self.fields.iter().position(|f| f.section == Some(sec)) {
+                self.selected = header;
+            }
         }
         // Clamp selected to remain within the (updated) visible set.
         let vis = self.visible_indices();

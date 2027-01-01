@@ -746,15 +746,6 @@ fn space_key_on_section_header_toggles() {
 }
 
 #[test]
-fn space_key_on_non_section_row_is_noop() {
-    let mut panel = make_panel();
-    panel.selected = F_FONT_SIZE; // no section on this field
-    let count_before = panel.visible_indices().len();
-    panel.handle_char(' ');
-    assert_eq!(panel.visible_indices().len(), count_before);
-}
-
-#[test]
 fn space_while_editing_goes_to_buf() {
     let mut panel = make_panel();
     panel.handle_char('i'); // start editing
@@ -865,4 +856,41 @@ fn collapsed_count_font_is_1() {
     let panel = make_panel();
     // Font section has F_FONT_FAMILY (header) + F_FONT_SIZE (body)
     assert_eq!(panel.collapsed_count("Font"), 1);
+}
+
+// ── collapse from any field of a section ─────────────────────────────────────
+
+#[test]
+fn space_collapses_the_section_from_a_field_that_is_not_its_header() {
+    let mut panel = make_panel();
+    // Second field of the Font section: not a header.
+    let header = panel
+        .fields
+        .iter()
+        .position(|f| f.section == Some("Font"))
+        .expect("Font section");
+    panel.selected = header + 1;
+    assert!(panel.fields[panel.selected].section.is_none());
+    let before = panel.visible_indices().len();
+
+    panel.handle_char(' ');
+
+    assert!(panel.collapsed.contains("Font"));
+    assert_eq!(panel.selected, header, "selection moves to the header");
+    assert!(panel.visible_indices().len() < before);
+
+    // Space again on the header opens it back.
+    panel.handle_char(' ');
+    assert!(!panel.collapsed.contains("Font"));
+    assert_eq!(panel.visible_indices().len(), before);
+}
+
+#[test]
+fn space_on_the_last_field_collapses_its_section() {
+    let mut panel = make_panel();
+    panel.selected = panel.fields.len() - 1;
+    let sec = panel.section_of(panel.selected).expect("a section");
+    panel.handle_char(' ');
+    assert!(panel.collapsed.contains(sec));
+    assert_eq!(panel.fields[panel.selected].section, Some(sec));
 }
