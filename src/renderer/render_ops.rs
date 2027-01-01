@@ -342,9 +342,8 @@ impl App {
         if self.state.tabs.is_empty() {
             return;
         }
-        let active_tab = self.state.active_tab;
-        let tab_active = self.state.tabs[active_tab].active;
-        self.send_pane_focus_seq(active_tab, tab_active, gained);
+        let tab_active = self.state.tabs[self.state.active_tab].active;
+        self.send_pane_focus_seq(tab_active, gained);
     }
 
     pub(crate) fn handle_redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
@@ -360,8 +359,8 @@ impl App {
             if let Some(tab) = self.state.tabs.get(self.state.active_tab)
                 && tab.active != focused_before
             {
-                let (tab_idx, pane_id) = (self.state.active_tab, tab.active);
-                self.send_pane_focus_seq(tab_idx, pane_id, true);
+                let pane_id = tab.active;
+                self.send_pane_focus_seq(pane_id, true);
             }
         }
         self.redraw();
