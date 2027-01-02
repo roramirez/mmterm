@@ -422,25 +422,49 @@ impl App {
             }
         }
         let active_tab = self.state.active_tab;
+        let mut bell_fired = false;
         for tab_idx in bell_tabs {
             if let Some(tab) = self.state.tabs.get_mut(tab_idx) {
                 if tab_idx != active_tab {
                     tab.has_bell = true;
                 }
-                trigger_bell(tab, now);
+                bell_fired |= trigger_bell(tab, now);
             }
         }
+        self.request_bell_attention(bell_fired);
         exited
+    }
+
+    /// Ask the window system for attention after a bell, when
+    /// [`bell_wants_attention`] says so.
+    fn request_bell_attention(&self, bell_fired: bool) {
+        let Some(window) = self.window.as_ref() else {
+            return;
+        };
+        let enabled = self.state.config.general.bell_attention;
+        if bell_wants_attention(enabled, window.has_focus(), bell_fired) {
+            window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        }
     }
 }
 
-fn trigger_bell(tab: &mut TabState, now: Instant) {
+/// Start the bell indicator of `tab` unless its 500 ms cooldown is running.
+/// Returns whether the bell fired (`false` = dropped by the cooldown).
+fn trigger_bell(tab: &mut TabState, now: Instant) -> bool {
     let cooled = tab.bell_cooldown_until.is_none_or(|until| now >= until);
     if cooled {
         tab.bell_flash_start = Some(now);
         tab.bell_flash_until = Some(now + std::time::Duration::from_millis(150));
         tab.bell_cooldown_until = Some(now + std::time::Duration::from_millis(500));
     }
+    cooled
+}
+
+/// Whether a bell should ask the window system for attention: only when the
+/// option is on, the window is not focused, and the bell was not dropped by
+/// the cooldown (`bell_fired` is what [`trigger_bell`] returned).
+pub(crate) fn bell_wants_attention(enabled: bool, window_focused: bool, bell_fired: bool) -> bool {
+    enabled && !window_focused && bell_fired
 }
 
 /// Dispatch an OSC 777 desktop notification from a detached thread so the event

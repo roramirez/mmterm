@@ -361,6 +361,26 @@ fn general_update_defaults() {
 }
 
 #[test]
+fn bell_attention_defaults_to_on() {
+    assert!(Config::default().general.bell_attention);
+}
+
+#[test]
+fn bell_attention_default_applied_when_missing() {
+    let cfg: GeneralConfig = toml::from_str("visual_bell = true").unwrap();
+    assert!(cfg.bell_attention);
+}
+
+#[test]
+fn bell_attention_round_trips_through_toml() {
+    let mut cfg = Config::default();
+    cfg.general.bell_attention = false;
+    let text = toml::to_string(&cfg).unwrap();
+    let back: Config = toml::from_str(&text).unwrap();
+    assert!(!back.general.bell_attention);
+}
+
+#[test]
 fn default_paste_confirm_lines_value() {
     assert_eq!(default_paste_confirm_lines(), 0);
 }
