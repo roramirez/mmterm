@@ -210,6 +210,7 @@ impl App {
         // The tab list is changing under an open close-tab dialog: dismiss it
         // rather than let a later `y` close a tab the user was not asked about.
         self.state.close_tab_pending = false;
+        self.state.close_pane_pending = None;
         if self.state.tabs.len() == 1 {
             event_loop.exit();
             return;
@@ -250,6 +251,9 @@ impl App {
             self.close_tab_at(tab_idx, event_loop);
             return;
         }
+        // The panes are changing under an open close-pane dialog: dismiss it
+        // rather than let a later `y` close a pane the user was not asked about.
+        self.state.close_pane_pending = None;
         let new_focus = self.state.tabs[tab_idx].layout.remove(pane_id);
         self.state.tabs[tab_idx].panes.remove(&pane_id);
         match Self::next_active_after_remove(&self.state.tabs[tab_idx].panes, new_focus) {
@@ -358,6 +362,7 @@ impl App {
     }
 
     pub(crate) fn do_close_pane(&mut self, event_loop: &ActiveEventLoop) {
+        self.state.close_pane_pending = None;
         self.tab_mut().zoomed = false;
         let tab = self.tab_mut();
         if tab.panes.len() == 1 {

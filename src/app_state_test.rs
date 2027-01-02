@@ -1661,6 +1661,184 @@ fn close_tab_with_several_panes_opens_the_confirmation() {
     assert!(s.close_tab_pending);
 }
 
+// ── Closing while a program is running ────────────────────────────────────
+
+fn running(name: Option<&str>) -> Option<crate::ui::tabs::RunningPrograms> {
+    Some(crate::ui::tabs::RunningPrograms {
+        count: 1,
+        name: name.map(str::to_string),
+    })
+}
+
+#[test]
+fn close_busy_single_pane_tab_opens_the_confirmation() {
+    let mut s = make_state_with_tabs(2);
+    let effects = s.close_tab_with(running(Some("vim")));
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Redraw)));
+    assert!(s.close_tab_pending);
+    assert_eq!(s.confirm_running, running(Some("vim")));
+}
+
+#[test]
+fn close_idle_tab_after_a_busy_one_forgets_the_program() {
+    let mut s = make_state_with_tabs(3);
+    s.close_tab_with(running(Some("vim")));
+    s.resolve_close_tab_confirm(&close_key("n"));
+    let effects = s.close_tab_with(None);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+    assert!(!s.close_tab_pending);
+}
+
+#[test]
+fn close_busy_pane_opens_the_confirmation_for_that_pane() {
+    let mut s = make_state_with_tabs(2);
+    let active = s.tab().active;
+    let effects = s.close_pane_with(running(None));
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Redraw)));
+    assert_eq!(s.close_pane_pending, Some(active));
+    assert_eq!(s.confirm_running, running(None));
+    assert!(s.tab_bar_mouse_blocked());
+}
+
+#[test]
+fn close_idle_pane_closes_directly() {
+    let mut s = make_state_with_tabs(2);
+    let effects = s.close_pane_with(None);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+    assert_eq!(s.close_pane_pending, None);
+}
+
+#[test]
+fn close_pane_confirm_y_closes_the_pane() {
+    for key in ["y", "Y"] {
+        let mut s = make_state_with_tabs(2);
+        s.close_pane_with(running(Some("top")));
+        let effects = s.resolve_close_pane_confirm(&close_key(key));
+        assert!(effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+        assert_eq!(s.close_pane_pending, None);
+    }
+}
+
+#[test]
+fn close_pane_confirm_any_other_key_cancels() {
+    let keys = [
+        close_key("n"),
+        close_key("x"),
+        Key::Named(winit::keyboard::NamedKey::Escape),
+        Key::Named(winit::keyboard::NamedKey::Enter),
+    ];
+    for key in keys {
+        let mut s = make_state_with_tabs(2);
+        s.close_pane_with(running(Some("top")));
+        let effects = s.resolve_close_pane_confirm(&key);
+        assert!(!effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+        assert_eq!(s.close_pane_pending, None);
+    }
+}
+
+#[test]
+fn close_pane_confirm_cancels_when_another_pane_became_active() {
+    let mut s = make_state_with_tabs(2);
+    s.close_pane_with(running(Some("top")));
+    s.tab_mut().active += 1000;
+    let effects = s.resolve_close_pane_confirm(&close_key("y"));
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+    assert_eq!(s.close_pane_pending, None);
+}
+
+#[test]
+fn close_pane_confirm_is_inert_when_no_dialog_is_open() {
+    let mut s = make_state_with_tabs(2);
+    assert!(s.resolve_close_pane_confirm(&close_key("y")).is_empty());
+}
+
+#[test]
+fn close_tab_and_close_pane_dialogs_never_show_together() {
+    let mut s = make_state_with_tabs(2);
+    s.close_pane_with(running(Some("top")));
+    s.close_tab_with(running(Some("top")));
+    assert!(s.close_tab_pending);
+    assert_eq!(s.close_pane_pending, None);
+
+    s.close_pane_with(running(Some("top")));
+    assert!(!s.close_tab_pending);
+    assert!(s.close_pane_pending.is_some());
+}
+
+#[test]
+fn quit_with_a_running_program_asks_even_for_a_single_pane() {
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    let effects = s.quit_with(running(Some("vim")));
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::QuitPending)));
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    assert!(s.quit_pending);
+    assert_eq!(s.confirm_running, running(Some("vim")));
+}
+
+#[test]
+fn quit_with_nothing_running_in_a_single_pane_quits_directly() {
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    s.confirm_running = running(Some("stale"));
+    let effects = s.quit_with(None);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    assert!(!s.quit_pending);
+    assert_eq!(s.confirm_running, None);
+}
+
+#[test]
+fn quit_dismisses_an_open_close_pane_dialog() {
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    s.add_empty_tab();
+    s.close_pane_with(running(Some("top")));
+    let effects = s.dispatch_action(Action::Quit);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::QuitPending)));
+    assert_eq!(s.close_pane_pending, None);
+}
+
+#[test]
+fn quit_with_restore_session_keeps_the_running_program_for_the_save_dialog() {
+    let mut s = make_state_with_tabs(1);
+    s.quit_with(running(Some("vim")));
+    assert!(matches!(s.mode(), InputMode::QuitSave));
+    assert_eq!(s.confirm_running, running(Some("vim")));
+}
+
+#[test]
+fn close_busy_last_tab_goes_through_the_quit_flow() {
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    let effects = s.close_tab_with(running(Some("vim")));
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::QuitPending)));
+    assert!(!s.close_tab_pending);
+    assert!(s.quit_pending);
+}
+
+#[test]
+fn close_busy_last_pane_of_last_tab_goes_through_the_quit_flow() {
+    let mut s = make_state_no_restore();
+    s.add_empty_tab();
+    let effects = s.close_pane_with(running(Some("vim")));
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::QuitPending)));
+    assert_eq!(s.close_pane_pending, None);
+    assert!(s.quit_pending);
+}
+
+#[test]
+fn closing_panes_without_a_program_never_asks_when_the_check_is_off() {
+    // Panes without a program behave the same with the option on or off.
+    let mut s = make_state_with_tabs(2);
+    s.config.general.confirm_close_running = false;
+    let effects = s.dispatch_action(Action::ClosePane);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::ClosePane)));
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::CloseTab)));
+}
+
 // ── Rename prompt: spaces and pasted text ─────────────────────────────────
 
 fn rename_buf(s: &AppState) -> String {

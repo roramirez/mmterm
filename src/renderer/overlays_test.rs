@@ -306,7 +306,7 @@ fn draw_save_session_confirm_does_not_panic() {
     let mut r = make_renderer();
     let mut buf = vec![0u32; 800 * 600];
     let theme = crate::theme::default_theme();
-    r.draw_save_session_confirm(&mut buf, 800, 600, &theme);
+    r.draw_save_session_confirm(&mut buf, 800, 600, None, &theme);
     assert!(buf.iter().any(|&p| p != 0));
 }
 
@@ -315,7 +315,7 @@ fn draw_save_session_confirm_dims_background() {
     let mut r = make_renderer();
     let theme = crate::theme::default_theme();
     let mut buf = vec![0xff_80_80_80u32; 800 * 600];
-    r.draw_save_session_confirm(&mut buf, 800, 600, &theme);
+    r.draw_save_session_confirm(&mut buf, 800, 600, None, &theme);
     assert!(buf.iter().any(|&p| ((p >> 16) & 0xFF) < 0x80));
 }
 
@@ -448,11 +448,83 @@ fn close_tab_confirm_title_names_the_pane_count() {
 }
 
 #[test]
+fn close_tab_confirm_title_for_a_single_pane_omits_the_count() {
+    assert_eq!(close_tab_confirm_title(1), "Close tab?");
+    assert_eq!(close_tab_confirm_title(0), "Close tab?");
+}
+
+#[test]
+fn confirm_lines_without_a_running_program_are_title_and_controls() {
+    assert_eq!(
+        confirm_lines("Close tab?", None, "[y] Yes"),
+        vec!["Close tab?".to_string(), "[y] Yes".to_string()]
+    );
+}
+
+#[test]
+fn confirm_lines_name_the_running_program_between_title_and_controls() {
+    let running = RunningPrograms {
+        count: 1,
+        name: Some("vim".to_string()),
+    };
+    assert_eq!(
+        confirm_lines("Close pane?", Some(&running), "[y] Yes"),
+        vec![
+            "Close pane?".to_string(),
+            "vim is still running.".to_string(),
+            "[y] Yes".to_string()
+        ]
+    );
+}
+
+#[test]
+fn close_dialogs_draw_with_a_running_program() {
+    let mut r = make_renderer();
+    let theme = crate::theme::default_theme();
+    let running = RunningPrograms {
+        count: 2,
+        name: None,
+    };
+    let fresh = || vec![0xff_80_80_80u32; 800 * 600];
+    let dimmed = |buf: &[u32]| buf.iter().any(|&p| ((p >> 16) & 0xFF) < 0x80);
+
+    let mut buf = fresh();
+    r.draw_close_pane_confirm(&mut buf, 800, 600, Some(&running), &theme);
+    assert!(dimmed(&buf));
+    let mut buf = fresh();
+    r.draw_close_tab_confirm(&mut buf, 800, 600, 1, Some(&running), &theme);
+    assert!(dimmed(&buf));
+    let mut buf = fresh();
+    r.draw_quit_confirm(&mut buf, 800, 600, Some(&running), &theme);
+    assert!(dimmed(&buf));
+    let mut buf = fresh();
+    r.draw_save_session_confirm(&mut buf, 800, 600, Some(&running), &theme);
+    assert!(dimmed(&buf));
+}
+
+#[test]
+fn close_dialog_with_a_running_program_is_taller_than_without() {
+    let mut r = make_renderer();
+    let theme = crate::theme::default_theme();
+    let running = RunningPrograms {
+        count: 1,
+        name: Some("vim".to_string()),
+    };
+    let bg = color_u32(theme.background);
+    let count_bg = |buf: &[u32]| buf.iter().filter(|&&p| p == bg).count();
+    let mut plain = vec![0xff_80_80_80u32; 800 * 600];
+    r.draw_close_pane_confirm(&mut plain, 800, 600, None, &theme);
+    let mut busy = vec![0xff_80_80_80u32; 800 * 600];
+    r.draw_close_pane_confirm(&mut busy, 800, 600, Some(&running), &theme);
+    assert!(count_bg(&busy) > count_bg(&plain));
+}
+
+#[test]
 fn draw_close_tab_confirm_draws_and_dims_background() {
     let mut r = make_renderer();
     let theme = crate::theme::default_theme();
     let mut buf = vec![0xff_80_80_80u32; 800 * 600];
-    r.draw_close_tab_confirm(&mut buf, 800, 600, 2, &theme);
+    r.draw_close_tab_confirm(&mut buf, 800, 600, 2, None, &theme);
     assert!(buf.iter().any(|&p| ((p >> 16) & 0xFF) < 0x80));
     assert!(buf.iter().any(|&p| p != buf[0]));
 }

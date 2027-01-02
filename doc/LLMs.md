@@ -140,6 +140,15 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `do_split` and `do_close_pane` set `zoomed = false` before acting — layout is never modified
 - Mouse hit-testing (`pane_at_pixel`, `pixel_to_cell`) uses the original layout rects while zoomed; cell coordinates may be slightly off in zoomed mode
 
+## Close Confirmation for Running Programs (implemented)
+
+- `PtySession::foreground_program() -> Option<ForegroundProgram>` (`src/pty/session.rs`): `Some` when the terminal's foreground process group (`MasterPty::process_group_leader`, i.e. `tcgetpgrp`) is not the shell's pid; `name` comes from `/proc/<pid>/comm` (Linux) or `proc_name` (macOS). The comparison is the pure `foreground_other_than_shell`
+- decisions are pure, in `src/ui/tabs.rs`: `close_tab_decision(tabs, panes, busy)`, `close_pane_decision(tabs, panes, busy)`, `needs_quit_confirm(tabs, panes, busy)`; `RunningPrograms { count, name }` summarizes the busy panes and `describe()` is the dialog line
+- `AppState::running_programs(tabs, only_pane)` queries the panes (returns `None` when `general.confirm_close_running` is off); `do_quit` / `do_close_tab` / `do_close_pane` pass the result to `quit_with` / `close_tab_with` / `close_pane_with`, which take it as a parameter so tests need no panes
+- `AppState.close_pane_pending: Option<usize>` is the close-pane dialog (the pane id it asked about; `resolve_close_pane_confirm` closes only if that pane is still active); `AppState.confirm_running` is what the open quit / close dialog names, set every time one opens
+- any pane or tab removal in `src/pane_ops.rs` clears `close_pane_pending`; it counts as an open dialog in `tab_bar_mouse_blocked` and for menu commands
+- dialogs: `Renderer::draw_close_confirm` (`src/renderer/overlays.rs`) builds the lines with `confirm_lines(title, running, controls)`
+
 ## Session Persistence (implemented)
 
 - Triggered by `Ctrl+Q` (or window close) when `config.general.restore_session = true`

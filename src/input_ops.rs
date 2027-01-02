@@ -110,6 +110,7 @@ impl App {
             };
             let dialog_open = self.state.quit_pending
                 || self.state.close_tab_pending
+                || self.state.close_pane_pending.is_some()
                 || self.state.pending_paste.is_some()
                 || self.state.config_panel.is_some();
             if crate::ui::menu::command_allowed(&action, self.state.mode(), dialog_open) {

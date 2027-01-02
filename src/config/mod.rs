@@ -65,6 +65,10 @@ pub struct GeneralConfig {
     pub shell_integration: bool,
     #[serde(default = "default_true")]
     pub desktop_notifications: bool,
+    /// Ask before closing a pane or tab, or quitting, while a program other
+    /// than the shell is running in it.
+    #[serde(default = "default_true")]
+    pub confirm_close_running: bool,
 }
 
 impl Default for GeneralConfig {
@@ -77,6 +81,7 @@ impl Default for GeneralConfig {
             auto_update_install: false,
             shell_integration: default_true(),
             desktop_notifications: default_true(),
+            confirm_close_running: default_true(),
         }
     }
 }

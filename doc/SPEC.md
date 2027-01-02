@@ -139,7 +139,7 @@ vim-style modal input, split panes, and multi-tab sessions.
 - Auto-split: `Ctrl+W a` — splits along the longest dimension (H if wider, V if taller).
 - Focus navigation: `Ctrl+W h/j/k/l` or arrow keys.
 - Cycle focus: `Ctrl+W w`.
-- Close pane: `Ctrl+W q` (closes tab when last pane; on the last pane of the last tab it goes through the `Ctrl+Q` quit flow).
+- Close pane: `Ctrl+W q` (closes tab when last pane; on the last pane of the last tab it goes through the `Ctrl+Q` quit flow). A pane with a program running in it asks first (see Closing While a Program Is Running).
 - 50/50 initial split ratio; separator is 1 px wide.
 - Resize by dragging the separator (4 px click margin); cursor changes to `ColResize`/`RowResize` on hover.
 - Keyboard resize: `Ctrl+Shift+←/→` (horizontal) and `Ctrl+Shift+↑/↓` (vertical) move the nearest separator by 5% per keypress.
@@ -173,7 +173,7 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `Ctrl+PageUp` / `Ctrl+PageDown` — previous / next tab.
 - `Ctrl+Tab` — the tab that was in front before the current one; pressing it again comes back.
 - A new tab opens right after the active one.
-- `Ctrl+Shift+W` — close active tab. A tab with several panes shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
+- `Ctrl+Shift+W` — close active tab. A tab with several panes, or with a program running in one of its panes, shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
 - Tab bar drawn at the top (22 px). Tabs are text on the bar; the active tab has a lifted background and a line in the `badge` color under it, and the tab under the pointer is highlighted.
 - A tab shows its position, followed by its name (`2: vim`). The name is, in order: the one set with `Ctrl+Shift+R`, the title set by the running program (OSC 0/2, unless it is a path), or the folder of the active pane's working directory (`~` for the home directory). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.
@@ -270,6 +270,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | logging | auto_log | bool | `false` |
 | logging | log_dir | string | `""` (→ `~/.mmterm`) |
 | status_bar | right | string | `""` |
+| general | confirm_close_running | bool | `true` |
 | theme | name | string | `"default"` |
 
 `window.opacity` sets the alpha of the terminal background. Values below `1.0`
@@ -280,6 +281,51 @@ platform-dependent (X11, Wayland, and macOS handle window alpha differently).
 multi-line content: when set to `N > 0`, pasting clipboard text whose newline
 count is `>= N` first shows a confirmation overlay (`[y]` paste, `[n]`/`Esc`
 cancel). The default `0` disables the check, so pastes go through unchanged.
+
+### Closing While a Program Is Running
+
+Closing a pane, closing a tab and quitting ask for confirmation when a program
+other than the shell is running in a pane that would go away, so an editor with
+unsaved work, a build or a remote session is not lost to a stray key.
+
+- A pane is *busy* when the foreground process group of its terminal is not
+  the shell that mmterm started in it. A shell waiting at its prompt is idle;
+  so is one with only background jobs (`cmd &`).
+- **Close pane** (`Ctrl+W q`, menu, command palette): an idle pane closes at
+  once, as before. A busy pane shows
+
+  ```
+  Close pane?
+  vim is still running.
+  [y] Yes   [n / Esc] Cancel
+  ```
+
+  `y` closes the pane; any other key cancels. The pane is closed only if it is
+  still the active one when `y` is pressed.
+- **Close tab** (`Ctrl+Shift+W`, middle click on a tab, menu, command palette):
+  the dialog opens when the tab holds several panes (as before) or any of its
+  panes is busy. Its first line is `Close tab? Its N panes will close.` for
+  several panes and `Close tab?` for one; a busy tab adds the line naming what
+  is running.
+- **Quit** (`Ctrl+Q`, window close): the save-session dialog and the quit
+  confirmation gain the same line when any pane of any tab is busy. With
+  `restore_session = false`, a single idle pane still quits at once, and a
+  single busy pane now shows the quit confirmation.
+- The line names the program when the system reports its name
+  (`vim is still running.`), and is generic otherwise
+  (`A program is still running.`). With several busy panes it names the first
+  and counts the rest (`vim and 2 other programs are still running.`,
+  `3 programs are still running.`).
+- The programs are looked up when the dialog opens; the dialog does not change
+  if one of them ends while it is on screen.
+- A pane whose shell exits on its own closes without asking, as before. If that
+  happens while the close-pane dialog is open, the dialog is dismissed.
+- `general.confirm_close_running = false` turns the check off: closing and
+  quitting then depend only on the number of tabs and panes.
+- Limits: a program the shell replaced itself with (`exec vim`) counts as the
+  shell, and a shell started by hand inside the pane's shell counts as a running
+  program. If the foreground of a pane cannot be determined the pane counts as
+  idle.
 
 ### Themes
 
@@ -638,7 +684,7 @@ platforms `Alt+←/→` send the plain arrow.
 
 | Binding | Action |
 |---|---|
-| `Ctrl+Q` | Quit — shows save-session dialog when `restore_session = true`; otherwise confirmation overlay when multiple tabs/panes are open |
+| `Ctrl+Q` | Quit — shows save-session dialog when `restore_session = true`; otherwise confirmation overlay when multiple tabs/panes are open or a program is running in a pane |
 | `Ctrl+Enter` | Toggle borderless fullscreen |
 | `Ctrl+T` | New tab |
 | `Ctrl+PageUp` | Previous tab |
@@ -646,7 +692,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `Ctrl+PageDown` | Next tab |
 | `Ctrl+Shift+PageUp` | Move tab left |
 | `Ctrl+Shift+PageDown` | Move tab right |
-| `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
+| `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes or a program is running in it; on the last tab it behaves like `Ctrl+Q` |
 | `Ctrl+Shift+R` | Rename tab — `Enter` saves, `Esc` cancels, `Ctrl+V` pastes |
 | `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position (1-indexed) |
 | `Ctrl++` / `Ctrl+=` | Increase font size (active tab) |
@@ -677,7 +723,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `Ctrl+W k` / `↑` | Focus pane above |
 | `Ctrl+W j` / `↓` | Focus pane below |
 | `Ctrl+W w` | Cycle focus to next pane |
-| `Ctrl+W q` | Close active pane |
+| `Ctrl+W q` | Close active pane — asks first when a program is running in it |
 | `Ctrl+W z` | Toggle pane zoom (full-window focus) |
 | `Ctrl+W p` | Enter screenshot mode |
 | `Ctrl+Shift+←/→` | Resize active pane horizontally (5% step) |
