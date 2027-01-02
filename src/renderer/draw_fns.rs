@@ -381,32 +381,26 @@ pub(super) fn draw_scrollbar(
     theme: &ResolvedTheme,
     scale: crate::dpi::Scale,
 ) {
-    if sb_len == 0 {
+    use crate::ui::scrollbar::{Bar, MIN_THUMB_H, THUMB_W};
+    let bar = Bar {
+        rect,
+        rows: grid_rows,
+        sb_len,
+    };
+    // The same geometry decides what a mouse press on the bar does.
+    let Some(thumb) = bar.thumb(
+        scroll_offset,
+        scale.chrome(THUMB_W),
+        scale.chrome(MIN_THUMB_H),
+    ) else {
         return;
-    }
-    let thumb_w = scale.chrome(2);
-    let min_thumb_h = scale.chrome(4) as f32;
-    let [rx, ry, rw, rh] = rect;
-    let scrollbar_x = rx + rw.saturating_sub(thumb_w);
-    let total = sb_len + grid_rows;
-    let thumb_h = ((grid_rows as f32 / total as f32) * rh as f32).max(min_thumb_h) as u32;
-    let scroll_pos = sb_len.saturating_sub(scroll_offset);
-    let thumb_y = ry + ((scroll_pos as f32 / total as f32) * rh as f32) as u32;
+    };
     let color = if scroll_offset == 0 {
         color_u32(theme.scrollbar)
     } else {
         color_u32(theme.palette[4])
     };
-    let clamped_h = thumb_h.min((ry + rh).saturating_sub(thumb_y));
-    fill_rect(
-        buf,
-        buf_width,
-        scrollbar_x,
-        thumb_y,
-        thumb_w,
-        clamped_h,
-        color,
-    );
+    fill_rect(buf, buf_width, thumb.x, thumb.y, thumb.w, thumb.h, color);
 }
 
 #[allow(clippy::too_many_arguments)]

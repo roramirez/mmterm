@@ -213,6 +213,38 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 - `Shift+PageUp` / `Shift+PageDown` — scroll half a screen.
 - `Ctrl+Shift+Home` / `Ctrl+Shift+End` — jump to top / bottom.
 
+Mouse on the scrollbar (the thumb on the right edge of a pane that has
+scrollback):
+
+| Mouse | Effect |
+|---|---|
+| Drag the thumb | Scroll the pane; the thumb follows the pointer, the pane's height standing for the whole history (scrollback plus screen) |
+| Click above the thumb | Scroll one page (the pane's rows) back |
+| Click below the thumb | Scroll one page forward, towards the live view |
+
+- The thumb is 2 px wide; the strip that takes the mouse is the rightmost 8 px
+  of the pane, over its full height.
+- A press on the scrollbar is never forwarded to the program as a mouse
+  report (even when it enabled mouse reporting), never starts a selection and
+  never pastes; this holds for every button, and the release is consumed too.
+  Only the left button scrolls.
+- It works on any visible pane and does not move the focus: a pane can be
+  scrolled while the keyboard stays in another one.
+- One click on the track moves one page; holding the button does not repeat.
+- A drag keeps going when the pointer leaves the strip or the pane, and stops
+  at the top of the scrollback and at the live view. It ends when the button is
+  released.
+- In the active pane a Visual selection follows the content, as it does when
+  scrolling with the keyboard or the wheel.
+- A pane without scrollback has no scrollbar, which includes a program in the
+  alternate screen (`vim`, `less`): presses there are handled as anywhere else
+  in the pane.
+- Where a pane has another pane on its right, the strip overlaps the grab zone
+  of the separator between them: the thumb takes the press, the track above
+  and below it leaves it to the separator (resize).
+- Ignored while a dialog, the config panel or a prompt (rename, search,
+  command palette, screenshot) is open.
+
 ### Scrollback Search
 - Enter Search mode from Normal mode with `/`.
 - Type a pattern to search; matches update live as you type.

@@ -11,6 +11,29 @@ struct TestPane {
     parser: TerminalParser,
 }
 
+#[test]
+fn scroll_to_sets_the_offset_and_clamps_to_the_scrollback() {
+    let mut tp = TestPane::new(20, 4);
+    for i in 0..10 {
+        tp.process(format!("line {i}\r\n").as_bytes());
+    }
+    let sb = tp.pane.grid.read().unwrap().scrollback_len();
+    assert!(sb > 3);
+    tp.pane.scroll_to(3);
+    assert_eq!(tp.pane.scroll_offset, 3);
+    tp.pane.scroll_to(sb + 100);
+    assert_eq!(tp.pane.scroll_offset, sb);
+    tp.pane.scroll_to(0);
+    assert_eq!(tp.pane.scroll_offset, 0);
+}
+
+#[test]
+fn scroll_to_without_scrollback_stays_at_the_live_view() {
+    let mut tp = TestPane::new(20, 4);
+    tp.pane.scroll_to(5);
+    assert_eq!(tp.pane.scroll_offset, 0);
+}
+
 impl TestPane {
     fn new(cols: usize, rows: usize) -> Self {
         let grid = Arc::new(RwLock::new(Grid::with_colors(

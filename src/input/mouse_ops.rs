@@ -1,6 +1,7 @@
 use super::mouse::{self, WheelState};
 use crate::geometry;
 use crate::input::InputMode;
+use crate::ui::scrollbar::{self, Bar, Hit};
 
 use crate::App;
 
@@ -69,6 +70,55 @@ impl App {
         let (tab_h, status_h) = (self.tab_h(), self.status_h());
         let rects = self.tab().layout.rects_scaled(tab_h, status_h);
         geometry::pane_at_pixel(&rects, px, py)
+    }
+
+    /// The panes on screen with the rect each is drawn in: the layout rects,
+    /// or the active pane alone over the whole pane area while zoomed.
+    fn visible_pane_rects(&self) -> Vec<(usize, [u32; 4])> {
+        let (tab_h, status_h) = (self.tab_h(), self.status_h());
+        let tab = self.tab();
+        if tab.zoomed {
+            let (w, h) = self.surface_size;
+            let rect =
+                crate::renderer::views::zoomed_pane_rect(tab.layout.left, w, h, tab_h, status_h);
+            vec![(tab.active, rect)]
+        } else {
+            tab.layout.rects_scaled(tab_h, status_h)
+        }
+    }
+
+    /// The scrollbar of pane `pane_id` as the renderer draws it, with the
+    /// pane's current scroll offset. `None` when the pane has no scrollbar:
+    /// no scrollback, which includes the alternate screen.
+    pub(crate) fn pane_scrollbar(&self, pane_id: usize) -> Option<(Bar, usize)> {
+        let rect = self
+            .visible_pane_rects()
+            .into_iter()
+            .find(|(id, _)| *id == pane_id)?
+            .1;
+        let entry = self.tab().panes.get(&pane_id)?;
+        let grid = entry.pane.grid_read()?;
+        let bar = Bar {
+            rect,
+            rows: grid.rows,
+            sb_len: grid.scrollback.len(),
+        };
+        bar.exists().then_some((bar, entry.pane.scroll_offset))
+    }
+
+    /// The scrollbar under the pixel, if any: the pane, its bar, its scroll
+    /// offset and the part of the bar that was hit.
+    pub(crate) fn scrollbar_at_pixel(&self, px: f64, py: f64) -> Option<(usize, Bar, usize, Hit)> {
+        let rects = self.visible_pane_rects();
+        let pane_id = geometry::pane_at_pixel(&rects, px, py)?;
+        let (bar, offset) = self.pane_scrollbar(pane_id)?;
+        let thumb = bar.thumb(
+            offset,
+            self.scale.chrome(scrollbar::THUMB_W),
+            self.scale.chrome(scrollbar::MIN_THUMB_H),
+        )?;
+        let hit = bar.hit(&thumb, self.scale.chrome(scrollbar::HIT_W), px, py)?;
+        Some((pane_id, bar, offset, hit))
     }
 
     pub(crate) fn pixel_to_cell(&self, pane_id: usize, px: f64, py: f64) -> Option<(usize, usize)> {

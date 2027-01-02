@@ -76,6 +76,15 @@ impl Pane {
         }
     }
 
+    /// Scroll to `offset` lines back from the live view, clamped to the
+    /// scrollback that exists.
+    pub fn scroll_to(&mut self, offset: usize) {
+        let Some(max) = self.grid_read().map(|g| g.scrollback_len()) else {
+            return;
+        };
+        self.scroll_offset = offset.min(max);
+    }
+
     pub fn scroll_bottom(&mut self) {
         self.scroll_offset = 0;
     }

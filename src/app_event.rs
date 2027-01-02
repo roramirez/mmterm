@@ -13,6 +13,7 @@ use crate::input::mouse::{WheelContext, WheelTarget, encode_alt_scroll, wheel_ta
 use crate::input::{InputMode, handle_ctrl_w, handle_key, handle_key_passthrough};
 use crate::search;
 use crate::session;
+use crate::ui::scrollbar::{self, Bar, Drag, Hit};
 use crate::ui::tabs::{self, TabBarButton, TabBarCommand};
 use crate::ui::{SplitDir, command_palette, layout::SeparatorHandle};
 
@@ -662,11 +663,16 @@ impl App {
             self.move_separator_drag(px, py);
             return;
         }
+        if let Some(drag) = self.state.scrollbar_drag {
+            self.move_scrollbar_drag(drag, py);
+            return;
+        }
 
         let hover_sep = self.separator_at_pixel(px as u32, py as u32);
 
         let url = self.url_at_pixel(px, py);
-        let icon = if self.pointer_over_tab_bar() && !self.state.mouse_selecting {
+        let over_chrome = self.pointer_over_tab_bar() || self.scrollbar_under(px, py).is_some();
+        let icon = if over_chrome && !self.state.mouse_selecting {
             CursorIcon::Default
         } else {
             cursor_icon_for_hover(hover_sep.as_ref(), url.is_some())
@@ -684,6 +690,73 @@ impl App {
             self.report_pty_mouse_move(px, py, mouse_mode, mouse_sgr);
         } else if self.state.mouse_selecting {
             self.update_mouse_selection(px, py);
+            self.request_redraw();
+        }
+    }
+
+    /// The scrollbar that would take a press at the pixel: the pane, its bar,
+    /// its scroll offset and the part hit. `None` while a dialog or prompt
+    /// owns the input, or where the separator's grab zone wins.
+    fn scrollbar_under(&self, px: f64, py: f64) -> Option<(usize, Bar, usize, Hit)> {
+        if self.state.tab_bar_mouse_blocked() {
+            return None;
+        }
+        let found = self.scrollbar_at_pixel(px, py)?;
+        let on_separator = self.separator_at_pixel(px as u32, py as u32).is_some();
+        scrollbar::takes_press(found.3, on_separator).then_some(found)
+    }
+
+    /// Handles a button event on a pane's scrollbar. Returns `true` when the
+    /// event was consumed: it is not forwarded to the application, starts no
+    /// selection and does not paste. The pane is scrolled without being
+    /// focused.
+    fn handle_scrollbar_mouse(&mut self, state: ElementState, button: MouseButton) -> bool {
+        if state == ElementState::Released {
+            if self.state.scrollbar_press != Some(button) {
+                return false;
+            }
+            self.state.scrollbar_press = None;
+            self.state.scrollbar_drag = None;
+            return true;
+        }
+        // A selection or separator drag in progress keeps the mouse.
+        if self.state.mouse_selecting
+            || self.state.drag_separator.is_some()
+            || self.state.scrollbar_press.is_some()
+        {
+            return false;
+        }
+        let Some((mx, my)) = self.state.mouse_pos else {
+            return false;
+        };
+        let Some((pane_id, bar, offset, hit)) = self.scrollbar_under(mx, my) else {
+            return false;
+        };
+        self.state.scrollbar_press = Some(button);
+        if button != MouseButton::Left {
+            return true;
+        }
+        if hit == Hit::Thumb {
+            self.state.scrollbar_drag = Some(Drag {
+                pane_id,
+                start_py: my,
+                start_offset: offset,
+            });
+        } else if self
+            .state
+            .scroll_pane_to(pane_id, bar.page_offset(hit, offset))
+        {
+            self.request_redraw();
+        }
+        true
+    }
+
+    fn move_scrollbar_drag(&mut self, drag: Drag, py: f64) {
+        let Some((bar, _)) = self.pane_scrollbar(drag.pane_id) else {
+            return;
+        };
+        let offset = bar.drag_offset(drag.start_offset, py - drag.start_py);
+        if self.state.scroll_pane_to(drag.pane_id, offset) {
             self.request_redraw();
         }
     }
@@ -759,7 +832,8 @@ impl App {
     pub(super) fn update_hovered_tab(&mut self) {
         let live = !self.state.tab_bar_mouse_blocked()
             && !self.state.mouse_selecting
-            && self.state.drag_separator.is_none();
+            && self.state.drag_separator.is_none()
+            && self.state.scrollbar_drag.is_none();
         let hovered = self.state.mouse_pos.and_then(|pos| {
             let along = self.along_tab_bar(pos).max(0.0) as u32;
             tabs::hovered_tab(
@@ -813,9 +887,12 @@ impl App {
         button: MouseButton,
         event_loop: &ActiveEventLoop,
     ) -> bool {
-        // A selection or separator drag that started in a pane ends normally,
-        // even if the button is released over the bar.
-        if self.state.mouse_selecting || self.state.drag_separator.is_some() {
+        // A selection, separator drag or scrollbar press that started in a
+        // pane ends normally, even if the button is released over the bar.
+        if self.state.mouse_selecting
+            || self.state.drag_separator.is_some()
+            || self.state.scrollbar_press.is_some()
+        {
             return false;
         }
         if !self.pointer_over_tab_bar() {
@@ -863,6 +940,9 @@ impl App {
         event_loop: &ActiveEventLoop,
     ) {
         if self.handle_tab_bar_mouse(state, button, event_loop) {
+            return;
+        }
+        if self.handle_scrollbar_mouse(state, button) {
             return;
         }
         if button == MouseButton::Left && self.handle_left_button(state) {
