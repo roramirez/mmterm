@@ -694,6 +694,12 @@ platforms `Alt+←/→` send the plain arrow.
 | `/` | Enter Search mode |
 | `n` | Next search match |
 | `N` | Previous search match |
+| `j` / `k` | Scroll down / up 3 lines |
+| `Ctrl+U` / `Ctrl+D` | Scroll half a page up / down |
+| `Ctrl+F` | Scroll a page down |
+| `PageUp` / `PageDown` | Scroll a page up / down |
+| `gg` / `G` | Scroll to the top of the scrollback / back to the live screen |
+| _count_ | Repeat the following motion (see Counts) |
 | `q` | Quit |
 
 ### Search Mode
@@ -724,8 +730,16 @@ extended with `j`/`k`.
 |---|---|
 | `h/j/k/l` or arrows | Move cursor (scrolls viewport when at boundary) |
 | `w` / `b` / `e` | Start of next word / start of prev word / end of word |
-| `0` / `$` | Start / end of line |
-| `g` / `G` | Top / bottom of viewport |
+| `0` / `$` / `^` | Start of line / end of line / first non-blank character |
+| `f<char>` / `F<char>` | Cursor onto the next / previous `<char>` on the line |
+| `t<char>` / `T<char>` | Cursor just before the next / just after the previous `<char>` on the line |
+| `;` / `,` | Repeat the last character search in the same / opposite direction |
+| `H` / `M` / `L` | Top / middle / bottom row of the viewport (column kept) |
+| `gg` / `G` | Top of the scrollback / bottom of the live screen (column kept) |
+| `Ctrl+U` / `Ctrl+D` | Half a page up / down |
+| `Ctrl+F` / `PageDown` | A page down |
+| `PageUp` | A page up |
+| _count_ | Repeat the following motion (see Counts) |
 | `v` | Set selection anchor at cursor (activates highlight; charwise) |
 | `V` | Visual LINE: anchor a whole-line selection at the cursor |
 | `o` | Swap anchor and cursor (extend from either end) |
@@ -733,9 +747,70 @@ extended with `j`/`k`.
 | `Y` | Yank (copy) the entire line at the cursor, return to Insert mode |
 | `q` / `Escape` | Exit to Insert mode |
 
-Word boundary detection (`w`/`b`/`e`) is implemented in `src/motion.rs`.
+Word boundary detection (`w`/`b`/`e`) is implemented in `src/input/motion.rs`.
 A character is a word char if it is alphanumeric or `_`; everything else is
 punctuation or whitespace.
+
+#### Line motions
+
+- `^` moves to the first cell of the row that is not a space; on an empty row
+  it moves to column 0.
+- `f<char>` / `F<char>` move onto the next / previous occurrence of `<char>`
+  on the cursor's row; `t<char>` / `T<char>` stop one character short of it.
+  The search never leaves the row and never matches the cell under the cursor.
+  When the character is not found the cursor does not move.
+- The target is the next key that types a single character, whatever that key
+  means elsewhere (`fq`, `f;`, `f5`, `f` then Space). Shift is part of the
+  character. `Escape`, a key with `Ctrl` / `Alt` / `Cmd`, or a key that types
+  nothing (arrows, `Enter`) cancels the pending search instead.
+- `;` repeats the last search and `,` runs it in the opposite direction
+  (`,` does not change what `;` repeats). The last search is remembered for
+  the whole session, across tabs. After `t` / `T` the cursor already rests
+  against an occurrence, so a repeat skips that one and goes to the next.
+  With no earlier search `;` and `,` do nothing.
+- A two-column character is one target: it is found on its left half, and
+  `t` / `T` never leave the cursor on its right half.
+- Implemented as pure functions in `src/input/line_motion.rs`.
+
+#### Viewport and scrollback motions
+
+- `H` / `M` / `L` move the cursor to the first, middle (`rows / 2`) and last
+  row of the viewport without scrolling.
+- `Ctrl+U` / `Ctrl+D` move the cursor half a page (`rows / 2`, at least one
+  line) up / down through the text and `Ctrl+F` a whole page down. The
+  viewport scrolls and the cursor keeps its row on screen; once the viewport
+  reaches the top of the scrollback or the live screen, the cursor itself
+  moves the remaining lines and stops at the first / last row.
+- `gg` scrolls to the top of the scrollback and puts the cursor on the first
+  row; `G` returns to the live screen and puts it on the last row.
+- In all of them the anchor follows the text, so an anchored selection grows
+  or shrinks by the lines travelled, and `V-LINE` stays linewise.
+- `Ctrl+B` is not bound to a page motion: it toggles passthrough in every
+  mode. A page up is `PageUp`.
+- In Normal mode there is no cursor: `Ctrl+U` / `Ctrl+D` / `Ctrl+F` and
+  `gg` / `G` only scroll. `H`, `M`, `L`, `^` and the character searches are
+  Visual-only.
+- In Insert mode none of these keys is taken: `Ctrl+U`, `Ctrl+D` and `Ctrl+F`
+  are sent to the shell as before.
+
+#### Counts
+
+- In Normal and Visual mode, digits typed before a key form a count
+  (`1`–`9` start one, `0` continues one; a `0` with no count is still "start
+  of line"). The largest count is 9999; further digits are ignored.
+- A count repeats the motions: `h/j/k/l` and the arrows, `w` / `b` / `e`,
+  `Ctrl+U` / `Ctrl+D` / `Ctrl+F`, `PageUp` / `PageDown` and `n` / `N`.
+  In Normal mode `5j` scrolls five times the `j` step.
+- `3fx` goes to the third `x`, and `3;` / `3,` repeat to the third further
+  occurrence; when the row holds fewer, the cursor does not move.
+- Every other key runs once and uses the count up (`5y` copies once, `5G` is
+  `G`). A count before `gg` is ignored.
+- `Escape` cancels a count, a lone `g` or a pending character search and stays
+  in the mode; pressed again it leaves the mode as usual. Changing tab or
+  leaving Normal / Visual mode also drops them.
+- Digits with `Ctrl`, `Alt` or `Cmd` keep their own meaning (jump to a tab,
+  reset the font size) and are never a count.
+- The pending keys are not shown in the status bar.
 
 ### Passthrough Mode
 

@@ -1,6 +1,7 @@
 use winit::event::{ElementState, KeyEvent, Modifiers};
 use winit::keyboard::{Key, NamedKey};
 
+use super::line_motion::FindKind;
 use super::mode::InputMode;
 
 pub enum Action {
@@ -52,6 +53,25 @@ pub enum Action {
     VisualWordBackward,
     VisualWordEnd,
     VisualYankLine,
+    /// Scroll up by this many lines in Visual mode, carrying the cursor and
+    /// the selection with the text (`Ctrl+U`).
+    VisualScrollUp(usize),
+    /// Scroll down by this many lines in Visual mode (`Ctrl+D`, `Ctrl+F`).
+    VisualScrollDown(usize),
+    /// `gg` in Visual mode: scroll to the top of the scrollback, cursor on the first row.
+    VisualTop,
+    /// `G` in Visual mode: scroll to the live screen, cursor on the last row.
+    VisualBottom,
+    /// `^`: cursor to the first non-blank character of its row.
+    VisualFirstNonBlank,
+    /// `f` / `t` / `F` / `T` and their repeats `;` / `,`: cursor to the
+    /// `count`-th occurrence of `ch` on its row.
+    VisualFind {
+        kind: FindKind,
+        ch: char,
+        count: usize,
+        repeat: bool,
+    },
     ClearScrollback,
     ToggleLog,
     TogglePassthrough,
@@ -187,6 +207,14 @@ pub(crate) fn handle_key_with_cmd(
     {
         return action;
     }
+    if ctrl
+        && !cmd
+        && !alt
+        && !shift
+        && let Some(action) = page_action(key, mode, grid_rows)
+    {
+        return action;
+    }
     let action = handle_key_inner(
         key,
         ctrl || cmd,
@@ -227,6 +255,63 @@ pub(crate) fn cmd_editing_action(key: &Key, mode: &InputMode) -> Option<Action> 
         _ => return None,
     };
     Some(Action::SendToPty(vec![byte]))
+}
+
+/// `Ctrl+U` / `Ctrl+D` (half a page up / down) and `Ctrl+F` (a page down) in
+/// Normal and Visual mode. In every other mode the keys keep their meaning
+/// (in Insert they are sent to the shell).
+pub(crate) fn page_action(key: &Key, mode: &InputMode, grid_rows: usize) -> Option<Action> {
+    let visual = match mode {
+        InputMode::Normal => false,
+        InputMode::Visual { .. } => true,
+        _ => return None,
+    };
+    let Key::Character(s) = key else {
+        return None;
+    };
+    let half = (grid_rows / 2).max(1);
+    let page = grid_rows.max(1);
+    // With Ctrl held a platform may report the control character itself.
+    let (up, lines) = match s.to_lowercase().as_str() {
+        "u" | "\u{15}" => (true, half),
+        "d" | "\u{4}" => (false, half),
+        "f" | "\u{6}" => (false, page),
+        _ => return None,
+    };
+    Some(match (visual, up) {
+        (false, true) => Action::ScrollUp(lines),
+        (false, false) => Action::ScrollDown(lines),
+        (true, true) => Action::VisualScrollUp(lines),
+        (true, false) => Action::VisualScrollDown(lines),
+    })
+}
+
+/// Whether a count typed before the key (`5j`) repeats `action`. Only
+/// motions repeat: scrolling, moving the Visual cursor and walking search
+/// matches. `mode` is the mode the action was produced in.
+pub fn repeats_with_count(action: &Action, mode: &InputMode) -> bool {
+    match action {
+        Action::ScrollUp(_)
+        | Action::ScrollDown(_)
+        | Action::SearchNext
+        | Action::SearchPrev
+        | Action::VisualBoundaryUp(_)
+        | Action::VisualBoundaryDown(_)
+        | Action::VisualScrollUp(_)
+        | Action::VisualScrollDown(_)
+        | Action::VisualWordForward
+        | Action::VisualWordBackward
+        | Action::VisualWordEnd => true,
+        // Moving the cursor, not entering Visual mode.
+        Action::SetMode(InputMode::Visual { .. }) => matches!(mode, InputMode::Visual { .. }),
+        _ => false,
+    }
+}
+
+/// True when Ctrl, Alt or Cmd is held for this key event (Shift, and an
+/// Option press that only composed a character, do not count).
+pub fn command_modifier_held(event: &KeyEvent, modifiers: &Modifiers) -> bool {
+    modifiers.state().control_key() || effective_alt(event, modifiers) || cmd_held(modifiers)
 }
 
 /// Whether Option+←/→ move by word. A macOS convention; elsewhere Alt+arrow
@@ -620,6 +705,7 @@ fn handle_normal(key: &Key, grid_rows: usize) -> Action {
             "N" => Action::SearchPrev,
             "j" => Action::ScrollDown(3),
             "k" => Action::ScrollUp(3),
+            "G" => Action::ScrollToBottom,
             _ => Action::None,
         },
         _ => Action::None,
@@ -666,8 +752,11 @@ fn visual_char_action(
         "j" => visual_down_action(cur_col, cur_row, rows, move_to),
         "0" => move_to(0, cur_row),
         "$" => move_to(cols, cur_row),
-        "g" => move_to(cur_col, 0),
-        "G" => move_to(cur_col, rows),
+        "^" => Action::VisualFirstNonBlank,
+        "H" => move_to(cur_col, 0),
+        "M" => move_to(cur_col, rows / 2),
+        "L" => move_to(cur_col, rows),
+        "G" => Action::VisualBottom,
         "w" => Action::VisualWordForward,
         "b" => Action::VisualWordBackward,
         "e" => Action::VisualWordEnd,

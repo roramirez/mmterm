@@ -93,6 +93,8 @@ pub struct AppState {
     pub cursor_blink: bool,
     pub blink_last: Instant,
     pub ctrl_w_pending: bool,
+    /// Keys of an unfinished Normal / Visual motion (count, `g`, `f<char>`).
+    pub motion_input: crate::input::motion_keys::MotionInput,
     pub quit_pending: bool,
     /// The "close this tab and its panes?" dialog is open for the active tab.
     pub close_tab_pending: bool,
@@ -166,6 +168,7 @@ impl AppState {
             cursor_blink: true,
             blink_last: Instant::now(),
             ctrl_w_pending: false,
+            motion_input: Default::default(),
             quit_pending: false,
             close_tab_pending: false,
             tab_wheel_last: None,
@@ -253,6 +256,7 @@ impl AppState {
     /// global `search_matches`/`search_current` describe only the active tab's
     /// grid, so drop them; recompute if the newly-focused tab is in Search mode.
     pub(crate) fn on_active_tab_changed(&mut self) {
+        self.motion_input.reset();
         self.search_matches.clear();
         self.search_current = 0;
         if matches!(self.mode(), InputMode::Search { .. }) {
@@ -614,9 +618,61 @@ impl AppState {
             }
             Action::VisualWordEnd => self.move_visual_cursor(crate::input::motion::word_end),
             Action::VisualYankLine => self.do_visual_yank_line(),
+            Action::VisualFirstNonBlank => {
+                self.move_visual_cursor(crate::input::line_motion::first_non_blank)
+            }
+            Action::VisualFind {
+                kind,
+                ch,
+                count,
+                repeat,
+            } => self.move_visual_cursor(|grid, offset, col, row| {
+                let found = crate::input::line_motion::find_char(
+                    grid, offset, col, row, kind, ch, count, repeat,
+                );
+                (found.unwrap_or(col), row)
+            }),
+            Action::VisualScrollUp(n) => self.visual_scroll(true, n),
+            Action::VisualScrollDown(n) => self.visual_scroll(false, n),
+            Action::VisualTop => {
+                let n = self.active_scroll_span();
+                self.visual_scroll(true, n);
+            }
+            Action::VisualBottom => {
+                let n = self.active_scroll_span();
+                self.visual_scroll(false, n);
+            }
             _ => {}
         }
         vec![AppEffect::Redraw]
+    }
+
+    /// A distance that reaches either end of the scrollback from anywhere,
+    /// cursor row included.
+    fn active_scroll_span(&self) -> usize {
+        self.active_entry()
+            .and_then(|e| e.pane.grid_read().map(|g| g.scrollback_len() + g.rows))
+            .unwrap_or(0)
+    }
+
+    /// Move the Visual cursor `n` lines up or down through the text, scrolling
+    /// the viewport to do it: the cursor keeps its viewport row while the
+    /// viewport can scroll, and walks towards the edge for the lines that are
+    /// left once the scrollback ends. The anchor follows the text.
+    fn visual_scroll(&mut self, up: bool, n: usize) {
+        let grid_rows = self.active_grid_rows();
+        let Some(e) = self.active_entry_mut() else {
+            return;
+        };
+        let before = e.pane.scroll_offset;
+        if up {
+            e.pane.scroll_up(n);
+        } else {
+            e.pane.scroll_down(n);
+        }
+        let scrolled = e.pane.scroll_offset.abs_diff(before);
+        let moved = self.mode().visual_moved_lines(up, n, scrolled, grid_rows);
+        self.set_mode(moved);
     }
 
     fn visual_boundary_scroll_up(&mut self, n: usize) {
@@ -787,7 +843,13 @@ impl AppState {
             | Action::VisualWordForward
             | Action::VisualWordBackward
             | Action::VisualWordEnd
-            | Action::VisualYankLine => self.dispatch_visual_action(action),
+            | Action::VisualYankLine
+            | Action::VisualFirstNonBlank
+            | Action::VisualFind { .. }
+            | Action::VisualScrollUp(_)
+            | Action::VisualScrollDown(_)
+            | Action::VisualTop
+            | Action::VisualBottom => self.dispatch_visual_action(action),
             Action::VisualBoundaryUp(n) => {
                 self.visual_boundary_scroll_up(n);
                 vec![AppEffect::Redraw]

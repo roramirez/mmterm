@@ -33,6 +33,8 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/theme_ops.rs` | `impl App` — `show_theme`, `reload_theme_if_changed`, `reseed_pane_palettes` |
 | `src/terminal/grid_theme.rs` | `impl Grid` — `retheme`: re-color cells, scrollback and saved screen on theme change |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
+| `src/input/line_motion.rs` | `first_non_blank`, `find_char`, `FindKind` — Visual mode `^`, `f`/`t`/`F`/`T` (pure, stay on the cursor's row) |
+| `src/input/motion_keys.rs` | `MotionInput`, `KeyOutcome` — multi-key motions of Normal / Visual mode: counts, `gg`, `f<char>`, `;` / `,` |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
 | `src/input/drop.rs` | dropped files: `shell_quote_bytes`, `quote_path`, `drop_target` (pure) and `App::handle_dropped_file` |
@@ -72,6 +74,18 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - Renderer `is_cursor`: in Visual mode uses `cur_col/cur_row` with `blink_visible` (not PTY cursor)
 - Renderer `selection_range`: only `Some(...)` when `anchored == true`
 - Coordinates are viewport-relative (0..grid.rows); `selected_text` uses `scroll_offset` to read scrollback
+
+## Normal / Visual Motions (implemented)
+
+- `handle_key` is stateless; keys that span several presses go through `AppState.motion_input: MotionInput` (`src/input/motion_keys.rs`) first. `App::handle_keyboard_input` calls `MotionInput::feed(key, modified, mode)` on every press after the overlays and gets a `KeyOutcome`: `Consumed` (part of an unfinished sequence), `Act(action)` (sequence complete) or `Pass(n)` (run `handle_key` as usual, `n` times)
+- `feed` only takes keys in Normal and Visual mode, never with Ctrl / Alt / Cmd held, and ignores bare modifier key presses (Shift between `f` and `X`); any other mode drops the pending keys, and so does `on_active_tab_changed`
+- counts: `Pass(n)` re-runs `handle_key` against the updated mode while `keybindings::repeats_with_count(&action, mode)` holds (scroll, Visual cursor moves, word motions, search next/prev); anything else runs once. Add new repeatable motions to `repeats_with_count`
+- `gg` → `Action::VisualTop` (Visual) / `Action::ScrollToTop` (Normal); `G` is a plain key → `Action::VisualBottom` / `Action::ScrollToBottom`; a lone `g` does nothing
+- `f`/`t`/`F`/`T` + char → `Action::VisualFind { kind, ch, count, repeat: false }`; `;` / `,` → the same action with `repeat: true` (and `kind.reversed()` for `,`), built from `MotionInput.last_find`; `line_motion::find_char` returns `None` when there is no such occurrence and the cursor stays
+- `^` → `Action::VisualFirstNonBlank`; `H` / `M` / `L` are plain `SetMode(Visual{..})` moves built by `move_to` in `handle_visual`
+- `Ctrl+U` / `Ctrl+D` / `Ctrl+F` → `keybindings::page_action` (called from `handle_key_with_cmd`, real Ctrl only, not Cmd): `ScrollUp/Down(n)` in Normal, `VisualScrollUp/Down(n)` in Visual; `None` in every other mode so Insert still sends them to the PTY. `Ctrl+B` stays passthrough
+- `AppState::visual_scroll(up, n)` scrolls the pane and applies `InputMode::visual_moved_lines(up, n, scrolled, grid_rows)` (`src/input/mode.rs`, pure): the anchor shifts by the lines actually scrolled, the cursor keeps its row and walks the remainder; `VisualTop` / `VisualBottom` call it with `scrollback_len + rows`
+- wide characters: the right half of a two-column cell holds a blank, so `line_motion` recognises it by the wide character on its left (`is_wide_tail`); it is never matched and never landed on
 
 ## Scrollback Search (implemented)
 
@@ -251,6 +265,8 @@ pub enum Action {
     VisualWordForward, VisualWordBackward, VisualWordEnd,
     VisualYankLine,
     VisualBoundaryUp(usize), VisualBoundaryDown(usize),
+    VisualScrollUp(usize), VisualScrollDown(usize), VisualTop, VisualBottom,
+    VisualFirstNonBlank, VisualFind { kind, ch, count, repeat },
     ZoomPane,
     Quit, QuitSaveSession, QuitNoSave, None,
 }

@@ -24,8 +24,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - switch tabs from the command palette: every open tab is listed after the commands, so typing its name or `tab 3` and pressing Enter jumps to it
 - `--new-theme <name>` creates a theme file from the current theme, ready to edit
 - re-apply the active theme to all tabs whenever its file is saved, so a custom theme can be tuned live from an editor
+- add motions to Normal and Visual mode: `Ctrl+U` / `Ctrl+D` half a page, `Ctrl+F` a page down, `gg` / `G` top of the scrollback / live screen, and a count before a motion (`5j`, `3w`); in Visual mode also `H` / `M` / `L` for the top / middle / bottom row, `^` for the first non-blank character, and `f` / `t` / `F` / `T` to find a character on the line with `;` and `,` to repeat
 
 ### Changed
+- in Visual mode `g` alone no longer moves the cursor and `G` goes to the bottom of the live screen instead of the bottom of the viewport: use `H` / `L` for the viewport, `gg` / `G` for the scrollback
 - restyle the tab bar to match the tab sidebar: tabs are text on the bar, the active tab has a lifted background and an accent line under it, the tab under the pointer is highlighted, and output and bell show as a round dot right of the name
 - restyle the tab sidebar as a list: taller rows, the tab number in its own column, an accent bar and a lifted background on the active tab, a highlight under the pointer, a round dot for output and bell, and a red left edge for a failed command
 - move the macOS menu bar to objc2 0.6 (objc2-foundation and objc2-app-kit 0.3)

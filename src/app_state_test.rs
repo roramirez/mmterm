@@ -2048,3 +2048,65 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Visual motions without a pane ─────────────────────────────────────────
+
+fn linewise_visual() -> InputMode {
+    InputMode::Visual {
+        start_col: 2,
+        start_row: 6,
+        cur_col: 4,
+        cur_row: 9,
+        anchored: true,
+        linewise: true,
+    }
+}
+
+#[test]
+fn new_visual_motions_without_a_pane_keep_the_mode_and_redraw() {
+    use crate::input::line_motion::FindKind;
+    let actions: [fn() -> Action; 6] = [
+        || Action::VisualFirstNonBlank,
+        || Action::VisualFind {
+            kind: FindKind::Forward,
+            ch: 'x',
+            count: 2,
+            repeat: false,
+        },
+        || Action::VisualScrollUp(12),
+        || Action::VisualScrollDown(12),
+        || Action::VisualTop,
+        || Action::VisualBottom,
+    ];
+    for action in actions {
+        let mut s = make_state_with_tabs(1);
+        s.set_mode(linewise_visual());
+        let effects = s.dispatch_action(action());
+        assert!(matches!(effects.as_slice(), [AppEffect::Redraw]));
+        assert_eq!(s.mode(), &linewise_visual());
+    }
+}
+
+#[test]
+fn new_visual_motions_with_no_tab_do_not_panic() {
+    let mut s = make_state();
+    s.dispatch_action(Action::VisualTop);
+    s.dispatch_action(Action::VisualBottom);
+    s.dispatch_action(Action::VisualScrollUp(3));
+    s.dispatch_action(Action::VisualFirstNonBlank);
+    assert!(matches!(s.mode(), InputMode::Insert));
+}
+
+#[test]
+fn switching_tabs_drops_an_unfinished_motion() {
+    use winit::keyboard::SmolStr;
+    let mut s = make_state_with_tabs(2);
+    s.active_tab = 0;
+    s.set_mode(InputMode::Normal);
+    let mode = s.mode().clone();
+    s.motion_input
+        .feed(&Key::Character(SmolStr::new("5")), false, &mode);
+    assert!(s.motion_input.is_pending());
+    s.next_tab();
+    assert!(!s.motion_input.is_pending());
+}
