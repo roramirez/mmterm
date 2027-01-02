@@ -717,3 +717,173 @@ fn left_inset_wider_than_the_window_leaves_no_width() {
     let rects = layout.rects_scaled(0, STATUS_BAR_H);
     assert_eq!(rects[0].1[2], 0);
 }
+
+// ── Equalize ──────────────────────────────────────────────────────────────────
+
+fn rect_of(layout: &Layout, id: usize) -> [u32; 4] {
+    layout
+        .rects()
+        .iter()
+        .find(|(pid, _)| *pid == id)
+        .map(|(_, r)| *r)
+        .expect("pane in layout")
+}
+
+/// Sizes of `ids` along one axis (2 = width, 3 = height) differ by at most
+/// the pixels lost to rounding and separators.
+fn assert_even(layout: &Layout, ids: &[usize], axis: usize) {
+    let sizes: Vec<u32> = ids.iter().map(|id| rect_of(layout, *id)[axis]).collect();
+    let min = sizes.iter().min().copied().unwrap_or(0);
+    let max = sizes.iter().max().copied().unwrap_or(0);
+    assert!(max - min <= 3, "uneven sizes: {sizes:?}");
+}
+
+#[test]
+fn equalize_single_pane_is_noop() {
+    let mut layout = Layout::new(0, W, H);
+    let before = layout.rects();
+    layout.equalize();
+    assert_eq!(layout.rects(), before);
+    assert_eq!(layout.leaves(), vec![0]);
+}
+
+#[test]
+fn equalize_two_panes_resets_a_moved_separator() {
+    let mut layout = Layout::new(0, W, H);
+    layout.split(0, 1, SplitDir::H);
+    for _ in 0..5 {
+        layout.nudge_pane(0, true, NUDGE_STEP);
+    }
+    assert!(rect_of(&layout, 0)[2] > rect_of(&layout, 1)[2] + 100);
+    layout.equalize();
+    assert_even(&layout, &[0, 1], 2);
+}
+
+#[test]
+fn equalize_three_side_by_side_gives_thirds_right_leaning_chain() {
+    // H{ 0, H{ 1, 2 } }: without weighting this is 50/25/25.
+    let mut layout = Layout::new(0, W, H);
+    layout.split(0, 1, SplitDir::H);
+    layout.split(1, 2, SplitDir::H);
+    layout.equalize();
+    assert_even(&layout, &[0, 1, 2], 2);
+    assert!(rect_of(&layout, 0)[2].abs_diff(W / 3) <= 2);
+}
+
+#[test]
+fn equalize_three_side_by_side_gives_thirds_left_leaning_chain() {
+    // H{ H{ 0, 2 }, 1 }
+    let mut layout = Layout::new(0, W, H);
+    layout.split(0, 1, SplitDir::H);
+    layout.split(0, 2, SplitDir::H);
+    layout.equalize();
+    assert_even(&layout, &[0, 1, 2], 2);
+}
+
+#[test]
+fn equalize_four_stacked_gives_quarters() {
+    let mut layout = Layout::new(0, W, H);
+    layout.split(0, 1, SplitDir::V);
+    layout.split(1, 2, SplitDir::V);
+    layout.split(2, 3, SplitDir::V);
+    layout.equalize();
+    assert_even(&layout, &[0, 1, 2, 3], 3);
+}
+
+#[test]
+fn equalize_stacked_column_counts_as_one_slot() {
+    // H{ V{ 0, 2 }, 1 }: two columns in halves, left column in two halves.
+    let mut layout = Layout::new(0, W, H);
+    layout.split(0, 1, SplitDir::H);
+    layout.split(0, 2, SplitDir::V);
+    layout.nudge_pane(1, true, NUDGE_STEP * 4.0);
+    layout.nudge_pane(0, false, -NUDGE_STEP * 4.0);
+    layout.equalize();
+    assert_even(&layout, &[0, 1], 2);
+    assert_eq!(rect_of(&layout, 0)[2], rect_of(&layout, 2)[2]);
+    assert_even(&layout, &[0, 2], 3);
+}
+
+#[test]
+fn equalize_nested_mixed_directions_weights_by_widest_side() {
+    // H{ V{ H{ 0, 3 }, 2 }, 1 }: the left block holds two panes side by side
+    // on top, so it takes two of the three columns.
+    let mut layout = Layout::new(0, W, H);
+    layout.split(0, 1, SplitDir::H);
+    layout.split(0, 2, SplitDir::V);
+    layout.split(0, 3, SplitDir::H);
+    layout.equalize();
+    assert_even(&layout, &[0, 3, 1], 2);
+    assert!(rect_of(&layout, 2)[2].abs_diff(2 * W / 3) <= 2);
+    assert_even(&layout, &[0, 2], 3);
+    // Pane 1 spans the full height.
+    assert_eq!(
+        rect_of(&layout, 1)[3],
+        layout.usable_h_for(TAB_BAR_H, STATUS_BAR_H)
+    );
+}
+
+#[test]
+fn equalize_grid_of_four() {
+    // H{ V{ 0, 2 }, V{ 1, 3 } }
+    let mut layout = Layout::new(0, W, H);
+    layout.split(0, 1, SplitDir::H);
+    layout.split(0, 2, SplitDir::V);
+    layout.split(1, 3, SplitDir::V);
+    layout.nudge_pane(0, true, NUDGE_STEP * 3.0);
+    layout.nudge_pane(1, false, NUDGE_STEP * 3.0);
+    layout.equalize();
+    assert_even(&layout, &[0, 1, 2, 3], 2);
+    assert_even(&layout, &[0, 1, 2, 3], 3);
+}
+
+#[test]
+fn equalize_keeps_panes_ids_and_order() {
+    let mut layout = Layout::new(0, W, H);
+    layout.split(0, 1, SplitDir::H);
+    layout.split(1, 2, SplitDir::V);
+    let before = layout.leaves();
+    layout.equalize();
+    assert_eq!(layout.leaves(), before);
+    assert_eq!(layout.separators().len(), 2);
+}
+
+#[test]
+fn equalize_is_idempotent() {
+    let mut layout = Layout::new(0, W, H);
+    layout.split(0, 1, SplitDir::H);
+    layout.split(1, 2, SplitDir::H);
+    layout.split(0, 3, SplitDir::V);
+    layout.equalize();
+    let once = layout.rects();
+    layout.equalize();
+    assert_eq!(layout.rects(), once);
+}
+
+#[test]
+fn equalize_a_long_run_is_even_below_the_manual_resize_minimum() {
+    // Twelve panes in a row: the outer split needs 1/12, below the 10%
+    // minimum of a manual resize.
+    let mut layout = Layout::new(0, 2400, H);
+    for id in 1..12 {
+        layout.split(id - 1, id, SplitDir::H);
+    }
+    layout.equalize();
+    let ids: Vec<usize> = (0..12).collect();
+    let sizes: Vec<u32> = ids.iter().map(|id| rect_of(&layout, *id)[2]).collect();
+    let min = sizes.iter().min().copied().unwrap_or(0);
+    let max = sizes.iter().max().copied().unwrap_or(0);
+    // Rounding and the 1 px separators accumulate down the chain.
+    assert!(max - min <= 12, "uneven sizes: {sizes:?}");
+    assert!(max < 2400 / 10);
+}
+
+#[test]
+fn equalize_respects_the_left_inset() {
+    let mut layout = Layout::new(0, W, H).with_left(SIDE_TABS_W);
+    layout.split(0, 1, SplitDir::H);
+    layout.split(1, 2, SplitDir::H);
+    layout.equalize();
+    assert_eq!(rect_of(&layout, 0)[0], SIDE_TABS_W);
+    assert_even(&layout, &[0, 1, 2], 2);
+}

@@ -282,6 +282,7 @@ They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC 
 | `Ctrl+W w` | Cycle focus |
 | `Ctrl+W q` | Close pane — on the last pane of the last tab it behaves like `Ctrl+Q` |
 | `Ctrl+W z` | Toggle pane zoom |
+| `Ctrl+W =` | Equalize panes — every pane along a split direction gets the same share |
 | `Ctrl+W p` | Enter screenshot mode |
 | `Ctrl+Shift+←/→` | Grow/shrink active pane horizontally |
 | `Ctrl+Shift+↑/↓` | Grow/shrink active pane vertically |

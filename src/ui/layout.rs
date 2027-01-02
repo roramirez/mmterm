@@ -221,6 +221,34 @@ impl Node {
         false
     }
 
+    /// How many equal slots this node needs along `along`: a leaf is one
+    /// slot, a split in the same direction adds its sides up, and a split in
+    /// the other direction is as wide as its widest side.
+    fn slots(&self, along: SplitDir) -> usize {
+        match self {
+            Node::Leaf(_) => 1,
+            Node::Split { dir, a, b, .. } => {
+                let (sa, sb) = (a.slots(along), b.slots(along));
+                if same_dir(*dir, along) {
+                    sa + sb
+                } else {
+                    sa.max(sb)
+                }
+            }
+        }
+    }
+
+    /// Set every split's ratio to the share of slots on its first side.
+    fn equalize(&mut self) {
+        let Node::Split { dir, ratio, a, b } = self else {
+            return;
+        };
+        let (sa, sb) = (a.slots(*dir), b.slots(*dir));
+        *ratio = sa as f32 / (sa + sb) as f32;
+        a.equalize();
+        b.equalize();
+    }
+
     fn split_leaf(&mut self, target: usize, new_id: usize, dir: SplitDir) -> bool {
         match self {
             Node::Leaf(id) if *id == target => {
@@ -254,6 +282,13 @@ impl Node {
             }
         }
     }
+}
+
+fn same_dir(a: SplitDir, b: SplitDir) -> bool {
+    matches!(
+        (a, b),
+        (SplitDir::H, SplitDir::H) | (SplitDir::V, SplitDir::V)
+    )
 }
 
 fn apply_child_remove(
@@ -420,6 +455,19 @@ impl Layout {
     /// the horizontal (`split_h = true`) or vertical axis.
     pub fn nudge_pane(&mut self, pane_id: usize, split_h: bool, delta: f32) {
         self.root.nudge(pane_id, split_h, delta);
+    }
+
+    /// Give every pane along a split direction the same share of space.
+    ///
+    /// Each split's ratio becomes the share of slots on its first side, where
+    /// a pane is one slot, a split in the same direction needs the slots of
+    /// both sides and a split in the other direction needs as many as its
+    /// widest side. Three panes side by side end at one third each, whatever
+    /// order they were split in. The ratios are not held to the 0.1–0.9
+    /// limits of a manual resize: a long run of panes needs smaller ones to
+    /// come out even. No-op when there is only one pane.
+    pub fn equalize(&mut self) {
+        self.root.equalize();
     }
 
     /// Rotate pane IDs within the layout tree in DFS order.

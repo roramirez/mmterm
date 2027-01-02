@@ -80,6 +80,21 @@ fn ctrl_w_uppercase_r_rotates_backward() {
 }
 
 #[test]
+fn ctrl_w_equals_equalizes_panes() {
+    assert!(matches!(
+        ctrl_w_action(&char_key("=")),
+        Action::EqualizePanes
+    ));
+}
+
+#[test]
+fn ctrl_w_plus_and_minus_do_not_equalize() {
+    // Shift+= arrives as "+": only the plain key is bound.
+    assert!(matches!(ctrl_w_action(&char_key("+")), Action::None));
+    assert!(matches!(ctrl_w_action(&char_key("-")), Action::None));
+}
+
+#[test]
 fn ctrl_w_uppercase_v_splits_horizontal() {
     assert!(matches!(ctrl_w_action(&char_key("V")), Action::SplitH));
 }

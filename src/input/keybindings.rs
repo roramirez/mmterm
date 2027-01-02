@@ -24,6 +24,7 @@ pub enum Action {
     ZoomPane,
     RotatePanesForward,
     RotatePanesBackward,
+    EqualizePanes,
     ToggleFullscreen,
     CtrlWPrefix,
     OpenConfig,
@@ -476,6 +477,7 @@ pub(crate) fn ctrl_w_action(key: &Key) -> Action {
                 "z" => Action::ZoomPane,
                 "r" => Action::RotatePanesForward,
                 "p" => Action::ScreenshotOpen,
+                "=" => Action::EqualizePanes,
                 _ => Action::None,
             }
         }
