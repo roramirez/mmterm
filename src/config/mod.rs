@@ -57,6 +57,10 @@ pub struct GeneralConfig {
     pub screenshot_dir: String,
     #[serde(default)]
     pub visual_bell: bool,
+    /// Ask the window system for attention when the bell rings while the
+    /// window is not focused.
+    #[serde(default = "default_true")]
+    pub bell_attention: bool,
     #[serde(default = "default_true")]
     pub auto_update_check: bool,
     #[serde(default)]
@@ -73,6 +77,7 @@ impl Default for GeneralConfig {
             restore_session: default_true(),
             screenshot_dir: default_screenshot_dir(),
             visual_bell: false,
+            bell_attention: default_true(),
             auto_update_check: default_true(),
             auto_update_install: false,
             shell_integration: default_true(),

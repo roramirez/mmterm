@@ -549,6 +549,22 @@ BEL (`0x07`) received from the PTY triggers a brief visual indicator.
 visual_bell = false   # set to true to also flash the screen background
 ```
 
+#### Bell attention
+
+When a bell fires while the mmterm window does not have keyboard focus, mmterm asks the window system for attention (`Window::request_user_attention(Some(UserAttentionType::Informational))`): the Dock icon bounces once on macOS, the taskbar entry flashes on Windows, and the urgency hint is set on X11. On Wayland it needs the compositor's activation protocol; without it nothing happens.
+
+- Only a bell that fires counts: a BEL dropped by the 500 ms cooldown makes no request, so a stream of bells asks at most once per cooldown per tab.
+- The tab the bell comes from does not matter (active or background tab, any pane); only the window focus does.
+- Nothing is requested while the window is focused.
+- When the window gains focus the request is cleared (`request_user_attention(None)`).
+- `bell_attention = false` turns it off; the status bar dot, the tab marker and `visual_bell` are unaffected.
+- The decision is the pure function `drain::bell_wants_attention(enabled, window_focused, bell_fired)`; `trigger_bell` returns whether the bell fired.
+
+```toml
+[general]
+bell_attention = true   # set to false to never ask for attention on a bell
+```
+
 ### Clipboard
 - `Ctrl+Shift+V` — paste from host clipboard (bracketed paste).
 - `Ctrl+Shift+C` — copy selection.

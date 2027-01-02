@@ -350,6 +350,11 @@ impl App {
     pub(crate) fn handle_focus_changed(&mut self, gained: bool) {
         if gained {
             self.state.swallow_next_tab = true;
+            // Drop an attention request left by a bell that rang while the
+            // window was in the background.
+            if let Some(window) = self.window.as_ref() {
+                window.request_user_attention(None);
+            }
         } else {
             self.modifiers = Modifiers::default();
         }

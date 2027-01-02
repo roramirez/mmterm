@@ -37,6 +37,7 @@ const F_OPACITY: usize = 41;
 const F_CURSOR_STYLE: usize = 42;
 const F_PASTE_CONFIRM: usize = 43;
 const F_TAB_POSITION: usize = 44;
+const F_BELL_ATTENTION: usize = 45;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -335,6 +336,13 @@ impl ConfigPanel {
                 _ => "top".into(),
             },
             kind: FieldKind::Select(vec!["top".into(), "left".into()]),
+            section: None,
+        });
+        fields.push(Field {
+            label: "Bell Attention",
+            hint: "ask for attention (Dock / taskbar) on BEL while the window is unfocused",
+            value: cfg.general.bell_attention.to_string(),
+            kind: FieldKind::Bool,
             section: None,
         });
 
@@ -716,6 +724,10 @@ impl ConfigPanel {
             .parse::<bool>()
             .map_err(|_| "Invalid visual_bell — use true or false")?;
 
+        let bell_attention = get(F_BELL_ATTENTION)
+            .parse::<bool>()
+            .map_err(|_| "Invalid bell_attention — use true or false")?;
+
         let auto_update_check = get(F_AUTO_UPDATE_CHECK)
             .parse::<bool>()
             .map_err(|_| "Invalid auto_update_check — use true or false")?;
@@ -767,6 +779,7 @@ impl ConfigPanel {
                 restore_session,
                 screenshot_dir,
                 visual_bell,
+                bell_attention,
                 auto_update_check,
                 auto_update_install,
                 shell_integration,

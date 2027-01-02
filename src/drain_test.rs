@@ -407,3 +407,77 @@ fn bell_flags_inactive_tab() {
     assert!(app.state.tabs[1].has_bell);
     assert!(!app.state.tabs[0].has_bell);
 }
+
+// ── bell attention ───────────────────────────────────────────────────────────
+
+#[test]
+fn trigger_bell_reports_whether_the_bell_fired() {
+    use std::time::{Duration, Instant};
+    let mut tab = make_tab();
+    let t0 = Instant::now();
+
+    assert!(super::trigger_bell(&mut tab, t0), "first bell fires");
+    assert!(
+        !super::trigger_bell(&mut tab, t0 + Duration::from_millis(100)),
+        "a bell inside the 500 ms cooldown is dropped"
+    );
+    assert!(
+        !super::trigger_bell(&mut tab, t0 + Duration::from_millis(499)),
+        "still inside the cooldown"
+    );
+    assert!(
+        super::trigger_bell(&mut tab, t0 + Duration::from_millis(500)),
+        "the bell fires again once the cooldown is over"
+    );
+}
+
+#[test]
+fn dropped_bell_does_not_extend_the_cooldown() {
+    use std::time::{Duration, Instant};
+    let mut tab = make_tab();
+    let t0 = Instant::now();
+    super::trigger_bell(&mut tab, t0);
+    super::trigger_bell(&mut tab, t0 + Duration::from_millis(400));
+    assert_eq!(
+        tab.bell_cooldown_until,
+        Some(t0 + Duration::from_millis(500))
+    );
+}
+
+#[test]
+fn bell_wants_attention_truth_table() {
+    use super::bell_wants_attention;
+    // (enabled, window_focused, bell_fired) → request
+    let cases = [
+        (true, false, true, true),
+        (true, true, true, false),   // window in front: nothing to ask for
+        (true, false, false, false), // dropped by the cooldown
+        (true, true, false, false),
+        (false, false, true, false), // option off
+        (false, true, true, false),
+        (false, false, false, false),
+        (false, true, false, false),
+    ];
+    for (enabled, focused, fired, want) in cases {
+        assert_eq!(
+            bell_wants_attention(enabled, focused, fired),
+            want,
+            "enabled={enabled} focused={focused} fired={fired}"
+        );
+    }
+}
+
+#[test]
+fn stream_of_bells_asks_for_attention_once_per_cooldown() {
+    use std::time::{Duration, Instant};
+    let mut tab = make_tab();
+    let t0 = Instant::now();
+    // One BEL every 50 ms for a second, window unfocused, option on.
+    let requests = (0..20)
+        .filter(|i| {
+            let fired = super::trigger_bell(&mut tab, t0 + Duration::from_millis(50 * i));
+            super::bell_wants_attention(true, false, fired)
+        })
+        .count();
+    assert_eq!(requests, 2, "at 0 ms and at 500 ms");
+}
