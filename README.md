@@ -155,6 +155,10 @@ On first run, a config file is created at:
 Themes, saved sessions and the search history live in the same directory. Paths written as
 `~/.config/mmterm/…` elsewhere in this document are under `~/Library/Application Support/mmterm/` on macOS.
 
+Edits to the file are picked up while mmterm is running, within about a second — no restart needed.
+If the file does not parse, mmterm keeps the current settings and logs a warning. While the config
+panel (`Ctrl+,`) is open the reload waits until it is closed. With `--scope`, the scope keeps its own theme.
+
 ```toml
 [font]
 family = "Noto Sans Mono"

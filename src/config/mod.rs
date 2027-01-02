@@ -1,3 +1,4 @@
+pub mod reload;
 pub mod tui_config;
 
 use serde::{Deserialize, Serialize};
@@ -280,12 +281,18 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Parse the contents of a config file, applying the same clamps as `load`.
+    pub fn parse(raw: &str) -> Result<Self, toml::de::Error> {
+        let mut cfg = toml::from_str::<Config>(raw)?;
+        cfg.terminal.scrollback_lines = cfg.terminal.scrollback_lines.max(100);
+        Ok(cfg)
+    }
+
     pub fn load() -> Self {
         let path = config_path();
         match std::fs::read_to_string(&path) {
-            Ok(raw) => match toml::from_str::<Config>(&raw) {
-                Ok(mut cfg) => {
-                    cfg.terminal.scrollback_lines = cfg.terminal.scrollback_lines.max(100);
+            Ok(raw) => match Self::parse(&raw) {
+                Ok(cfg) => {
                     log::info!("Loaded config from {}", path.display());
                     cfg
                 }
@@ -325,7 +332,8 @@ impl Config {
     }
 }
 
-fn config_path() -> PathBuf {
+/// Where `config.toml` lives (`dirs_next::config_dir()/mmterm/config.toml`).
+pub fn config_path() -> PathBuf {
     dirs_next::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("mmterm")

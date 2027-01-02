@@ -89,6 +89,9 @@ struct App {
     scale: crate::dpi::Scale,
     /// Sub-line remainder of trackpad (pixel) scrolling, carried between events.
     scroll_accum: crate::input::mouse::ScrollAccumulator,
+    /// Notices edits made to `config.toml` outside mmterm (polled from
+    /// `about_to_wait`).
+    config_watch: config::reload::ConfigWatch,
     /// Set when startup could not finish (no window, no surface, no shell) and
     /// an exit is pending; `run()` turns it into the process exit status.
     fatal_error: Option<startup::FatalError>,
@@ -142,6 +145,10 @@ impl App {
             update_apply_rx: None,
             scale: crate::dpi::Scale::new(1.0),
             scroll_accum: Default::default(),
+            config_watch: config::reload::ConfigWatch::new(
+                config::config_path(),
+                std::time::Instant::now(),
+            ),
             fatal_error: None,
             theme_watch,
         }

@@ -26,6 +26,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/ui/pane.rs` | `Pane` — scroll offset, selection, cursor |
 | `src/config/mod.rs` | `Config`, `*Config` structs — TOML load/save |
 | `src/config/tui_config.rs` | `ConfigPanel`, `Field` — in-process config editor |
+| `src/config/reload.rs` | `ConfigWatch`, `FileStamp`, `reload_decision` — pick up `config.toml` edited outside mmterm |
 | `src/session/mod.rs` | `SavedSession`, `SavedTab`, `SavedNode` — session persistence save/load |
 | `src/theme/mod.rs` | `ResolvedTheme`, `load_theme()`, `install_bundled_themes()` |
 | `src/theme/themes/*.toml` | bundled theme files embedded via `include_str!` |
@@ -159,6 +160,16 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
 - **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset
+
+## Config Reload On Change (implemented)
+
+- `App.config_watch: config::reload::ConfigWatch` — created in `App::new` with `config::config_path()`; the file as it is at startup counts as already seen
+- `App::poll_config_reload()` (in `src/app_event.rs`) is called from `about_to_wait`; `ConfigWatch::poll` stats the file at most once per `POLL_INTERVAL` (1 s) and `about_to_wait` caps its `WaitUntil` at `config_watch.next_poll()`
+- `reload_decision(last_seen, current, own_write, panel_open) -> ReloadDecision` is pure: `Unchanged` / `OwnWrite` / `Deferred` (panel open — retried after it closes) / `Reload`
+- `FileStamp { modified, len }` identifies a file version; `ConfigWatch::note_own_write()` is called by `apply_config()` right after `Config::save()` so mmterm's own write is never reloaded
+- `apply_config()` (panel save) = write file + `apply_config_live()`; the reload calls only `apply_config_live()` and never writes `config.toml` back
+- invalid or missing file → `poll` returns `None`, config untouched, one `log::warn!` per broken version
+- with `--scope`, `poll` is given `keep_theme = Some(scope theme)`: the global file's `[theme] name` is ignored, other settings apply
 
 ## OSC 8 Hyperlinks (implemented)
 
