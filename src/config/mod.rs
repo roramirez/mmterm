@@ -179,6 +179,10 @@ pub struct WindowConfig {
     /// Where the tabs are drawn: "top" (bar) or "left" (sidebar).
     #[serde(default = "default_tab_position")]
     pub tab_position: String,
+    /// Whether text with the blink attribute (SGR 5 / 6) blinks. When false it
+    /// is drawn steady.
+    #[serde(default = "default_true")]
+    pub text_blink: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

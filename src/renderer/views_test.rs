@@ -230,3 +230,82 @@ fn collect_pane_views_zoomed_stays_right_of_the_tab_sidebar() {
     assert_eq!(views.len(), 1);
     assert_eq!(views[0].rect, [180, 0, w - 180, h - STATUS_BAR_H]);
 }
+
+// ── any_text_blink ────────────────────────────────────────────────────────────
+
+fn blink_test_grid(blinking: bool) -> Grid {
+    use crate::terminal::grid::{Color, GridColors};
+    let mut g = Grid::with_colors(
+        10,
+        3,
+        GridColors {
+            fg: Color::WHITE,
+            bg: Color::BLACK,
+            cursor: Color::CURSOR,
+            selection: Color::SELECTION,
+            palette: [Color::BLACK; 16],
+        },
+        100,
+    );
+    g.blink = blinking;
+    g.write_char('X');
+    g.blink = false;
+    g
+}
+
+fn blink_test_view<'a>(
+    grid: &'a Grid,
+    metrics: &'a crate::renderer::FontMetrics,
+    scroll_offset: usize,
+) -> PaneView<'a> {
+    PaneView {
+        grid,
+        rect: [0, 0, 100, 100],
+        scroll_offset,
+        is_active: false,
+        show_cursor: false,
+        blink_visible: true,
+        text_blink_visible: true,
+        search_matches: &[],
+        search_current: None,
+        hovered_url: None,
+        cursor_shape: grid.cursor_shape,
+        metrics,
+    }
+}
+
+fn blink_test_metrics() -> crate::renderer::FontMetrics {
+    crate::renderer::Renderer::new("JetBrainsMono", 16.0).make_metrics(crate::dpi::Physical(16.0))
+}
+
+#[test]
+fn any_text_blink_false_without_panes_or_blinking_cells() {
+    let m = blink_test_metrics();
+    assert!(!any_text_blink(&[]));
+    let plain = blink_test_grid(false);
+    assert!(!any_text_blink(&[
+        blink_test_view(&plain, &m, 0),
+        blink_test_view(&plain, &m, 0)
+    ]));
+}
+
+#[test]
+fn any_text_blink_true_when_any_visible_pane_blinks() {
+    let m = blink_test_metrics();
+    let plain = blink_test_grid(false);
+    let blinking = blink_test_grid(true);
+    // The blinking pane need not be the first nor the active one.
+    assert!(any_text_blink(&[
+        blink_test_view(&plain, &m, 0),
+        blink_test_view(&blinking, &m, 0)
+    ]));
+}
+
+#[test]
+fn any_text_blink_follows_each_pane_scroll_offset() {
+    let m = blink_test_metrics();
+    let mut g = blink_test_grid(true);
+    g.scroll_up(3); // the blinking row is now the oldest scrollback line
+    assert!(!any_text_blink(&[blink_test_view(&g, &m, 0)]));
+    assert!(any_text_blink(&[blink_test_view(&g, &m, 3)]));
+}

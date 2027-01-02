@@ -18,6 +18,8 @@ cursor_style    = "block"
 paste_confirm_lines = 0
 # where the tabs are drawn: top (bar) | left (sidebar)
 tab_position    = "top"
+# blink text that asks for it (SGR 5 / 6); false draws it steady
+text_blink      = true
 
 [shell]
 # program = "/bin/zsh"

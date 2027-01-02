@@ -26,6 +26,11 @@ pub(crate) fn next_bell_wakeup(tabs: &[TabState], default: Instant) -> Instant {
     next
 }
 
+/// The sooner of the regular wakeup and the optional blinking-text one.
+pub(crate) fn earliest_wakeup(next: Instant, text_blink: Option<Instant>) -> Instant {
+    text_blink.map_or(next, |t| t.min(next))
+}
+
 impl App {
     /// Startup cannot continue: remember why and leave the event loop. `run()`
     /// in `main.rs` reports the error and exits with a non-zero status. `tabs`
@@ -211,15 +216,21 @@ impl ApplicationHandler for App {
         // and any pending bell-flash expiry wakeup.
         let blink_dur = Duration::from_millis(self.state.config.window.cursor_blink_ms as u64);
         let elapsed = self.state.blink_last.elapsed();
-        if elapsed >= blink_dur {
+        let now = Instant::now();
+        // Blinking text asks for a wakeup only while some of it is on screen.
+        let text_blink = self.state.text_blink_tick(now);
+        if text_blink.is_some_and(|t| t.redraw) {
             self.request_redraw();
-            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + blink_dur));
-        } else {
-            let default_next = Instant::now() + (blink_dur - elapsed);
-            event_loop.set_control_flow(ControlFlow::WaitUntil(next_bell_wakeup(
-                &self.state.tabs,
-                default_next,
-            )));
         }
+        let next = if elapsed >= blink_dur {
+            self.request_redraw();
+            now + blink_dur
+        } else {
+            next_bell_wakeup(&self.state.tabs, now + (blink_dur - elapsed))
+        };
+        event_loop.set_control_flow(ControlFlow::WaitUntil(earliest_wakeup(
+            next,
+            text_blink.map(|t| now + t.wake_in),
+        )));
     }
 }

@@ -182,6 +182,47 @@ fn sgr_blink() {
 }
 
 #[test]
+fn sgr_rapid_blink_sets_the_same_attribute() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[6m");
+    assert!(p.grid.blink);
+    p.process(b"\x1b[25m");
+    assert!(!p.grid.blink);
+}
+
+#[test]
+fn sgr_blink_cleared_by_reset() {
+    for set in [&b"\x1b[5m"[..], b"\x1b[6m", b"\x1b[5;6m"] {
+        for reset in [&b"\x1b[0m"[..], b"\x1b[m"] {
+            let mut p = make_parser(10, 5);
+            p.process(set);
+            assert!(p.grid.blink);
+            p.process(reset);
+            assert!(!p.grid.blink);
+        }
+    }
+}
+
+#[test]
+fn sgr_blink_combines_with_other_attributes_in_one_sequence() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[1;5;31mA\x1b[25mB\x1b[6mC\x1b[0mD");
+    assert!(p.grid.cell(0, 0).blink && p.grid.cell(0, 0).bold);
+    assert!(!p.grid.cell(1, 0).blink, "25 clears blink");
+    assert!(p.grid.cell(1, 0).bold, "25 leaves the other attributes");
+    assert!(p.grid.cell(2, 0).blink, "6 sets it again");
+    assert!(!p.grid.cell(3, 0).blink, "0 clears it");
+}
+
+#[test]
+fn sgr_25_without_blink_is_a_no_op() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[25mA");
+    assert!(!p.grid.blink);
+    assert!(!p.grid.cell(0, 0).blink);
+}
+
+#[test]
 fn sgr_blink_stamped_on_cell() {
     let mut p = make_parser(10, 5);
     p.process(b"\x1b[5mA\x1b[25mB");

@@ -69,3 +69,22 @@ fn next_bell_wakeup_future_bell_after_default_is_ignored() {
     let tabs = [tab_with_bell(Some(far))];
     assert_eq!(next_bell_wakeup(&tabs, default), default);
 }
+
+// ── earliest_wakeup ───────────────────────────────────────────────────────────
+
+#[test]
+fn earliest_wakeup_without_text_blink_keeps_the_regular_wakeup() {
+    let next = Instant::now() + Duration::from_millis(500);
+    assert_eq!(super::earliest_wakeup(next, None), next);
+}
+
+#[test]
+fn earliest_wakeup_takes_the_sooner_of_both() {
+    let now = Instant::now();
+    let (soon, late) = (
+        now + Duration::from_millis(120),
+        now + Duration::from_millis(500),
+    );
+    assert_eq!(super::earliest_wakeup(late, Some(soon)), soon);
+    assert_eq!(super::earliest_wakeup(soon, Some(late)), soon);
+}

@@ -212,6 +212,7 @@ fn draw_pane_fills_background_color() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -261,6 +262,7 @@ fn draw_with_partial_opacity_does_not_panic() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -801,6 +803,7 @@ fn make_pane<'a>(grid: &'a Grid, m: &'a crate::renderer::text::FontMetrics) -> P
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -868,6 +871,7 @@ fn draw_inactive_pane_does_not_panic() {
         is_active: false,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -893,6 +897,7 @@ fn draw_pane_visual_selection_does_not_panic() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -929,6 +934,7 @@ fn draw_pane_with_search_match_does_not_panic() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &matches,
         search_current: Some(0),
         hovered_url: None,
@@ -1155,6 +1161,7 @@ fn draw_pane_scrolled_up_shows_scrollbar_thumb_position() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -1177,6 +1184,7 @@ fn draw_pane_with_cursor_visible_does_not_panic() {
         is_active: true,
         show_cursor: true,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -1229,6 +1237,7 @@ fn draw_pane_grid_wider_than_rect_clips_overflow_cells() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -1273,6 +1282,7 @@ fn draw_pane_non_current_search_match_uses_match_color() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &matches,
         search_current: Some(1), // match 0 → non-current, match 1 → current
         hovered_url: None,
@@ -1298,6 +1308,7 @@ fn draw_pane_inactive_with_url_does_not_panic() {
         is_active: false,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -1461,6 +1472,7 @@ fn draw_pane_visual_mode_shows_cursor_at_cur_position() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -1493,6 +1505,7 @@ fn draw_pane_visual_mode_inactive_pane_no_cursor() {
         is_active: false, // inactive
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -1526,6 +1539,7 @@ fn pane_padding_leaves_top_left_corner_as_background() {
         is_active: true,
         show_cursor: false,
         blink_visible: false,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -1655,6 +1669,7 @@ fn draw_pane_sixel_image_scrolled_up_not_drawn() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -1740,6 +1755,7 @@ fn draw_pane_linewise_visual_selection_does_not_panic() {
         is_active: true,
         show_cursor: false,
         blink_visible: true,
+        text_blink_visible: true,
         search_matches: &[],
         search_current: None,
         hovered_url: None,
@@ -1784,4 +1800,108 @@ fn mode_style_reports_v_line_for_linewise_visual() {
     assert_eq!(charwise_label, "VISUAL");
     assert_eq!(linewise_label, "V-LINE");
     assert_eq!(charwise_color, linewise_color);
+}
+
+// ── Blinking text (SGR 5 / 6) ────────────────────────────────────────────────
+
+#[test]
+fn should_draw_glyph_hides_only_blinking_cells_in_the_off_phase() {
+    use super::should_draw_glyph;
+    let mut grid = make_grid(4, 1);
+    grid.write_char('a');
+    grid.blink = true;
+    grid.write_char('b');
+    grid.write_char(' ');
+    let (plain, blinking, blank) = (grid.cell(0, 0), grid.cell(1, 0), grid.cell(2, 0));
+    assert!(should_draw_glyph(plain, true));
+    assert!(
+        should_draw_glyph(plain, false),
+        "steady text ignores the phase"
+    );
+    assert!(should_draw_glyph(blinking, true));
+    assert!(!should_draw_glyph(blinking, false));
+    assert!(!should_draw_glyph(blank, true), "blanks never draw a glyph");
+}
+
+/// Draws a grid holding one blinking `X` on a colored background and returns
+/// how many pixels of the pane differ from that background, and whether the
+/// cell's background was painted.
+fn blinking_cell_pixels(text_blink_visible: bool) -> (usize, bool) {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let mut grid = make_grid(20, 5);
+    let cell_bg = Color::rgb(10, 80, 160);
+    grid.bg = cell_bg;
+    grid.blink = true;
+    grid.write_char('X');
+    let pane = PaneView {
+        grid: &grid,
+        rect: [0, 22, 400, 200],
+        scroll_offset: 0,
+        is_active: true,
+        show_cursor: false,
+        blink_visible: true,
+        text_blink_visible,
+        search_matches: &[],
+        search_current: None,
+        hovered_url: None,
+        cursor_shape: CursorShape::Block,
+        metrics: &m,
+    };
+    let mut buf = vec![0u32; 400 * 300];
+    let theme = default_theme();
+    r.draw(
+        &mut buf,
+        400,
+        300,
+        &[pane],
+        &[],
+        &InputMode::Insert,
+        false,
+        &[("t".to_string(), true, TabMark::None)],
+        0,
+        0,
+        false,
+        None,
+        None,
+        0.55,
+        None,
+        false,
+        false,
+        ShellState::Unknown,
+        None,
+        &theme,
+        None,
+        None,
+        1.0,
+    );
+    let pad = crate::ui::layout::PANE_PADDING;
+    let (bg, default_bg) = (color_u32(cell_bg), color_u32(grid.default_bg));
+    let mut glyph_pixels = 0;
+    let mut bg_pixels = 0;
+    for y in 22 + pad..22 + pad + m.cell_height {
+        for x in pad..pad + m.cell_width {
+            let px = buf[(y * 400 + x) as usize];
+            if px == bg {
+                bg_pixels += 1;
+            } else if px != default_bg {
+                glyph_pixels += 1;
+            }
+        }
+    }
+    (glyph_pixels, bg_pixels > 0)
+}
+
+#[test]
+fn blinking_cell_draws_its_glyph_in_the_shown_phase() {
+    let (glyph_pixels, bg_painted) = blinking_cell_pixels(true);
+    assert!(glyph_pixels > 0, "glyph must be drawn");
+    assert!(bg_painted);
+}
+
+#[test]
+fn blinking_cell_keeps_only_its_background_in_the_hidden_phase() {
+    let (glyph_pixels, bg_painted) = blinking_cell_pixels(false);
+    assert_eq!(glyph_pixels, 0, "glyph must be hidden");
+    assert!(bg_painted, "background stays");
 }

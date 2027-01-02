@@ -24,8 +24,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - switch tabs from the command palette: every open tab is listed after the commands, so typing its name or `tab 3` and pressing Enter jumps to it
 - `--new-theme <name>` creates a theme file from the current theme, ready to edit
 - re-apply the active theme to all tabs whenever its file is saved, so a custom theme can be tuned live from an editor
+- add `window.text_blink` (default `true`) to draw blinking text (SGR 5 / 6) steady; rapid blink (SGR 6) is now recognized and blinks like SGR 5
 
 ### Changed
+- blinking text keeps its own steady rhythm instead of following the cursor (typing no longer restarts it), and its timer only runs while blinking text is on screen
 - restyle the tab bar to match the tab sidebar: tabs are text on the bar, the active tab has a lifted background and an accent line under it, the tab under the pointer is highlighted, and output and bell show as a round dot right of the name
 - restyle the tab sidebar as a list: taller rows, the tab number in its own column, an accent bar and a lifted background on the active tab, a highlight under the pointer, a round dot for output and bell, and a red left edge for a failed command
 - move the macOS menu bar to objc2 0.6 (objc2-foundation and objc2-app-kit 0.3)

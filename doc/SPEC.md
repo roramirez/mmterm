@@ -265,6 +265,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | window | cursor_style | string | `"block"` (block, beam, or underline) |
 | window | paste_confirm_lines | uint | `0` |
 | window | tab_position | string (`top` / `left`) | `"top"` |
+| window | text_blink | bool | `true` |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
 | shell | program | string? | `$SHELL` (started with `-l` as a login shell on macOS) |
 | logging | auto_log | bool | `false` |
@@ -280,6 +281,8 @@ platform-dependent (X11, Wayland, and macOS handle window alpha differently).
 multi-line content: when set to `N > 0`, pasting clipboard text whose newline
 count is `>= N` first shows a confirmation overlay (`[y]` paste, `[n]`/`Esc`
 cancel). The default `0` disables the check, so pastes go through unchanged.
+`window.text_blink` controls blinking text (SGR 5 / 6, see *Blinking text*):
+`false` draws it steady, for anyone who finds blinking distracting or harmful.
 
 ### Themes
 
@@ -606,6 +609,25 @@ the logger), writes it to the `--debug` log file, and exits with status `1`. It 
 `src/startup.rs`) carries the cause; `main()` reports it and sets the exit
 status. A frame that cannot be drawn or presented later on is logged and
 skipped rather than ending the process.
+
+### Blinking text
+- SGR 5 (slow blink) and SGR 6 (rapid blink) set the blink attribute; both
+  blink at the same rate. SGR 25 and SGR 0 clear it.
+- A blinking cell alternates between drawn normally and drawn with its glyph
+  hidden; its background is always painted. Blank cells are unaffected.
+- The phase is a function of wall-clock time since startup
+  (`ui::blink::phase_visible`): shown for `cursor_blink_ms`, hidden for the
+  next `cursor_blink_ms`, and so on. All blinking text in every pane is in
+  phase. Typing does not restart it (it does restart the cursor blink).
+- The blink timer only runs while a blinking, non-blank cell is inside the
+  viewport of a pane of the active tab (`Grid::has_visible_blink`, checked on
+  each frame). Otherwise no wakeup is scheduled for it.
+- The attribute is kept per cell, so it survives scrollback, resize and
+  re-wrap, the alternate screen, DECSC/DECRC and a theme change.
+- `window.text_blink = false` draws blinking text steady and schedules no
+  wakeups; `cursor_blink_ms = 0` has the same effect on text.
+- Underline, strikethrough and overline of a blinking cell stay drawn in the
+  hidden phase.
 
 ### Cursor
 - Block cursor (inverted fg/bg) on the active pane.

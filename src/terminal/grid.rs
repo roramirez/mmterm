@@ -1120,6 +1120,9 @@ mod persist;
 #[path = "grid_theme.rs"]
 mod theme;
 
+#[path = "grid_blink.rs"]
+mod blink;
+
 #[cfg(test)]
 #[path = "grid_test.rs"]
 mod tests;
