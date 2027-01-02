@@ -102,6 +102,8 @@ pub struct AppState {
     pub pending_paste: Option<String>,
     pub config: Config,
     pub config_panel: Option<ConfigPanel>,
+    /// The context menu opened with a right click, while it is open.
+    pub context_menu: Option<crate::ui::context_menu::ContextMenu>,
     pub clipboard: Option<Clipboard>,
     pub mouse_pos: Option<(f64, f64)>,
     pub mouse_selecting: bool,
@@ -171,6 +173,7 @@ impl AppState {
             tab_wheel_last: None,
             pending_paste: None,
             config_panel: None,
+            context_menu: None,
             clipboard: Clipboard::new().ok(),
             mouse_pos: None,
             mouse_selecting: false,
@@ -1182,9 +1185,10 @@ impl AppState {
     }
 
     /// Whether the tab bar should ignore the mouse: a dialog, the config
-    /// panel or a text prompt is open and owns the input.
+    /// panel, the context menu or a text prompt is open and owns the input.
     pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
         self.quit_pending
+            || self.context_menu.is_some()
             || self.close_tab_pending
             || self.pending_paste.is_some()
             || self.config_panel.is_some()

@@ -1,3 +1,4 @@
+pub mod context_menu_ops;
 pub mod drop;
 pub mod keybindings;
 mod mode;

@@ -39,6 +39,8 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/macos_pointer.rs` | macOS only: `pointer_in_window` — pointer position asked from AppKit (winit sends no `CursorMoved` during a drag) |
 | `src/ui/menu.rs` | macOS menu bar as data: `menu_bar()`, tag → `Action`, `command_allowed`, pending-command queue |
 | `src/macos_menu.rs` | macOS only: builds the `NSMenu` bar from `ui::menu`; item clicks queue a command and wake the loop |
+| `src/ui/context_menu.rs` | context menu as data: `MenuItem`, `MenuTarget`, `entries`, `command`, `opens_on_pane`, `menu_size`, `place`, `menu_key`, `ContextMenu` (hit-testing, highlight) — all pure |
+| `src/input/context_menu_ops.rs` | `impl AppState` — `context_menu_key`, `context_menu_press`; `impl App` — opening the menu on right click, routing keys / mouse to it, running its commands |
 | `src/ui/command_palette.rs` | static command palette entries plus one row per open tab (`PaletteItem`, `items`); filter and action dispatch |
 | `src/ui/statusbar.rs` | right-side status bar template resolution (`%pwd`, `%date`) |
 | `src/ui/tabs.rs` | tab index arithmetic (next/prev/move/close) |
@@ -91,9 +93,9 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `Renderer.tab_bar_layout: ui::tabs::TabBarLayout` — pixel spans of the tabs and overflow chevrons drawn last frame; set by `draw_tab_bar`
 - `TabBarLayout::hit(x) -> TabBarHit` (`Tab(i)` / `ScrollLeft` / `ScrollRight` / `Empty`) and `ui::tabs::tab_bar_click(hit, button, clicks) -> Option<TabBarCommand>` are pure
 - `App::handle_tab_bar_mouse` (in `src/app_event.rs`) runs first in `handle_mouse_input`: a press on the bar is never forwarded to the PTY, never starts a selection and never pastes
-- left click selects, double click renames, middle click closes (through the `CloseTab` confirmation flow), chevrons step, double click on the empty bar opens a tab
+- left click selects, double click renames, middle click closes (through the `CloseTab` confirmation flow), right click on a tab opens its context menu (`TabBarCommand::Menu`), chevrons step, double click on the empty bar opens a tab
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
-- ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
+- ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, context menu, rename / search / palette / screenshot prompts)
 
 ## Tab Style (implemented)
 
@@ -103,6 +105,17 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - the edge is a line under the tab on the top bar (`TAB_LINE`) and a bar on the row's left edge in the sidebar; the dot is round (`fill_circle`, `MARK_DOT`)
 - top bar: `ui::tabs::split_tab_label` splits `tab_label`'s `" N: name "` so the number is drawn dim (accent when active) and the name in its own color; tab width is unchanged by a marker
 - `Renderer.hovered_tab` is the tab under the pointer in either layout; `App::update_hovered_tab` (in `src/app_event.rs`) sets it on `CursorMoved`, `CursorLeft` clears it
+
+## Context Menu (implemented)
+
+- `AppState.context_menu: Option<ui::context_menu::ContextMenu>` — session-only overlay state, not an `InputMode`: the tab's mode (and a Visual selection, which Copy needs) is untouched while the menu is open
+- `MenuTarget::Pane { has_selection, url }` / `MenuTarget::Tab(i)` → `entries(&target)` lists the rows; `command(item, &target)` → `MenuCommand` (`Run(Vec<Action>)`, `OpenLink`, `CopyLink`)
+- `ContextMenu::open(target, anchor, MenuMetrics, window)` computes `rect` once with `menu_size` + `place` (flip to the other side of the pointer, then clamp into the window); `Renderer::context_menu_metrics()` supplies the font measures; resize, scale change, focus loss and a pane exit close the menu rather than re-place it
+- opening: `App::handle_context_menu_mouse` (in `src/input/context_menu_ops.rs`) runs first in `handle_mouse_input`; `opens_on_pane(blocked, mode, mouse_mode, shift)` decides — `mouse_mode >= 1000` without Shift returns false and the right button is reported as before. On the tab bar `tabs::tab_bar_click` maps a right click on a tab to `TabBarCommand::Menu(i)`
+- the clicked pane gets the focus before the menu opens (`focus_pane_for_menu`: focus reports sent, a Visual selection dropped when the focus moves)
+- while open: `handle_context_menu_key` runs first in `handle_keyboard_input` (before passthrough) and consumes every key (`menu_key`: Esc, Enter, arrows, `j`/`k` without a chord); every button event is consumed (`AppState::context_menu_press`: row → command, outside → close); `handle_context_menu_hover` consumes pointer movement; the wheel is ignored; `tab_bar_mouse_blocked()` is true
+- drawing: `Renderer::draw_context_menu(buf, bw, bh, rect, rows, selected, theme)` in `src/renderer/overlays.rs`, called from `draw_overlays` with `menu.rows()`; colors come from `OverlayColors`; the terminal behind is not dimmed
+- adding an entry: a `MenuItem` variant + label, a row in `entries`, an arm in `command`
 
 ## Alternate Scroll (implemented)
 

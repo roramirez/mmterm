@@ -1,4 +1,5 @@
 pub mod command_palette;
+pub mod context_menu;
 pub mod layout;
 pub mod menu;
 mod pane;

@@ -403,6 +403,7 @@ impl TabBarLayout {
 pub enum TabBarButton {
     Left,
     Middle,
+    Right,
     Other,
 }
 
@@ -412,6 +413,8 @@ pub enum TabBarCommand {
     Select(usize),
     Rename(usize),
     Close(usize),
+    /// Open the tab's context menu.
+    Menu(usize),
     New,
     Prev,
     Next,
@@ -422,6 +425,7 @@ pub enum TabBarCommand {
 ///
 /// - left click on a tab selects it; a double click renames it
 /// - middle click on a tab closes it
+/// - right click on a tab opens its menu
 /// - left click on a chevron steps to the previous / next tab
 /// - double click on the empty part of the bar opens a new tab
 pub fn tab_bar_click(hit: TabBarHit, button: TabBarButton, clicks: u8) -> Option<TabBarCommand> {
@@ -429,6 +433,7 @@ pub fn tab_bar_click(hit: TabBarHit, button: TabBarButton, clicks: u8) -> Option
         (TabBarButton::Left, TabBarHit::Tab(i)) if clicks == 2 => Some(TabBarCommand::Rename(i)),
         (TabBarButton::Left, TabBarHit::Tab(i)) => Some(TabBarCommand::Select(i)),
         (TabBarButton::Middle, TabBarHit::Tab(i)) => Some(TabBarCommand::Close(i)),
+        (TabBarButton::Right, TabBarHit::Tab(i)) => Some(TabBarCommand::Menu(i)),
         (TabBarButton::Left, TabBarHit::ScrollLeft) => Some(TabBarCommand::Prev),
         (TabBarButton::Left, TabBarHit::ScrollRight) => Some(TabBarCommand::Next),
         (TabBarButton::Left, TabBarHit::Empty) if clicks == 2 => Some(TabBarCommand::New),

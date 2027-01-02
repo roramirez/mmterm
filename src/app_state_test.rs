@@ -1769,6 +1769,24 @@ fn tab_bar_mouse_is_blocked_while_a_dialog_or_prompt_is_open() {
 }
 
 #[test]
+fn tab_bar_mouse_is_blocked_while_the_context_menu_is_open() {
+    use crate::ui::context_menu::{ContextMenu, MenuMetrics, MenuTarget};
+    let mut s = make_state_with_tabs(2);
+    s.context_menu = Some(ContextMenu::open(
+        MenuTarget::Tab(0),
+        (10, 5),
+        MenuMetrics {
+            cell_w: 8,
+            row_h: 20,
+        },
+        (800, 600),
+    ));
+    assert!(s.tab_bar_mouse_blocked());
+    s.context_menu = None;
+    assert!(!s.tab_bar_mouse_blocked());
+}
+
+#[test]
 fn quit_dismisses_an_open_close_tab_dialog() {
     let mut s = make_state_no_restore();
     s.add_empty_tab();
