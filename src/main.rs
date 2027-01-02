@@ -14,6 +14,7 @@ mod logging;
 mod macos_menu;
 #[cfg(target_os = "macos")]
 mod macos_pointer;
+mod new_window;
 mod pane_ops;
 mod pty;
 mod renderer;
@@ -32,7 +33,8 @@ mod winit_handler;
 pub use app_state::{AppEffect, AppState, PaneEntry, TabState};
 pub(crate) use cli::{
     StartupWindowMode, debug_log_path, help_requested, list_scopes_requested, new_theme_from_args,
-    new_theme_message, print_help, scope_from_args, startup_window_mode, version_requested,
+    new_theme_message, new_window_requested, print_help, scope_from_args, startup_window_mode,
+    version_requested,
 };
 pub use input::InputMode;
 
@@ -94,6 +96,9 @@ struct App {
     fatal_error: Option<startup::FatalError>,
     /// The theme file on screen; an edit to it is picked up without a restart.
     theme_watch: crate::theme::ThemeWatch,
+    /// Directory for the first tab of a window opened with `--new-window`
+    /// (the directory the process was started in); taken by that tab.
+    initial_cwd: Option<std::path::PathBuf>,
 }
 
 impl App {
@@ -144,6 +149,7 @@ impl App {
             scroll_accum: Default::default(),
             fatal_error: None,
             theme_watch,
+            initial_cwd: None,
         }
     }
 
@@ -431,7 +437,10 @@ fn run() -> Result<(), startup::FatalError> {
         std::process::exit(new_theme(&name));
     }
 
-    let scope = scope_from_args(std::env::args());
+    // A window opened by "New Window" is on its own: one new tab, no scope
+    // and no session, so it never overwrites what the first window saves.
+    let new_window = new_window_requested(std::env::args());
+    let scope = new_window::scope_for(new_window, scope_from_args(std::env::args()));
     let startup_window = startup_window_mode(std::env::args());
 
     Config::write_default_if_missing();
@@ -439,6 +448,10 @@ fn run() -> Result<(), startup::FatalError> {
     let event_loop = build_event_loop()?;
     let proxy = event_loop.create_proxy();
     let mut app = App::new(config, proxy, scope, startup_window);
+    if new_window {
+        app.state.uses_session = false;
+        app.initial_cwd = std::env::current_dir().ok();
+    }
     #[cfg(unix)]
     spawn_signal_watcher(app.shutdown_requested.clone(), app.proxy.clone());
     event_loop

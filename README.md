@@ -26,6 +26,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **Session logging** — capture PTY output per-pane to `~/.mmterm/` with `Ctrl+Shift+L`
 - **Color emoji** — rendered via FreeType CBDT/CBLC
 - **Visual bell** — BEL (0x07) shows a `●` dot next to the mode badge in the status bar for 150 ms; a 500 ms cooldown prevents spam from tab-completion; an optional screen flash is available via `visual_bell = true` in `[general]`
+- **Several windows** — `Ctrl+Shift+N` (`Cmd+N` on macOS) opens another window in the focused pane's directory; each window is its own mmterm instance
 - **Session persistence** — tabs, splits, and per-pane CWDs are saved on quit and restored on next launch; a centered dialog asks `[s] Save and quit / [q] Quit / [Esc] Cancel`; toggle with `restore_session` in `[general]`; named scopes (`--scope <name>`) keep isolated session files and each retain their own theme; a session file can list a startup command per pane (`pane_commands`, see `doc/SPEC.md` — read a session file before using one that is not yours, it can run commands)
 - **Command palette** — `Ctrl+Shift+P` fuzzy-filter and run any action by name; shows the keyboard shortcut for each entry; open tabs are listed too, so typing a tab's name or `tab 3` jumps to it
 - **TUI config editor** — edit settings in-process with `Ctrl+,`
@@ -251,6 +252,7 @@ They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC 
 | `Ctrl+Enter` | Toggle borderless fullscreen |
 | `Ctrl+,` | Open config panel |
 | `Ctrl+Shift+P` | Open command palette |
+| `Ctrl+Shift+N` (`Cmd+N` on macOS) | New window — a separate mmterm instance with one tab, in the focused pane's directory; it does not restore or save the session |
 | `Ctrl+T` | New tab |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next tab |
 | `Ctrl+Tab` | Last used tab (press again to come back) |

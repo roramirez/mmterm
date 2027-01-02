@@ -134,6 +134,11 @@ impl App {
             .get(self.state.active_tab)
             .and_then(|t| t.panes.get(&t.active))
             .and_then(|e| e.pty.cwd());
+        let cwd = crate::new_window::first_tab_cwd(
+            cwd,
+            self.state.tabs.is_empty(),
+            &mut self.initial_cwd,
+        );
         let tab_h = self.tab_h();
         let status_h = self.status_h();
         let side_w = self.side_w();

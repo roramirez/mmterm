@@ -3074,3 +3074,83 @@ fn shift_v_in_insert_is_not_visual_line_anchor() {
     );
     assert!(!matches!(a, Action::VisualLineAnchor));
 }
+
+// ── New window ───────────────────────────────────────────────────────────────
+
+#[test]
+fn ctrl_shift_n_opens_new_window_in_every_mode() {
+    for mode in [insert(), normal(), visual(), anchored_visual()] {
+        for key in ["n", "N"] {
+            let a = handle_key_inner(&char_key(key), true, true, false, &mode, 80, 24, false);
+            assert!(matches!(a, Action::NewWindow), "{key} in {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn ctrl_alt_shift_n_also_opens_new_window() {
+    // Ctrl+Shift wins over Alt, as for the other Ctrl+Shift shortcuts.
+    let a = handle_key_inner(&char_key("N"), true, true, true, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::NewWindow));
+}
+
+#[test]
+fn ctrl_n_without_shift_still_reaches_the_shell() {
+    // Ctrl+N is a line-editing key (next history entry): 0x0e.
+    let a = handle_key_inner(&char_key("n"), true, false, false, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[0x0e]));
+}
+
+#[test]
+fn shift_n_and_alt_shift_n_do_not_open_a_window() {
+    let a = handle_key_inner(&char_key("N"), false, true, false, &insert(), 80, 24, false);
+    assert!(!matches!(a, Action::NewWindow));
+    let a = handle_key_inner(&char_key("N"), false, true, true, &insert(), 80, 24, false);
+    assert!(!matches!(a, Action::NewWindow));
+    // In Normal mode a bare N keeps meaning "previous match".
+    let a = handle_key_inner(&char_key("N"), false, true, false, &normal(), 80, 24, false);
+    assert!(matches!(a, Action::SearchPrev));
+}
+
+#[test]
+fn cmd_n_opens_new_window_in_every_mode() {
+    for mode in [insert(), normal(), visual(), anchored_visual()] {
+        let a = cmd_key(&char_key("n"), false, false, false, &mode);
+        assert!(matches!(a, Action::NewWindow), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn cmd_shift_n_opens_new_window() {
+    // Cmd stands in for Ctrl, so this is the Ctrl+Shift+N shortcut.
+    let a = cmd_key(&char_key("N"), false, true, false, &insert());
+    assert!(matches!(a, Action::NewWindow));
+}
+
+#[test]
+fn ctrl_cmd_n_is_the_shell_key_not_a_new_window() {
+    let a = cmd_key(&char_key("n"), true, false, false, &insert());
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[0x0e]));
+}
+
+#[test]
+fn cmd_alt_n_does_not_open_a_window() {
+    let a = cmd_key(&char_key("n"), false, false, true, &insert());
+    assert!(!matches!(a, Action::NewWindow));
+}
+
+#[test]
+fn n_without_cmd_is_typed_not_a_new_window() {
+    let a = handle_key_with_cmd(
+        &char_key("n"),
+        false,
+        false,
+        false,
+        false,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(!matches!(a, Action::NewWindow));
+}

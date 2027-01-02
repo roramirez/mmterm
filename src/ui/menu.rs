@@ -111,6 +111,7 @@ pub(crate) fn menu_bar() -> Vec<Menu> {
             role: Role::Plain,
             keys_are_labels: true,
             items: vec![
+                command("New Window", "n", false, || Action::NewWindow),
                 command("New Tab", "t", false, || Action::NewTab),
                 command("Rename Tab…", "r", true, || Action::RenameTab),
                 command("Next Tab", PAGE_DOWN, false, || Action::NextTab),

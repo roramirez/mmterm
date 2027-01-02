@@ -203,6 +203,18 @@ Mouse on the tab bar:
 Presses on the bar are not sent to the running program and do not start a
 selection or paste. They are ignored while a dialog or a text prompt is open.
 
+### Windows
+
+- `Ctrl+Shift+N` (`Cmd+N` on macOS; also **Shell → New Window** in the macOS menu bar and `New Window` in the command palette) opens another window.
+- Each window is a separate mmterm process. The running instance starts its own executable again with `--new-window`; nothing is shared between the two afterwards, and closing or quitting one leaves the other running.
+- The new window has one tab, whose shell starts in the working directory of the pane that was focused when the window was opened. If that directory is unknown or no longer exists, the shell starts in the home directory, as in a normal start.
+- The new window starts from `config.toml` alone: the `--scope`, `--maximized` / `--fullscreen` and `--debug` options of the first instance are not passed on, and the window uses the configured size and theme.
+- A `--new-window` instance takes no part in session persistence (see Session Persistence): it does not restore the saved session, `Ctrl+Q` never shows the save-session dialog (it quits, or asks for confirmation when several tabs or panes are open), and a termination signal does not save it. The `restore_session` setting itself is not changed. `--scope` is ignored when combined with `--new-window`.
+- `Ctrl+N` without Shift is not a shortcut: it is sent to the shell as usual.
+- The shortcut follows the same rules as `Ctrl+T`: it does nothing while a confirmation dialog (quit, close tab, multi-line paste), the config panel or a text prompt (rename, search, command palette, screenshot name) has the keyboard, and in passthrough mode the keys go to the program instead.
+- If the executable cannot be found or started, nothing happens in the window and the reason is written to the log (`RUST_LOG=warn`).
+- Known limits: a setting changed in one window's config panel reaches the other windows only when they are restarted (a theme file edit is picked up by all of them); tabs cannot be moved between windows; on macOS every window is its own application instance, so each has its own menu bar and the **Window** menu lists only that instance's window.
+
 ### Font Size (per-tab, session-only)
 - `Ctrl++` or `Ctrl+=` — increase font size by 1 px.
 - `Ctrl+-` — decrease font size by 1 px.
@@ -426,6 +438,10 @@ right = "%pwd  %date{%Y-%m-%d %H:%M}"
 - `q` / `Q` / `n` / `Enter` — exits without saving.
 - `Esc` — cancels the quit and returns to normal input.
 
+#### Several windows
+
+Only an instance started normally restores and saves the session. A window opened with `Ctrl+Shift+N` (`--new-window`) is never restored and never saved, so it cannot overwrite the session of the window it was opened from. Its tabs are lost when it is closed.
+
 #### Named scopes
 
 `--scope <name>` (also `--scope=<name>` / `-s <name>`) routes save/load to a
@@ -640,6 +656,7 @@ platforms `Alt+←/→` send the plain arrow.
 |---|---|
 | `Ctrl+Q` | Quit — shows save-session dialog when `restore_session = true`; otherwise confirmation overlay when multiple tabs/panes are open |
 | `Ctrl+Enter` | Toggle borderless fullscreen |
+| `Ctrl+Shift+N` (`Cmd+N` on macOS) | New window (separate instance, one tab, focused pane's directory) |
 | `Ctrl+T` | New tab |
 | `Ctrl+PageUp` | Previous tab |
 | `Ctrl+Tab` | Last used tab |

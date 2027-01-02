@@ -52,7 +52,7 @@ impl ApplicationHandler for App {
         // Load the session once up front so the saved window geometry can be
         // applied to the attributes before the window is mapped (avoids a
         // visible post-map resize); the same value seeds tab restore below.
-        let saved = if self.state.config.general.restore_session {
+        let saved = if self.state.session_enabled() {
             session::load_from(&session_path)
         } else {
             None

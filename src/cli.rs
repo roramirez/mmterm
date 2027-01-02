@@ -25,6 +25,8 @@ Options:
   -s <name>           Short form of --scope
   --list-scopes       Print all saved scope names and exit
   --new-theme <name>  Create a theme file from the current theme and exit
+  --new-window        Start with one new tab in the current directory, without
+                      restoring or saving the session (used by New Window)
   --maximized         Start with the window maximized
   --fullscreen        Start with the window in fullscreen (wins over --maximized)",
         version = env!("MMTERM_VERSION")
@@ -99,6 +101,11 @@ While it is the active theme, every save of the file is applied to all tabs."
 /// Returns `true` if `--list-scopes` appears in the given argument iterator.
 pub(crate) fn list_scopes_requested(mut args: impl Iterator<Item = String>) -> bool {
     args.any(|a| a == "--list-scopes")
+}
+
+/// Returns `true` if `--new-window` appears in the given argument iterator.
+pub(crate) fn new_window_requested(mut args: impl Iterator<Item = String>) -> bool {
+    args.any(|a| a == crate::new_window::FLAG)
 }
 
 /// Returns the debug log path when `--debug` is in argv, otherwise `None`.

@@ -9,6 +9,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 |---|---|
 | `src/main.rs` | `App`; event loop; winit wiring; `wakeup_pending` |
 | `src/startup.rs` | `FatalError` — startup failure → stderr line + exit status; `report`, `exit_status` |
+| `src/new_window.rs` | "New Window": `spawn_plan`, `spawn_args`, `scope_for`, `first_tab_cwd` (pure) and `App::do_new_window` — starts a second mmterm process with `--new-window` |
 | `src/app_state.rs` | `AppState`, `TabState`, `PaneEntry`, `AppEffect`; action dispatch |
 | `src/drain.rs` | `ParseEffect` enum; `spawn_parser_thread`; `drain_effects` |
 | `src/input/keybindings.rs` | `Action` enum; `handle_key`, `handle_ctrl_w` |
@@ -132,6 +133,14 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `TabBarLayout` spans run along the bar (x on top, y in the sidebar); `handle_tab_bar_mouse` passes the matching coordinate to `hit`, and `ui::tabs::over_tab_bar` decides whether the pointer is over the tabs
 - rows that do not fit scroll at whole-tab granularity (`visible_tab_window` over row heights) with `↑` / `↓` rows; they map to `ScrollLeft` / `ScrollRight`
 
+## New Window (implemented)
+
+- a window is a process: `App` owns one window, one surface and one `AppState`. `Action::NewWindow` → `AppEffect::NewWindow` → `App::do_new_window` (`src/new_window.rs`) spawns `current_exe()` with `--new-window`, started in the focused pane's cwd, and reaps it from a thread
+- keys: `Ctrl+Shift+N` (`ctrl_shift_char_action`) and `Cmd+N` on macOS (special-cased in `handle_key_with_cmd`; plain `Ctrl+N` must keep reaching the shell); menu item `Shell → New Window`; palette entry `New Window`
+- `--new-window` (`cli::new_window_requested`): `run()` drops the scope (`new_window::scope_for`), sets `AppState.uses_session = false` and `App.initial_cwd = current_dir()`; `new_tab()` gives the first tab that directory through `new_window::first_tab_cwd` (a PTY with no cwd starts in `$HOME`)
+- gate session code on `AppState::session_enabled()` (`uses_session && config.general.restore_session`), never on the config field alone: restore at startup, the `QuitSave` dialog and the save on a termination signal all use it. Do not flip `restore_session` in memory instead: the config panel would write it back to `config.toml`
+- what to spawn is decided by pure functions (`spawn_plan`, `spawn_args`); only `spawn` touches the OS
+
 ## Pane Zoom (implemented)
 
 - `TabState.zoomed: bool` — session-only flag, never persisted
@@ -244,7 +253,7 @@ pub enum Action {
     SplitH, SplitV,
     FocusLeft, FocusRight, FocusUp, FocusDown, FocusNext, ClosePane,
     CtrlWPrefix, OpenConfig,
-    NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
+    NewWindow, NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
     VisualAnchor, VisualSwapAnchor,

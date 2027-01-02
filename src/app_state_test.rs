@@ -2048,3 +2048,51 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── New window ────────────────────────────────────────────────────────────
+
+#[test]
+fn dispatch_new_window_returns_effect_and_leaves_tabs_alone() {
+    let mut s = make_state_with_tabs(2);
+    let effects = s.dispatch_action(Action::NewWindow);
+    assert!(matches!(effects.as_slice(), [AppEffect::NewWindow]));
+    assert_eq!(s.tabs.len(), 2);
+    assert!(matches!(s.mode(), InputMode::Insert));
+}
+
+#[test]
+fn session_is_enabled_by_default_and_follows_the_config() {
+    let mut s = make_state();
+    assert!(s.session_enabled());
+    s.config.general.restore_session = false;
+    assert!(!s.session_enabled());
+}
+
+#[test]
+fn a_new_window_has_no_session_whatever_the_config_says() {
+    let mut s = make_state();
+    s.uses_session = false;
+    assert!(s.config.general.restore_session);
+    assert!(!s.session_enabled());
+}
+
+#[test]
+fn quit_in_a_new_window_does_not_offer_to_save_the_session() {
+    let mut s = make_state_with_tabs(1);
+    s.uses_session = false;
+    let effects = s.dispatch_action(Action::Quit);
+    assert!(!matches!(s.mode(), InputMode::QuitSave));
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    // The setting itself is untouched, so saving the config keeps it.
+    assert!(s.config.general.restore_session);
+}
+
+#[test]
+fn quit_in_a_new_window_with_several_tabs_asks_for_confirmation() {
+    let mut s = make_state_with_tabs(2);
+    s.uses_session = false;
+    let effects = s.dispatch_action(Action::Quit);
+    assert!(!matches!(s.mode(), InputMode::QuitSave));
+    assert!(s.quit_pending);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::QuitPending)));
+}
