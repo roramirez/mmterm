@@ -412,6 +412,38 @@ right = "%pwd  %date{%Y-%m-%d %H:%M}"
 - The active pane shows a `● REC` badge in the status bar while recording.
 - Log file is closed (and flushed) when logging is toggled off or the pane closes.
 
+### Scrollback Export
+- Two commands export the active pane's scrollback followed by its visible
+  screen as plain text (UTF-8, no colors or escape sequences). Both are in
+  the command palette and work in Insert, Normal and Visual mode; `Cmd` can
+  be used in place of `Ctrl` on macOS.
+- `Ctrl+Shift+S` — *Save Scrollback to File*: writes
+  `<log_dir>/mmterm-scrollback-<YYYYMMDDTHHMMSS>-pane<id>.txt` (local time),
+  in the same directory as the session logs (`log_dir` in `[logging]`,
+  default `~/.mmterm`, created if missing). The path of the saved file is
+  copied to the clipboard, as for a screenshot.
+- `Ctrl+Shift+E` — *Open Scrollback in Editor*: writes the same text to a
+  file of the same name in the system temporary directory, opens a new tab
+  and types `<editor> '<path>'` + Enter into its shell. The editor is
+  `$VISUAL`, else `$EDITOR`, as seen by the mmterm process; its value is typed
+  as is, so one holding arguments (`code -w`) works. When neither is set, or
+  the tab cannot be opened, the file is handed to the platform opener
+  (`open` on macOS, `xdg-open` on Linux) and no tab is opened. The shell stays
+  in the tab after the editor exits. The temporary file is not deleted by
+  mmterm.
+- Content: one line per logical line. Rows that soft-wrapped at the right
+  margin are joined back into one line, so the text does not depend on the
+  pane's width. Trailing spaces of each line and trailing empty lines are
+  dropped; every line ends with `\n`. A pane with nothing on it gives an
+  empty file.
+- The file is written to `<path>.tmp` and renamed into place, so it is never
+  seen half-written, and is created readable by its owner only (`0600` on
+  Unix). Two exports of the same pane within one second share a name; the
+  later one replaces the earlier.
+- While a full-screen program is using the alternate screen, the export holds
+  that screen only: the primary screen and its scrollback are not included.
+- A failed write is logged (`RUST_LOG=warn`) and nothing else happens.
+
 ### Session Persistence
 
 - On quit (`Ctrl+Q` or window close), if `general.restore_session = true`, a
@@ -655,6 +687,8 @@ platforms `Alt+←/→` send the plain arrow.
 | `Ctrl+,` | Open config panel |
 | `Ctrl+Shift+P` | Open command palette |
 | `Ctrl+Shift+L` | Toggle session logging (active pane) |
+| `Ctrl+Shift+S` | Save scrollback to file (active pane) |
+| `Ctrl+Shift+E` | Open scrollback in editor (active pane) |
 | `Ctrl+Shift+V` | Paste from clipboard |
 | `Ctrl+Shift+C` | Copy selection |
 | `Ctrl+Shift+K` | Clear scrollback |

@@ -24,6 +24,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **Pane zoom** — full-window focus for the active pane
 - **Passthrough mode** — `Ctrl+B` forwards all keystrokes directly to the PTY, bypassing mmterm shortcuts; useful when running vim, tmux, or other apps that share keybindings; status bar shows `INSERT PASS`; press `Ctrl+B` again to exit
 - **Session logging** — capture PTY output per-pane to `~/.mmterm/` with `Ctrl+Shift+L`
+- **Scrollback export** — `Ctrl+Shift+S` saves the active pane's scrollback and screen as plain text to a timestamped `.txt` in the log directory (its path is copied to the clipboard); `Ctrl+Shift+E` opens the same text in `$VISUAL` / `$EDITOR` in a new tab; both are also in the command palette
 - **Color emoji** — rendered via FreeType CBDT/CBLC
 - **Visual bell** — BEL (0x07) shows a `●` dot next to the mode badge in the status bar for 150 ms; a 500 ms cooldown prevents spam from tab-completion; an optional screen flash is available via `visual_bell = true` in `[general]`
 - **Session persistence** — tabs, splits, and per-pane CWDs are saved on quit and restored on next launch; a centered dialog asks `[s] Save and quit / [q] Quit / [Esc] Cancel`; toggle with `restore_session` in `[general]`; named scopes (`--scope <name>`) keep isolated session files and each retain their own theme; a session file can list a startup command per pane (`pane_commands`, see `doc/SPEC.md` — read a session file before using one that is not yours, it can run commands)
@@ -263,6 +264,8 @@ They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC 
 | `Ctrl+0` | Reset font size |
 | `Ctrl+Shift+K` | Clear scrollback |
 | `Ctrl+Shift+L` | Toggle session logging for active pane |
+| `Ctrl+Shift+S` | Save the active pane's scrollback and screen to a text file |
+| `Ctrl+Shift+E` | Open the active pane's scrollback and screen in `$VISUAL` / `$EDITOR` (new tab) |
 
 ### Modes
 

@@ -54,6 +54,10 @@ pub enum Action {
     VisualYankLine,
     ClearScrollback,
     ToggleLog,
+    /// Save the active pane's scrollback and screen to a text file.
+    SaveScrollback,
+    /// Open the active pane's scrollback and screen in the editor.
+    EditScrollback,
     TogglePassthrough,
     OpenCommandPalette,
     ResizePaneRight,
@@ -307,6 +311,8 @@ fn ctrl_shift_char_action(s: &str) -> Option<Action> {
         "r" => Some(Action::RenameTab),
         "k" => Some(Action::ClearScrollback),
         "l" => Some(Action::ToggleLog),
+        "s" => Some(Action::SaveScrollback),
+        "e" => Some(Action::EditScrollback),
         "p" => Some(Action::OpenCommandPalette),
         _ => None,
     }

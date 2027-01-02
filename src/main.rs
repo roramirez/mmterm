@@ -19,6 +19,7 @@ mod pty;
 mod renderer;
 mod restore;
 mod scaling;
+mod scrollback_export;
 mod search;
 mod session;
 mod startup;

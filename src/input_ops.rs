@@ -76,6 +76,7 @@ impl App {
                 AppEffect::ChangeFontSize(delta) => self.change_font_size(delta),
                 AppEffect::ResizePane { split_h, delta } => self.do_resize_pane(split_h, delta),
                 AppEffect::ToggleLog => self.do_toggle_log(),
+                AppEffect::ExportScrollback(target) => self.do_export_scrollback(target),
                 AppEffect::SendToPty(bytes) => self.do_send_to_pty(bytes),
                 AppEffect::Paste => self.do_paste(),
                 AppEffect::RotatePanes(forward) => self.do_rotate_panes(forward),

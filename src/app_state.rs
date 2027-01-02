@@ -74,6 +74,7 @@ pub enum AppEffect {
     AutoSplitPane,
     ChangeFontSize(f32),
     ToggleLog,
+    ExportScrollback(crate::scrollback_export::ExportTarget),
     SendToPty(Vec<u8>),
     Paste,
     ResizePane { split_h: bool, delta: f32 },
@@ -903,6 +904,14 @@ impl AppState {
 
             // ── Logging ──────────────────────────────────────────────────────
             Action::ToggleLog => vec![AppEffect::ToggleLog],
+
+            // ── Scrollback export ────────────────────────────────────────────
+            Action::SaveScrollback => vec![AppEffect::ExportScrollback(
+                crate::scrollback_export::ExportTarget::File,
+            )],
+            Action::EditScrollback => vec![AppEffect::ExportScrollback(
+                crate::scrollback_export::ExportTarget::Editor,
+            )],
 
             // ── UI ───────────────────────────────────────────────────────────
             Action::ToggleFullscreen => vec![AppEffect::ToggleFullscreen],
