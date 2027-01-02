@@ -2036,6 +2036,153 @@ fn ctrl_shift_p_not_triggered_without_shift() {
     assert!(!matches!(a, Action::OpenCommandPalette));
 }
 
+// ── Hints keybinding tests ──────────────────────────────────────────────────
+
+fn hints_mode() -> InputMode {
+    InputMode::Hints {
+        hints: vec![crate::input::hints::Hint {
+            row: 0,
+            col: 0,
+            text: "/tmp/x".into(),
+            kind: crate::input::hints::HintKind::Path,
+            label: "a".into(),
+        }],
+        typed: String::new(),
+        return_normal: false,
+    }
+}
+
+#[test]
+fn ctrl_shift_h_opens_hints_from_insert_normal_and_visual() {
+    for mode in [insert(), normal(), visual(), visual_anchored()] {
+        for key in ["h", "H"] {
+            let a = handle_key_inner(&char_key(key), true, true, false, &mode, 80, 24, false);
+            assert!(matches!(a, Action::HintsOpen), "{key} in {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn ctrl_alt_shift_h_opens_hints() {
+    let a = handle_key_inner(&char_key("H"), true, true, true, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::HintsOpen));
+}
+
+#[test]
+fn cmd_shift_h_opens_hints() {
+    let a = handle_key_with_cmd(
+        &char_key("H"),
+        false,
+        true,
+        false,
+        true,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::HintsOpen));
+}
+
+#[test]
+fn h_without_ctrl_and_shift_together_does_not_open_hints() {
+    // (ctrl, shift, alt)
+    for (ctrl, shift, alt) in [
+        (false, false, false),
+        (false, true, false),
+        (true, false, false),
+        (false, false, true),
+        (false, true, true),
+        (true, false, true),
+    ] {
+        for mode in [insert(), normal(), visual()] {
+            for key in ["h", "H"] {
+                let a = handle_key_inner(&char_key(key), ctrl, shift, alt, &mode, 80, 24, false);
+                assert!(
+                    !matches!(a, Action::HintsOpen),
+                    "{key} ctrl={ctrl} shift={shift} alt={alt} in {mode:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ctrl_h_in_insert_still_reaches_the_pty() {
+    let a = handle_key_inner(&char_key("h"), true, false, false, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::SendToPty(_)));
+}
+
+#[test]
+fn f_opens_hints_in_normal_mode_only() {
+    let a = handle_key_inner(
+        &char_key("f"),
+        false,
+        false,
+        false,
+        &normal(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::HintsOpen));
+    let a = handle_key_inner(
+        &char_key("f"),
+        false,
+        false,
+        false,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::SendToPty(ref b) if b == b"f"));
+    for mode in [visual(), visual_anchored(), hints_mode(), palette_mode()] {
+        let a = handle_key_inner(&char_key("f"), false, false, false, &mode, 80, 24, false);
+        assert!(!matches!(a, Action::HintsOpen), "{mode:?}");
+    }
+}
+
+#[test]
+fn f_with_modifiers_does_not_open_hints_in_normal_mode() {
+    // Shift+F arrives as "F"; Ctrl, Alt and their combinations are shortcuts of their own.
+    let a = handle_key_inner(&char_key("F"), false, true, false, &normal(), 80, 24, false);
+    assert!(!matches!(a, Action::HintsOpen));
+    for (ctrl, shift, alt) in [
+        (true, false, false),
+        (false, false, true),
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
+        for key in ["f", "F"] {
+            let a = handle_key_inner(&char_key(key), ctrl, shift, alt, &normal(), 80, 24, false);
+            assert!(
+                !matches!(a, Action::HintsOpen),
+                "{key} ctrl={ctrl} shift={shift} alt={alt}"
+            );
+        }
+    }
+}
+
+#[test]
+fn hints_mode_leaves_plain_keys_to_the_label_handler() {
+    // Plain keys return None here: `AppState::apply_hint_key` resolves them first.
+    for key in [
+        char_key("a"),
+        char_key("A"),
+        char_key("z"),
+        named(NamedKey::Escape),
+        named(NamedKey::Enter),
+        named(NamedKey::Backspace),
+    ] {
+        for shift in [false, true] {
+            let a = handle_key_inner(&key, false, shift, false, &hints_mode(), 80, 24, false);
+            assert!(matches!(a, Action::None), "{key:?} shift={shift}");
+        }
+    }
+}
+
 // ── pick_seq ─────────────────────────────────────────────────────────────────
 
 #[test]

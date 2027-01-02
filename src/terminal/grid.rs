@@ -1050,7 +1050,7 @@ fn strip_trailing_punct(tail: &[char], prefix_len: usize, mut len: usize) -> usi
 /// Returns the length (in chars) of a URL starting at `chars[start]`, or
 /// `None` if there is no URL there.  Matches `http://…` and `https://…`
 /// up to the first whitespace or C0 control character.
-fn url_span_at(chars: &[char], start: usize) -> Option<usize> {
+pub(crate) fn url_span_at(chars: &[char], start: usize) -> Option<usize> {
     let tail = &chars[start..];
     let prefix_len = if tail.starts_with(&['h', 't', 't', 'p', 's', ':', '/', '/']) {
         HTTPS_PREFIX_LEN

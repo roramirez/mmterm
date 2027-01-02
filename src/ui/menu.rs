@@ -133,6 +133,7 @@ pub(crate) fn menu_bar() -> Vec<Menu> {
                 command("Paste", "v", false, || Action::Paste),
                 Item::Separator,
                 command("Find…", "", false, || Action::SearchOpen),
+                command("Show Hints", "h", true, || Action::HintsOpen),
                 command("Clear Scrollback", "k", true, || Action::ClearScrollback),
             ],
         },

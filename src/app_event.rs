@@ -548,6 +548,7 @@ impl App {
     ) {
         self.state.cursor_blink = true;
         self.state.blink_last = Instant::now();
+        self.state.status_notice = None;
 
         let (grid_cols, grid_rows, app_cursor) = self.active_grid_params();
 
@@ -589,6 +590,16 @@ impl App {
             }
             InputMode::ScreenshotName { .. } => {
                 self.handle_screenshot_name_key(event);
+            }
+            // A held key only counts once: the shortcut that opened the hints
+            // must not cancel them as it repeats.
+            InputMode::Hints { .. } if event.repeat => {}
+            InputMode::Hints { .. } => {
+                let mods = self.modifiers.state();
+                let chord = mods.control_key() || mods.alt_key() || mods.super_key();
+                let focus_before = self.focused_pane();
+                let effects = self.state.apply_hint_key(&event.logical_key, chord);
+                self.apply_effects(effects, focus_before, event_loop);
             }
             _ => return false,
         }
@@ -977,6 +988,10 @@ impl App {
         };
         if lines == 0 {
             return; // still inside the current line: nothing to scroll yet
+        }
+        // Hint labels are placed on the rows shown when they were found.
+        if self.state.cancel_hints() {
+            self.request_redraw();
         }
         if self.pointer_over_tab_bar() {
             // Over the tab bar the wheel walks through the tabs.

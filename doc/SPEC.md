@@ -209,6 +209,22 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 - `Ctrl+0` — reset to config default.
 - Changes are scoped to the active tab and are not persisted to config.
 
+### Keyboard Hints
+- `Ctrl+Shift+H` (`Cmd+Shift+H` on macOS) from Insert, Normal or Visual mode, `f` in Normal mode, **Show Hints** in the command palette and in the macOS Edit menu.
+- The rows the active pane is showing (live screen or scrolled-back view) are scanned once, when the mode is entered, for:
+  - **URLs** — cells that carry a link (OSC 8 hyperlinks and the `http(s)://` URLs already detected for click-to-open), plus `http(s)://` text found by the same rule where no cell carries a link (`detect_urls = false`). For an OSC 8 link the hint holds the link target, not the text shown.
+  - **File paths** — runs of letters, digits and `/ . _ - ~ + @ % :` that start with `/`, `~/`, `./` or `../`, or that are relative paths with two or more `/` or a file extension in the last component (`src/main.rs`). A `:line:col` suffix is kept; trailing `. : - +` are dropped. `and/or`, `1/2`, `2026/05/16` and `origin/main` are not paths.
+  - **Commit hashes** — whole words of 7 to 40 hex digits holding at least one letter and one digit (so `1234567` and `defaced` are left alone).
+- Where matches overlap, a link wins over a path and a path over a hash; the loser is dropped.
+- Matches are labelled in reading order from the alphabet `asdfghjklqwertyuiopzxcvbnm`: one letter each while 26 are enough; beyond that the last letters of the alphabet become the first letter of two-letter labels, as few as needed, so no label is the start of another. At most 676 matches are labelled; the rest are dropped.
+- Each label is drawn over the first cells of its match, in the active pane only: dark text on `theme.palette[3]`; letters already typed turn `theme.palette[8]` and labels that no longer match disappear. The status bar badge reads `HINTS`.
+- Typing a label (lowercase) leaves the mode and acts on the match: a URL is opened with the system opener (the one a click uses); a path or hash is copied to the clipboard. Typing any letter of the label in uppercase (`Shift`) copies the match instead, whatever it is.
+- `Backspace` takes back the first letter of a two-letter label. `Escape`, a letter that starts no label, any non-letter key and any key with `Ctrl`, `Alt` or `Cmd` held cancel without acting. Pressing a modifier on its own does nothing, and neither does the auto-repeat of a held key. No key reaches the shell while hints are shown.
+- Leaving the mode returns to Normal when it was entered from Normal, otherwise to Insert (a Visual selection is not restored).
+- With nothing to label the mode is not entered; the status bar shows `no hints on screen` in its centre for 2 seconds or until the next key press.
+- Labels are tied to the rows shown when the mode was entered: scrolling with the wheel, output that moves lines into the scrollback and a resize of the pane cancel the mode. Output that redraws the screen in place does not; the labels then still act on the text they were found on.
+- While hints are shown the tab bar ignores the mouse and menu commands other than Quit do not run.
+
 ### Scrollback Navigation
 - `Shift+PageUp` / `Shift+PageDown` — scroll half a screen.
 - `Ctrl+Shift+Home` / `Ctrl+Shift+End` — jump to top / bottom.
@@ -654,6 +670,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `Ctrl+0` | Reset font size (active tab) |
 | `Ctrl+,` | Open config panel |
 | `Ctrl+Shift+P` | Open command palette |
+| `Ctrl+Shift+H` | Show hints for the URLs, file paths and commit hashes on screen |
 | `Ctrl+Shift+L` | Toggle session logging (active pane) |
 | `Ctrl+Shift+V` | Paste from clipboard |
 | `Ctrl+Shift+C` | Copy selection |
@@ -692,6 +709,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `v` | Enter Visual mode |
 | `V` | Enter Visual LINE mode |
 | `/` | Enter Search mode |
+| `f` | Show hints |
 | `n` | Next search match |
 | `N` | Previous search match |
 | `q` | Quit |

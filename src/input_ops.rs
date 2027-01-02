@@ -79,6 +79,8 @@ impl App {
                 AppEffect::SendToPty(bytes) => self.do_send_to_pty(bytes),
                 AppEffect::Paste => self.do_paste(),
                 AppEffect::RotatePanes(forward) => self.do_rotate_panes(forward),
+                AppEffect::OpenUrl(url) => crate::input::mouse_ops::open_url(&url),
+                AppEffect::CopyText(text) => self.state.copy_text_to_clipboard(text),
                 AppEffect::ScreenshotOpen => {
                     let (w, h) = self.surface_size;
                     let half = w.min(h) / 4;

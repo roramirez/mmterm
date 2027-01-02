@@ -65,6 +65,9 @@ static ENTRIES: &[Entry] = &[
     ("Search", "SearchOpen", "/  (Normal mode)", || {
         Action::SearchOpen
     }),
+    ("Show Hints", "HintsOpen", "Ctrl+Shift+H", || {
+        Action::HintsOpen
+    }),
     ("Scroll to Top", "ScrollToTop", "Ctrl+Shift+Home", || {
         Action::ScrollToTop
     }),
