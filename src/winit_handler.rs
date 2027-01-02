@@ -185,6 +185,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.reload_theme_if_changed();
         // Rendering while PTY output is flowing is driven by wakeup() calls from
         // parser threads. Here we only need to schedule the cursor-blink tick
         // and any pending bell-flash expiry wakeup.

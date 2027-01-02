@@ -1113,6 +1113,9 @@ fn dec_line_drawing(c: char) -> char {
 #[path = "grid_persist.rs"]
 mod persist;
 
+#[path = "grid_theme.rs"]
+mod theme;
+
 #[cfg(test)]
 #[path = "grid_test.rs"]
 mod tests;
