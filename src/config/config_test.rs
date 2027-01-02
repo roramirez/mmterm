@@ -412,3 +412,30 @@ fn paste_confirm_lines_round_trips_through_toml() {
     let back: Config = toml::from_str(&s).expect("parse failed");
     assert_eq!(back.window.paste_confirm_lines, 4);
 }
+
+#[test]
+fn tab_position_defaults_to_top() {
+    assert_eq!(default_tab_position(), "top");
+    assert_eq!(Config::default().window.tab_position, "top");
+}
+
+#[test]
+fn tab_position_default_applied_when_missing() {
+    // A config written before the option existed still loads, tabs on top.
+    let mut value = toml::Value::try_from(Config::default()).unwrap();
+    value["window"]
+        .as_table_mut()
+        .unwrap()
+        .remove("tab_position");
+    let cfg: Config = value.try_into().unwrap();
+    assert_eq!(cfg.window.tab_position, "top");
+}
+
+#[test]
+fn tab_position_round_trips_through_toml() {
+    let mut cfg = Config::default();
+    cfg.window.tab_position = "left".into();
+    let s = toml::to_string_pretty(&cfg).unwrap();
+    let back: Config = toml::from_str(&s).unwrap();
+    assert_eq!(back.window.tab_position, "left");
+}

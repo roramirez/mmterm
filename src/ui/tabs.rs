@@ -279,6 +279,44 @@ pub fn tab_label(
         .unwrap_or_else(|| format!(" {} ", index + 1))
 }
 
+/// The part of a `tab_label` the sidebar shows next to the tab's number: the
+/// name without the `"N: "` prefix, nothing for a tab that only has a number,
+/// and the label as it is (trimmed) when it is not a numbered one — the
+/// rename prompt.
+pub fn side_tab_name(index: usize, label: &str) -> &str {
+    let label = label.trim();
+    let number = (index + 1).to_string();
+    match label.strip_prefix(number.as_str()) {
+        Some("") => "",
+        Some(rest) => rest.strip_prefix(": ").unwrap_or(label),
+        None => label,
+    }
+}
+
+/// Splits a tab's label (see `tab_label`) after its number, so the two can be
+/// drawn in different colors: `" 2: name "` is `(" 2:", " name ")`. A label
+/// that is only the number is all head; one that does not start with it (the
+/// rename prompt) is all tail.
+pub fn split_tab_label(index: usize, label: &str) -> (&str, &str) {
+    let number = (index + 1).to_string();
+    let lead = label.len() - label.trim_start().len();
+    let head_len = match label[lead..].strip_prefix(number.as_str()) {
+        Some(rest) if rest.starts_with(": ") => lead + number.len() + 1,
+        Some(rest) if rest.trim().is_empty() => label.len(),
+        _ => 0,
+    };
+    label.split_at(head_len)
+}
+
+/// The tab the pointer is over, for the hover highlight: `hit` is what the
+/// tab bar has under the pointer, `over_bar` whether the pointer is on it.
+pub fn hovered_tab(over_bar: bool, hit: TabBarHit) -> Option<usize> {
+    match (over_bar, hit) {
+        (true, TabBarHit::Tab(i)) => Some(i),
+        _ => None,
+    }
+}
+
 /// Returns `true` when the cursor should be drawn in this pane.
 /// The cursor is only visible in Insert mode, on the live view (not scrolled),
 /// during the blink-on phase.
@@ -291,18 +329,49 @@ pub fn should_show_cursor(
     is_active && in_insert_mode && blink_visible && scroll_offset == 0
 }
 
-/// Where the tab bar drew its tabs and overflow chevrons last frame, as
-/// horizontal pixel spans `[x0, x1)`. Filled by the renderer, read by the app
-/// to resolve mouse clicks.
+/// Where the tabs are drawn: a bar along the top of the window, or a sidebar
+/// on its left with one tab per row.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum TabPosition {
+    #[default]
+    Top,
+    Left,
+}
+
+/// Reads the `window.tab_position` config value. Anything unknown falls back
+/// to the top bar.
+pub fn tab_position_from_str(s: &str) -> TabPosition {
+    match s {
+        "left" => TabPosition::Left,
+        _ => TabPosition::Top,
+    }
+}
+
+/// Whether the pointer at `(x, y)` is over the tabs: the strip `bar` pixels
+/// deep along the top edge, or along the left edge down to `content_bottom`
+/// (where the status bar starts).
+pub fn over_tab_bar(position: TabPosition, bar: u32, content_bottom: u32, x: f64, y: f64) -> bool {
+    if x < 0.0 || y < 0.0 {
+        return false;
+    }
+    match position {
+        TabPosition::Top => y < bar as f64,
+        TabPosition::Left => x < bar as f64 && y < content_bottom as f64,
+    }
+}
+
+/// Where the tab bar drew its tabs and overflow chevrons last frame, as pixel
+/// spans `[a, b)` along the bar: x for the top bar, y for the sidebar. Filled
+/// by the renderer, read by the app to resolve mouse clicks.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TabBarLayout {
-    /// `(tab index, x0, x1)` for every tab that was drawn.
+    /// `(tab index, start, end)` for every tab that was drawn.
     pub tabs: Vec<(usize, u32, u32)>,
     pub left_chevron: Option<(u32, u32)>,
     pub right_chevron: Option<(u32, u32)>,
 }
 
-/// What lies under a horizontal position in the tab bar.
+/// What lies under a position along the tab bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabBarHit {
     Tab(usize),

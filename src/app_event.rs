@@ -9,10 +9,10 @@ use winit::window::CursorIcon;
 use crate::config::Config;
 use crate::config::tui_config::ConfigAction;
 use crate::input::keybindings::Action;
+use crate::input::mouse::{WheelContext, WheelTarget, encode_alt_scroll, wheel_target};
 use crate::input::{InputMode, handle_ctrl_w, handle_key, handle_key_passthrough};
 use crate::search;
 use crate::session;
-use crate::theme::{load_theme, themes_dir};
 use crate::ui::tabs::{self, TabBarButton, TabBarCommand};
 use crate::ui::{SplitDir, command_palette, layout::SeparatorHandle};
 
@@ -276,11 +276,11 @@ impl App {
             return;
         };
         let text = search::extract_match_text(&grid, abs_row, col, len);
+        drop(grid);
         if !text.is_empty() {
-            let cb = self
-                .state
-                .clipboard
-                .get_or_insert_with(|| Clipboard::new().expect("clipboard unavailable"));
+            let Some(cb) = self.state.clipboard_mut() else {
+                return;
+            };
             match cb.set_text(text) {
                 Ok(()) => log::info!("Copied search match to clipboard"),
                 Err(e) => log::warn!("Clipboard write failed: {e}"),
@@ -336,13 +336,9 @@ impl App {
     }
 
     pub(super) fn apply_config(&mut self, new_cfg: Config, window: &winit::window::Window) {
-        let td = themes_dir();
-        let new_theme = load_theme(&new_cfg.theme.name, &td).unwrap_or_else(|e| {
+        if let Err(e) = self.show_theme(&new_cfg.theme.name) {
             log::warn!("{e} — keeping current theme");
-            self.state.theme.clone()
-        });
-        self.state.theme = new_theme;
-        self.reseed_pane_palettes();
+        }
         // When in a scope, the theme is scope-local — don't let it bleed into
         // the global config.toml and affect other sessions.
         if self.scope.is_some() {
@@ -353,28 +349,17 @@ impl App {
             new_cfg.save();
         }
         window.set_title(&new_cfg.window.title);
+        let tabs_moved = new_cfg.window.tab_position != self.state.config.window.tab_position;
         self.state.config = new_cfg;
         self.state.config_panel = None;
+        if tabs_moved {
+            self.relayout_tabs();
+        }
         if self.scope.is_some() {
             let s = self.build_saved_session();
             let path = self.session_path();
             if let Err(e) = session::save_to(&path, &s) {
                 log::warn!("scope session update failed: {e}");
-            }
-        }
-    }
-
-    pub(super) fn reseed_pane_palettes(&mut self) {
-        let t = &self.state.theme;
-        for tab in &mut self.state.tabs {
-            for entry in tab.panes.values_mut() {
-                if let Some(mut g) = entry.pane.grid_write() {
-                    g.palette = t.palette;
-                    g.default_fg = t.foreground;
-                    g.default_bg = t.background;
-                    g.cursor_color = t.cursor;
-                    g.selection_color = t.selection;
-                }
             }
         }
     }
@@ -498,15 +483,17 @@ impl App {
             }
             ConfigAction::Cancel => {
                 self.state.config_panel = None;
+                // Drop a theme that was only being previewed.
+                let saved = self.state.config.theme.name.clone();
+                if self.theme_watch.name() != saved
+                    && let Err(e) = self.show_theme(&saved)
+                {
+                    log::warn!("{e}");
+                }
             }
             ConfigAction::PreviewTheme(name) => {
-                let td = themes_dir();
-                match load_theme(&name, &td) {
-                    Ok(t) => {
-                        self.state.theme = t;
-                        self.reseed_pane_palettes();
-                    }
-                    Err(e) => log::warn!("{e}"),
+                if let Err(e) = self.show_theme(&name) {
+                    log::warn!("{e}");
                 }
             }
             ConfigAction::None => {}
@@ -669,6 +656,7 @@ impl App {
 
     pub(super) fn handle_cursor_moved(&mut self, px: f64, py: f64) {
         self.state.mouse_pos = Some((px, py));
+        self.update_hovered_tab();
 
         if self.state.drag_separator.is_some() {
             self.move_separator_drag(px, py);
@@ -765,11 +753,55 @@ impl App {
         false
     }
 
+    /// Tracks which tab the pointer is over, redrawing when it changes.
+    /// Nothing is highlighted while a dialog or prompt has the input, or
+    /// while a drag that started in a pane passes over the tabs.
+    pub(super) fn update_hovered_tab(&mut self) {
+        let live = !self.state.tab_bar_mouse_blocked()
+            && !self.state.mouse_selecting
+            && self.state.drag_separator.is_none();
+        let hovered = self.state.mouse_pos.and_then(|pos| {
+            let along = self.along_tab_bar(pos).max(0.0) as u32;
+            tabs::hovered_tab(
+                live && self.pointer_over_tab_bar(),
+                self.renderer.tab_bar_layout.hit(along),
+            )
+        });
+        if self.renderer.hovered_tab != hovered {
+            self.renderer.hovered_tab = hovered;
+            self.request_redraw();
+        }
+    }
+
+    /// The coordinate of `pos` that runs along the tabs: x on the top bar, y
+    /// in the sidebar.
+    fn along_tab_bar(&self, (mx, my): (f64, f64)) -> f64 {
+        match self.tab_position() {
+            tabs::TabPosition::Top => mx,
+            tabs::TabPosition::Left => my,
+        }
+    }
+
+    /// The pointer left the window: nothing is under it any more.
+    pub(super) fn handle_cursor_left(&mut self) {
+        // `mouse_pos` is kept: a drag that leaves the window still ends where
+        // the button is released.
+        if self.renderer.hovered_tab.take().is_some() {
+            self.request_redraw();
+        }
+    }
+
     /// Whether the pointer is over the tab bar.
     fn pointer_over_tab_bar(&self) -> bool {
+        let position = self.tab_position();
+        let bar = match position {
+            tabs::TabPosition::Top => self.tab_h(),
+            tabs::TabPosition::Left => self.side_w(),
+        };
+        let content_bottom = self.surface_size.1.saturating_sub(self.status_h());
         self.state
             .mouse_pos
-            .is_some_and(|(_, my)| my >= 0.0 && my < self.tab_h() as f64)
+            .is_some_and(|(mx, my)| tabs::over_tab_bar(position, bar, content_bottom, mx, my))
     }
 
     /// Handles a button event on the tab bar. Returns `true` when the event
@@ -805,7 +837,8 @@ impl App {
         } else {
             1
         };
-        let hit = self.renderer.tab_bar_layout.hit(mx as u32);
+        let along = self.along_tab_bar((mx, my));
+        let hit = self.renderer.tab_bar_layout.hit(along as u32);
         let actions: Vec<Action> = match tabs::tab_bar_click(hit, button, clicks) {
             Some(TabBarCommand::Select(i)) => vec![Action::GoToTab(i)],
             Some(TabBarCommand::Rename(i)) => vec![Action::GoToTab(i), Action::RenameTab],
@@ -962,12 +995,33 @@ impl App {
             }
             return;
         }
-        let lines = lines as f32;
-        let (mouse_mode, mouse_sgr) = self.active_mouse_mode();
-        if mouse_mode >= 1000 {
-            self.send_pty_scroll(lines, mouse_sgr);
-        } else {
-            self.viewport_scroll(lines);
+        let wheel = self.active_wheel_state();
+        let ctx = WheelContext {
+            mouse_mode: wheel.mouse_mode,
+            alt_screen: wheel.alt_screen,
+            alternate_scroll: wheel.alternate_scroll,
+            // Shift, as for clicks, keeps the wheel for mmterm's own view.
+            bypass: self.state.mouse_bypass_reporting || self.modifiers.state().shift_key(),
+            keys_to_program: *self.state.mode() == InputMode::Insert,
+        };
+        match wheel_target(ctx) {
+            WheelTarget::Report => self.send_pty_scroll(lines as f32, wheel.mouse_sgr),
+            WheelTarget::CursorKeys => {
+                let keys = encode_alt_scroll(lines, wheel.rows, wheel.application_cursor_keys);
+                self.send_alt_scroll_keys(&keys);
+            }
+            WheelTarget::Viewport => self.viewport_scroll(lines as f32),
+        }
+    }
+
+    /// Writes alternate-scroll cursor keys to the active pane's program.
+    fn send_alt_scroll_keys(&mut self, keys: &[u8]) {
+        if keys.is_empty() {
+            return;
+        }
+        let active = self.tab().active;
+        if let Some(entry) = self.tab_mut().panes.get_mut(&active) {
+            let _ = entry.pty.write_input(keys);
         }
     }
 

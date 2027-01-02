@@ -16,6 +16,8 @@ opacity         = 1.0
 cursor_style    = "block"
 # Confirm before pasting clipboard content with this many or more lines (0 = off)
 paste_confirm_lines = 0
+# where the tabs are drawn: top (bar) | left (sidebar)
+tab_position    = "top"
 
 [shell]
 # program = "/bin/zsh"

@@ -100,12 +100,13 @@ impl App {
         }
         let tab_h = self.tab_h();
         let status_h = self.status_h();
+        let side_w = self.side_w();
         let home = dirs_next::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
         for (tab_i, tab_sess) in saved.tabs.iter().enumerate() {
             let tab_idx = self.state.tabs.len();
             self.state.tabs.push(TabState {
                 panes: HashMap::new(),
-                layout: Layout::new(0, win_w, win_h),
+                layout: Layout::new(0, win_w, win_h).with_left(side_w),
                 active: 0,
                 name: tab_sess.name.clone(),
                 zoomed: false,
@@ -118,7 +119,12 @@ impl App {
                 passthrough: false,
                 mode: InputMode::Insert,
             });
-            let rect = [0, tab_h, win_w, win_h.saturating_sub(tab_h + status_h)];
+            let rect = [
+                side_w,
+                tab_h,
+                win_w.saturating_sub(side_w),
+                win_h.saturating_sub(tab_h + status_h),
+            ];
             // (slot, pane id) of every pane that started. The slot is kept so a
             // failed spawn never shifts a session command onto another pane.
             let spawned: Vec<(usize, usize)> = tab_sess
@@ -163,13 +169,8 @@ impl App {
             .active_tab
             .min(self.state.tabs.len().saturating_sub(1));
         if let Some(name) = &saved.theme {
-            let td = crate::theme::themes_dir();
-            match crate::theme::load_theme(name, &td) {
-                Ok(t) => {
-                    self.state.config.theme.name = name.clone();
-                    self.state.theme = t;
-                    self.reseed_pane_palettes();
-                }
+            match self.show_theme(name) {
+                Ok(()) => self.state.config.theme.name = name.clone(),
                 Err(e) => log::warn!("{e} — ignoring saved scope theme"),
             }
         }
@@ -211,8 +212,10 @@ impl App {
         win_h: u32,
     ) -> bool {
         let expected = tab_sess.pane_cwds.len();
+        let side_w = self.side_w();
         if slot_to_id.len() == expected && !slot_to_id.is_empty() {
-            let layout = Layout::from_saved_node(&tab_sess.layout, slot_to_id, win_w, win_h);
+            let layout = Layout::from_saved_node(&tab_sess.layout, slot_to_id, win_w, win_h)
+                .with_left(side_w);
             let active_id = slot_to_id
                 .get(tab_sess.active_pane)
                 .copied()
@@ -225,7 +228,7 @@ impl App {
             // Partial spawn failure: the saved layout's slot indices no longer line
             // up, so degrade to a flat single-pane layout on the first survivor
             // rather than feeding gapped slots into from_saved_node.
-            self.state.tabs[tab_idx].layout = Layout::new(first, win_w, win_h);
+            self.state.tabs[tab_idx].layout = Layout::new(first, win_w, win_h).with_left(side_w);
             self.state.tabs[tab_idx].active = first;
             return true;
         }
@@ -234,7 +237,7 @@ impl App {
         // ghost tab with no panes.
         match self.spawn_pane_into(tab_idx, rect, None) {
             Some(id) => {
-                self.state.tabs[tab_idx].layout = Layout::new(id, win_w, win_h);
+                self.state.tabs[tab_idx].layout = Layout::new(id, win_w, win_h).with_left(side_w);
                 self.state.tabs[tab_idx].active = id;
                 true
             }

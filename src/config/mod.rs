@@ -162,6 +162,9 @@ fn default_opacity() -> f32 {
 fn default_cursor_style() -> String {
     "block".into()
 }
+fn default_tab_position() -> String {
+    "top".into()
+}
 fn default_paste_confirm_lines() -> usize {
     0
 }
@@ -182,6 +185,9 @@ pub struct WindowConfig {
     pub cursor_style: String,
     #[serde(default = "default_paste_confirm_lines")]
     pub paste_confirm_lines: usize,
+    /// Where the tabs are drawn: "top" (bar) or "left" (sidebar).
+    #[serde(default = "default_tab_position")]
+    pub tab_position: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

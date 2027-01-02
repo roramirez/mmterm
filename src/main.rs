@@ -12,6 +12,8 @@ mod input_ops;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_menu;
+#[cfg(target_os = "macos")]
+mod macos_pointer;
 mod notify;
 mod pane_ops;
 mod pty;
@@ -20,16 +22,18 @@ mod restore;
 mod scaling;
 mod search;
 mod session;
+mod startup;
 mod terminal;
 mod theme;
+mod theme_ops;
 mod ui;
 mod update;
 mod winit_handler;
 
 pub use app_state::{AppEffect, AppState, PaneEntry, TabState};
 pub(crate) use cli::{
-    StartupWindowMode, debug_log_path, help_requested, list_scopes_requested, print_help,
-    scope_from_args, startup_window_mode, version_requested,
+    StartupWindowMode, debug_log_path, help_requested, list_scopes_requested, new_theme_from_args,
+    new_theme_message, print_help, scope_from_args, startup_window_mode, version_requested,
 };
 pub use input::InputMode;
 
@@ -86,6 +90,11 @@ struct App {
     scale: crate::dpi::Scale,
     /// Sub-line remainder of trackpad (pixel) scrolling, carried between events.
     scroll_accum: crate::input::mouse::ScrollAccumulator,
+    /// Set when startup could not finish (no window, no surface, no shell) and
+    /// an exit is pending; `run()` turns it into the process exit status.
+    fatal_error: Option<startup::FatalError>,
+    /// The theme file on screen; an edit to it is picked up without a restart.
+    theme_watch: crate::theme::ThemeWatch,
 }
 
 impl App {
@@ -102,6 +111,8 @@ impl App {
             log::warn!("{e} — using default theme");
             default_theme()
         });
+        let theme_watch =
+            crate::theme::ThemeWatch::new(&config.theme.name, &td, std::time::Instant::now());
         let wakeup_pending = Arc::new(AtomicBool::new(false));
         let mut state = AppState::new(config, theme);
         state.search_history = history::load_search_history();
@@ -132,6 +143,8 @@ impl App {
             update_apply_rx: None,
             scale: crate::dpi::Scale::new(1.0),
             scroll_accum: Default::default(),
+            fatal_error: None,
+            theme_watch,
         }
     }
 
@@ -206,8 +219,36 @@ impl App {
         session::session_path_for(self.scope.as_deref())
     }
 
+    pub(crate) fn tab_position(&self) -> crate::ui::tabs::TabPosition {
+        crate::ui::tabs::tab_position_from_str(&self.state.config.window.tab_position)
+    }
+
+    /// Height the tabs take from the top of the window: none when they sit in
+    /// the sidebar.
     pub(crate) fn tab_h(&self) -> u32 {
-        self.scale.chrome(crate::ui::layout::TAB_BAR_H)
+        match self.tab_position() {
+            crate::ui::tabs::TabPosition::Top => self.scale.chrome(crate::ui::layout::TAB_BAR_H),
+            crate::ui::tabs::TabPosition::Left => 0,
+        }
+    }
+
+    /// Width the tab sidebar takes from the left of the window: none when the
+    /// tabs are on top.
+    pub(crate) fn side_w(&self) -> u32 {
+        match self.tab_position() {
+            crate::ui::tabs::TabPosition::Top => 0,
+            crate::ui::tabs::TabPosition::Left => self.scale.chrome(crate::ui::layout::SIDE_TABS_W),
+        }
+    }
+
+    /// Re-applies the tab chrome (top bar or sidebar) to every tab's layout
+    /// and resizes the panes to what is left.
+    pub(crate) fn relayout_tabs(&mut self) {
+        let side_w = self.side_w();
+        for tab in &mut self.state.tabs {
+            tab.layout.left = side_w;
+        }
+        self.sync_all_pane_sizes();
     }
 
     pub(crate) fn status_h(&self) -> u32 {
@@ -222,7 +263,7 @@ impl App {
         for tab in &mut self.state.tabs {
             tab.layout.resize(w, h);
         }
-        self.sync_all_pane_sizes();
+        self.relayout_tabs();
     }
 
     /// Window moved to a different-DPI monitor. Ordering (spec §5.5/§5.7):
@@ -238,7 +279,7 @@ impl App {
             self.scale,
             &mut self.renderer,
         );
-        self.sync_all_pane_sizes();
+        self.relayout_tabs();
     }
 }
 
@@ -316,25 +357,54 @@ fn init_logging(log_path: Option<&str>) {
 
 /// On macOS winit installs a minimal default menu; mmterm installs its own
 /// (see `macos_menu`), so the default one is turned off.
-fn build_event_loop() -> EventLoop<()> {
+fn build_event_loop() -> Result<EventLoop<()>, startup::FatalError> {
     let mut builder = EventLoop::builder();
     #[cfg(target_os = "macos")]
     {
         use winit::platform::macos::EventLoopBuilderExtMacOS;
         builder.with_default_menu(false);
     }
-    builder.build().unwrap()
+    builder.build().map_err(startup::FatalError::event_loop)
 }
 
-fn main() {
+/// `--new-theme <name>`: starts a theme file from the configured theme and
+/// says where it is. Returns the process exit code.
+fn new_theme(name: &str) -> i32 {
+    let td = themes_dir();
+    install_bundled_themes(&td);
+    let base = Config::load().theme.name;
+    match theme::create_theme(name, &base, &td) {
+        Ok(path) => {
+            println!(
+                "{}",
+                new_theme_message(name, &base, &path.display().to_string())
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("mmterm: {e}");
+            1
+        }
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    let result = run();
+    if let Err(err) = &result {
+        startup::report(err);
+    }
+    std::process::ExitCode::from(startup::exit_status(&result))
+}
+
+fn run() -> Result<(), startup::FatalError> {
     if version_requested(std::env::args()) {
         println!("mmterm {}", env!("MMTERM_VERSION"));
-        return;
+        return Ok(());
     }
 
     if help_requested(std::env::args()) {
         print_help();
-        return;
+        return Ok(());
     }
 
     let log_path = debug_log_path();
@@ -355,7 +425,11 @@ fn main() {
         for name in session::list_scopes() {
             println!("{name}");
         }
-        return;
+        return Ok(());
+    }
+
+    if let Some(name) = new_theme_from_args(std::env::args()) {
+        std::process::exit(new_theme(&name));
     }
 
     let scope = scope_from_args(std::env::args());
@@ -363,10 +437,18 @@ fn main() {
 
     Config::write_default_if_missing();
     let config = Config::load();
-    let event_loop = build_event_loop();
+    let event_loop = build_event_loop()?;
     let proxy = event_loop.create_proxy();
     let mut app = App::new(config, proxy, scope, startup_window);
     #[cfg(unix)]
     spawn_signal_watcher(app.shutdown_requested.clone(), app.proxy.clone());
-    event_loop.run_app(&mut app).unwrap();
+    event_loop
+        .run_app(&mut app)
+        .map_err(startup::FatalError::run)?;
+    // A startup failure inside `resumed()` cannot return an error through
+    // winit: it records the cause and asks the loop to exit.
+    match app.fatal_error.take() {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
 }

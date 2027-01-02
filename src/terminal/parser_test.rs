@@ -1537,3 +1537,40 @@ fn decrqm_reports_synchronized_output() {
     p.process(b"\x1b[?2026h\x1b[?2026$p");
     assert_eq!(p.grid.pending_responses, b"\x1b[?2026;1$y");
 }
+
+#[test]
+fn alternate_scroll_is_on_by_default_and_toggled_by_1007() {
+    let mut p = make_parser(80, 24);
+    assert!(p.grid.alternate_scroll);
+    p.process(b"\x1b[?1007l");
+    assert!(!p.grid.alternate_scroll);
+    p.process(b"\x1b[?1007h");
+    assert!(p.grid.alternate_scroll);
+}
+
+#[test]
+fn decrqm_reports_alternate_scroll() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?1007$p\x1b[?1007l\x1b[?1007$p\x1b[?1007h\x1b[?1007$p");
+    assert_eq!(
+        p.grid.pending_responses,
+        b"\x1b[?1007;1$y\x1b[?1007;2$y\x1b[?1007;1$y"
+    );
+}
+
+#[test]
+fn full_reset_turns_alternate_scroll_back_on() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?1007l\x1bc");
+    assert!(p.grid.alternate_scroll);
+}
+
+#[test]
+fn alternate_scroll_survives_entering_and_leaving_the_alternate_screen() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[?1007l\x1b[?1049h");
+    assert!(p.grid.in_alternate_screen());
+    assert!(!p.grid.alternate_scroll);
+    p.process(b"\x1b[?1049l");
+    assert!(!p.grid.alternate_scroll);
+}

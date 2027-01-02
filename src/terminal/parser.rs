@@ -100,6 +100,7 @@ impl Performer<'_> {
             ('h' | 'l', 1000 | 1002 | 1003) => self.grid.mouse_mode = if on { p0 } else { 0 },
             ('h' | 'l', 1004) => self.grid.focus_report = on,
             ('h' | 'l', 1006) => self.grid.mouse_sgr = on,
+            ('h' | 'l', 1007) => self.grid.alternate_scroll = on,
             ('h' | 'l', 2004) => self.grid.bracketed_paste = on,
             ('h' | 'l', 2026) => self
                 .grid
@@ -120,6 +121,7 @@ impl Performer<'_> {
             1000 | 1002 | 1003 => g.mouse_mode == mode,
             1004 => g.focus_report,
             1006 => g.mouse_sgr,
+            1007 => g.alternate_scroll,
             1049 => g.in_alternate_screen(),
             2004 => g.bracketed_paste,
             2026 => g.synchronized_output,

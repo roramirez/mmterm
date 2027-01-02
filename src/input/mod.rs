@@ -1,3 +1,4 @@
+pub mod drop;
 pub mod keybindings;
 mod mode;
 pub mod motion;
