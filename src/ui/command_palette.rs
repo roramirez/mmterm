@@ -18,6 +18,9 @@ static ENTRIES: &[Entry] = &[
     ("Focus Next Pane", "FocusNext", "Ctrl+W w", || {
         Action::FocusNext
     }),
+    ("Equalize Panes", "EqualizePanes", "Ctrl+W =", || {
+        Action::EqualizePanes
+    }),
     (
         "Resize Pane Right",
         "ResizePaneRight",
@@ -205,6 +208,15 @@ mod tests {
     #[test]
     fn empty_query_returns_all() {
         assert_eq!(filter("").len(), total());
+    }
+
+    #[test]
+    fn equalize_panes_entry_runs_the_action() {
+        let res = filter("equalize");
+        assert_eq!(res.len(), 1);
+        assert_eq!(entry_label(res[0]), "Equalize Panes");
+        assert_eq!(entry_shortcut(res[0]), "Ctrl+W =");
+        assert!(matches!(entry_action(res[0]), Action::EqualizePanes));
     }
 
     #[test]

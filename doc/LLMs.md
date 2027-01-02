@@ -140,6 +140,12 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `do_split` and `do_close_pane` set `zoomed = false` before acting — layout is never modified
 - Mouse hit-testing (`pane_at_pixel`, `pixel_to_cell`) uses the original layout rects while zoomed; cell coordinates may be slightly off in zoomed mode
 
+## Equalize Panes (implemented)
+
+- `Ctrl-W =` → `Action::EqualizePanes` → `AppEffect::EqualizePanes` → `App::do_equalize_panes` (`src/input_ops.rs`): `Layout::equalize()` then `sync_pane_sizes_tab`
+- `Layout::equalize()` is pure: each split's ratio becomes `slots(a) / (slots(a) + slots(b))` along its own direction (`Node::slots`: leaf 1, same-direction split sums, other-direction split takes the max), not clamped to `RATIO_MIN..RATIO_MAX`
+- dispatch clears `zoomed`, like rotate
+
 ## Session Persistence (implemented)
 
 - Triggered by `Ctrl+Q` (or window close) when `config.general.restore_session = true`

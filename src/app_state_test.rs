@@ -1291,6 +1291,28 @@ fn dispatch_rotate_panes_forward_returns_effect() {
 }
 
 #[test]
+fn dispatch_equalize_panes_returns_effect_and_leaves_zoom() {
+    let mut s = make_state_with_tabs(1);
+    s.tabs[0].zoomed = true;
+    let effects = s.dispatch_action(Action::EqualizePanes);
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, AppEffect::EqualizePanes))
+    );
+    assert!(!s.tabs[0].zoomed, "equalize should leave zoom");
+}
+
+#[test]
+fn dispatch_equalize_panes_only_touches_the_active_tab() {
+    let mut s = make_state_with_tabs(2);
+    s.active_tab = 0;
+    s.tabs[1].zoomed = true;
+    s.dispatch_action(Action::EqualizePanes);
+    assert!(s.tabs[1].zoomed);
+}
+
+#[test]
 fn dispatch_rotate_panes_backward_returns_effect() {
     let mut s = make_state_with_tabs(1);
     s.tabs[0].zoomed = true;

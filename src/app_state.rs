@@ -78,6 +78,7 @@ pub enum AppEffect {
     Paste,
     ResizePane { split_h: bool, delta: f32 },
     RotatePanes(bool),
+    EqualizePanes,
     SaveSessionAndQuit,
     ScreenshotOpen,
 }
@@ -928,6 +929,11 @@ impl AppState {
             Action::RotatePanesBackward => {
                 self.tabs[self.active_tab].zoomed = false;
                 vec![AppEffect::RotatePanes(false)]
+            }
+            Action::EqualizePanes => {
+                // Leave zoom so the evened-out layout is what the user sees.
+                self.tabs[self.active_tab].zoomed = false;
+                vec![AppEffect::EqualizePanes]
             }
             Action::ScreenshotOpen => vec![AppEffect::ScreenshotOpen],
             Action::ScreenshotEdgeResize(dw, dh) => {

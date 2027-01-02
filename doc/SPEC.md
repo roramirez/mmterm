@@ -144,6 +144,11 @@ vim-style modal input, split panes, and multi-tab sessions.
 - Resize by dragging the separator (4 px click margin); cursor changes to `ColResize`/`RowResize` on hover.
 - Keyboard resize: `Ctrl+Shift+←/→` (horizontal) and `Ctrl+Shift+↑/↓` (vertical) move the nearest separator by 5% per keypress.
 - Minimum pane size is 10% of the parent region (ratio clamped to 0.1–0.9).
+- Equalize: `Ctrl+W =` (also "Equalize Panes" in the command palette) resets the split ratios of the active tab so every pane along a split direction gets the same share of space.
+  - Each split's ratio becomes `slots(first side) / slots(both sides)`. A pane is one slot; a split in the same direction needs the slots of both sides; a split in the other direction needs as many as its widest side.
+  - Three panes side by side end at one third each regardless of the order they were split in. A column that holds two stacked panes counts as one slot next to its neighbours, and its two panes share its height in halves.
+  - The 0.1–0.9 limits of a manual resize do not apply: a run of more than ten panes in one direction still comes out even.
+  - The PTYs are resized to the new pane sizes. A single pane is left as is. On a zoomed tab the zoom is left, so the evened-out layout is shown.
 
 ### Screenshot Mode
 Screenshot capture is a two-step flow: region selection followed by a name prompt.
@@ -679,6 +684,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `Ctrl+W w` | Cycle focus to next pane |
 | `Ctrl+W q` | Close active pane |
 | `Ctrl+W z` | Toggle pane zoom (full-window focus) |
+| `Ctrl+W =` | Equalize panes (same share for every pane along a split direction) |
 | `Ctrl+W p` | Enter screenshot mode |
 | `Ctrl+Shift+←/→` | Resize active pane horizontally (5% step) |
 | `Ctrl+Shift+↑/↓` | Resize active pane vertically (5% step) |

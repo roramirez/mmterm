@@ -79,6 +79,7 @@ impl App {
                 AppEffect::SendToPty(bytes) => self.do_send_to_pty(bytes),
                 AppEffect::Paste => self.do_paste(),
                 AppEffect::RotatePanes(forward) => self.do_rotate_panes(forward),
+                AppEffect::EqualizePanes => self.do_equalize_panes(),
                 AppEffect::ScreenshotOpen => {
                     let (w, h) = self.surface_size;
                     let half = w.min(h) / 4;
@@ -169,6 +170,16 @@ impl App {
     pub(crate) fn do_rotate_panes(&mut self, forward: bool) {
         let ai = self.state.active_tab;
         self.state.tabs[ai].layout.rotate_leaves(forward);
+        let tab_h = self.tab_h();
+        let status_h = self.status_h();
+        let pane_padding = self.pane_padding();
+        Self::sync_pane_sizes_tab(&mut self.state.tabs[ai], tab_h, status_h, pane_padding);
+        self.request_redraw();
+    }
+
+    pub(crate) fn do_equalize_panes(&mut self) {
+        let ai = self.state.active_tab;
+        self.state.tabs[ai].layout.equalize();
         let tab_h = self.tab_h();
         let status_h = self.status_h();
         let pane_padding = self.pane_padding();
