@@ -33,7 +33,13 @@ fn make_app() -> Option<App> {
     // Keep el alive long enough for proxy to be valid, then leak it.
     // The proxy remains usable after the EventLoop is dropped on Linux.
     std::mem::forget(el);
-    Some(App::new(Config::default(), proxy, None, None))
+    Some(App::new(
+        Config::default(),
+        proxy,
+        None,
+        None,
+        Default::default(),
+    ))
 }
 
 #[test]
@@ -310,7 +316,7 @@ fn version_string_is_semver() {
 #[test]
 fn no_debug_flag_returns_none() {
     if !std::env::args().any(|a| a == "--debug") {
-        assert!(debug_log_path().is_none());
+        assert!(debug_log_path(std::env::args()).is_none());
     }
 }
 

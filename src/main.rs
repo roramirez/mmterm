@@ -94,6 +94,8 @@ struct App {
     fatal_error: Option<startup::FatalError>,
     /// The theme file on screen; an edit to it is picked up without a restart.
     theme_watch: crate::theme::ThemeWatch,
+    /// `--working-directory` / `-e`, until the first pane takes them.
+    launch: cli::LaunchOptions,
 }
 
 impl App {
@@ -102,6 +104,7 @@ impl App {
         proxy: EventLoopProxy<()>,
         scope: Option<String>,
         startup_window: Option<StartupWindowMode>,
+        launch: cli::LaunchOptions,
     ) -> Self {
         let renderer = Renderer::new(&config.font.family, config.font.size);
         let td = themes_dir();
@@ -115,6 +118,7 @@ impl App {
         let wakeup_pending = Arc::new(AtomicBool::new(false));
         let mut state = AppState::new(config, theme);
         state.search_history = history::load_search_history();
+        state.one_off = launch.is_one_off();
 
         let mut update_rx = None;
         if state.config.general.auto_update_check
@@ -144,6 +148,7 @@ impl App {
             scroll_accum: Default::default(),
             fatal_error: None,
             theme_watch,
+            launch,
         }
     }
 
@@ -396,17 +401,20 @@ fn main() -> std::process::ExitCode {
 }
 
 fn run() -> Result<(), startup::FatalError> {
-    if version_requested(std::env::args()) {
+    // Arguments after `-e` belong to the command it runs, not to mmterm.
+    let own = cli::own_args(std::env::args());
+    let own_args = || own.iter().cloned();
+    if version_requested(own_args()) {
         println!("mmterm {}", env!("MMTERM_VERSION"));
         return Ok(());
     }
 
-    if help_requested(std::env::args()) {
+    if help_requested(own_args()) {
         print_help();
         return Ok(());
     }
 
-    let log_path = debug_log_path();
+    let log_path = debug_log_path(own_args());
     init_logging(log_path.as_deref());
 
     if let Some(ref path) = log_path {
@@ -420,25 +428,32 @@ fn run() -> Result<(), startup::FatalError> {
         log::info!("debug logging enabled → {path}");
     }
 
-    if list_scopes_requested(std::env::args()) {
+    if list_scopes_requested(own_args()) {
         for name in session::list_scopes() {
             println!("{name}");
         }
         return Ok(());
     }
 
-    if let Some(name) = new_theme_from_args(std::env::args()) {
+    if let Some(name) = new_theme_from_args(own_args()) {
         std::process::exit(new_theme(&name));
     }
 
-    let scope = scope_from_args(std::env::args());
-    let startup_window = startup_window_mode(std::env::args());
+    let mut launch = cli::launch_from_args(std::env::args()).map_err(startup::FatalError::usage)?;
+    if let Some(dir) = launch.working_directory.take() {
+        let resolved = cli::resolve_working_directory(&dir)
+            .map_err(|cause| startup::FatalError::working_directory(&dir, cause))?;
+        launch.working_directory = Some(resolved);
+    }
+
+    let scope = scope_from_args(own_args());
+    let startup_window = startup_window_mode(own_args());
 
     Config::write_default_if_missing();
     let config = Config::load();
     let event_loop = build_event_loop()?;
     let proxy = event_loop.create_proxy();
-    let mut app = App::new(config, proxy, scope, startup_window);
+    let mut app = App::new(config, proxy, scope, startup_window, launch);
     #[cfg(unix)]
     spawn_signal_watcher(app.shutdown_requested.clone(), app.proxy.clone());
     event_loop

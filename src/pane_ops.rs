@@ -25,6 +25,10 @@ impl App {
         rect: [u32; 4],
         cwd: Option<std::path::PathBuf>,
     ) -> Option<usize> {
+        // `--working-directory` / `-e` apply to the first pane only: taking
+        // them leaves every later pane with the shell and the inherited CWD.
+        let launch = std::mem::take(&mut self.launch);
+        let cwd = launch.working_directory.or(cwd);
         let id = self.state.next_pane_id;
         self.state.next_pane_id += 1;
         let [_, _, w, h] = rect;
@@ -67,15 +71,27 @@ impl App {
                 let _ = proxy.send_event(());
             }
         });
-        match pty::PtySession::spawn_with_shell(
-            cols as u16,
-            rows as u16,
-            pty_tx,
-            &shell,
-            cwd.as_ref(),
-            // PTY reader thread no longer calls wakeup; parser thread handles it.
-            Box::new(|| {}),
-        ) {
+        // PTY reader thread no longer calls wakeup; parser thread handles it.
+        let spawned = if launch.command.is_empty() {
+            pty::PtySession::spawn_with_shell(
+                cols as u16,
+                rows as u16,
+                pty_tx,
+                &shell,
+                cwd.as_ref(),
+                Box::new(|| {}),
+            )
+        } else {
+            pty::PtySession::spawn_command(
+                cols as u16,
+                rows as u16,
+                pty_tx,
+                &launch.command,
+                cwd.as_ref(),
+                Box::new(|| {}),
+            )
+        };
+        match spawned {
             Ok(pty) => {
                 let log_file_opt = if self.state.config.logging.auto_log {
                     open_log_file(id, &self.state.config.logging.log_dir)

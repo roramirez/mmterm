@@ -94,6 +94,9 @@ pub struct AppState {
     pub blink_last: Instant,
     pub ctrl_w_pending: bool,
     pub quit_pending: bool,
+    /// This launch was asked for a specific first pane (`--working-directory`
+    /// / `-e`): the saved session is neither restored nor written.
+    pub one_off: bool,
     /// The "close this tab and its panes?" dialog is open for the active tab.
     pub close_tab_pending: bool,
     /// When the wheel over the tab bar last switched tabs (rate limit).
@@ -167,6 +170,7 @@ impl AppState {
             blink_last: Instant::now(),
             ctrl_w_pending: false,
             quit_pending: false,
+            one_off: false,
             close_tab_pending: false,
             tab_wheel_last: None,
             pending_paste: None,
@@ -189,6 +193,12 @@ impl AppState {
             available_update: None,
             update_applied: None,
         }
+    }
+
+    /// Whether this run reads and writes the session file: `restore_session`
+    /// is on and the launch is not a one-off.
+    pub fn persists_session(&self) -> bool {
+        self.config.general.restore_session && !self.one_off
     }
 
     // ── Tab helpers ──────────────────────────────────────────────────────────
@@ -1126,7 +1136,7 @@ impl AppState {
         // Quit supersedes an open close-tab dialog (it can arrive from the
         // menu bar while that dialog is up); never show both at once.
         self.close_tab_pending = false;
-        if self.config.general.restore_session {
+        if self.persists_session() {
             self.tab_mut().mode = crate::input::InputMode::QuitSave;
             return vec![AppEffect::Redraw];
         }

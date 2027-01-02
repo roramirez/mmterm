@@ -79,7 +79,7 @@ impl App {
     /// same `--scope` restores the tabs/panes/layout/cwds/theme. Unlike the
     /// interactive `Ctrl+Q` flow this never prompts — a shutdown must not block.
     pub(super) fn save_session_on_shutdown(&self) {
-        if !self.state.config.general.restore_session {
+        if !self.state.persists_session() {
             return;
         }
         let s = self.build_saved_session();
@@ -175,6 +175,21 @@ impl App {
             }
         }
         true
+    }
+
+    /// A one-off launch under `--scope` does not restore the scope's tabs, but
+    /// it still looks like the scope: its saved theme is applied (read only).
+    pub(super) fn apply_scope_theme(&mut self) {
+        if self.scope.is_none() {
+            return;
+        }
+        let Some(name) = session::load_from(&self.session_path()).and_then(|s| s.theme) else {
+            return;
+        };
+        match self.show_theme(&name) {
+            Ok(()) => self.state.config.theme.name = name,
+            Err(e) => log::warn!("{e} — ignoring saved scope theme"),
+        }
     }
 
     /// Types each restored pane's session command into its shell and remembers

@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- add `--working-directory <dir>` to start the first pane in a directory and `-e <command> [args...]` to run a program in it instead of the shell; such a launch neither restores nor overwrites the saved session
 - drop files or folders from Finder (or a Linux file manager) onto the window to type their shell-quoted paths into the pane under the pointer
 - add `window.tab_position` (`top` or `left`) to show the tabs as a sidebar on the left, one tab per row (experimental)
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content

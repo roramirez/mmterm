@@ -9,6 +9,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 |---|---|
 | `src/main.rs` | `App`; event loop; winit wiring; `wakeup_pending` |
 | `src/startup.rs` | `FatalError` — startup failure → stderr line + exit status; `report`, `exit_status` |
+| `src/cli.rs` | command-line parsing, all pure: `own_args`, `launch_from_args` → `LaunchOptions`, `scope_from_args`, `help_text` |
 | `src/app_state.rs` | `AppState`, `TabState`, `PaneEntry`, `AppEffect`; action dispatch |
 | `src/drain.rs` | `ParseEffect` enum; `spawn_parser_thread`; `drain_effects` |
 | `src/input/keybindings.rs` | `Action` enum; `handle_key`, `handle_ctrl_w` |
@@ -159,6 +160,16 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
 - **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset
+
+## Launch Options (implemented)
+
+- `--working-directory <dir>` / `--working-directory=<dir>` and `-e <command> [args...]` → `cli::launch_from_args` → `cli::LaunchOptions { working_directory, command }`; `Err(UsageError)` on a missing value
+- `-e` ends mmterm's own options: `cli::own_args` (everything before the first `-e`) is what every other parser in `run()` gets — never hand them `std::env::args()` directly
+- `cli::resolve_working_directory` canonicalizes and checks the directory in `run()`, before the event loop; failures go through `FatalError::{Usage, WorkingDirectory}`
+- `App.launch` holds the options until `spawn_pane_into` takes them (`std::mem::take`) for the first pane: `working_directory` overrides the CWD, a non-empty `command` goes to `PtySession::spawn_command` (no login flag, no shell) instead of `spawn_with_shell`
+- no pane at startup → `startup::no_pane_error(program)`: `FatalError::Command` when `-e` was given, else `NoShell`
+- one-off launch: `AppState.one_off = launch.is_one_off()`; `AppState::persists_session()` (`restore_session && !one_off`) gates session load in `resumed()`, the `QuitSave` dialog in `do_quit`, `save_session_on_shutdown`, and the eager scope save in `apply_config` — use it instead of reading `config.general.restore_session`
+- one-off + `--scope`: only the scope's theme is read (`App::apply_scope_theme` in `src/restore.rs`)
 
 ## OSC 8 Hyperlinks (implemented)
 
