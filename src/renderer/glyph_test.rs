@@ -288,7 +288,7 @@ fn missing_font_family_is_not_replaced_by_a_system_font() {
 #[test]
 fn missing_font_family_renders_with_the_bundled_font() {
     let mut missing = GlyphCache::new("mmterm No Such Font Family");
-    let bundled = super::load_fallback(false, false);
+    let (bundled, _) = super::load_fallback(false, false);
     let (metrics, bitmap) = bundled.rasterize('g', 24.0);
     let info = missing.get('g', 24.0, false, false);
     assert_eq!(

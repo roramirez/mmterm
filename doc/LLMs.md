@@ -18,7 +18,9 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/terminal/grid_persist.rs` | `impl Grid` — `scrollback_as_text`, `restore_screen`; plain-text save/restore for session persistence |
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
-| `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization |
+| `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization; `ligature` (shaped runs) and `get_indexed` (glyphs by index) |
+| `src/renderer/ligature.rs` | pure: `split_runs`, `shape` / `substitute` (GSUB `calt` + `liga` on one run), `CellGlyph` |
+| `src/renderer/ligature_draw.rs` | `impl Renderer` — `draw_row_ligatures`: redraws the joined runs of a row; `cursor_cell` |
 | `src/renderer/top_tabs.rs` | `impl Renderer` — `draw_tab_bar`: the tabs as a bar along the top (default) |
 | `src/renderer/side_tabs.rs` | `impl Renderer` — `draw_side_tabs`: the tabs as a left sidebar (`tab_position = "left"`) |
 | `src/renderer/tab_style.rs` | `TabColors`, `TabLook`, `mix`, `fill_circle` — the look both tab layouts share |
@@ -103,6 +105,18 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - the edge is a line under the tab on the top bar (`TAB_LINE`) and a bar on the row's left edge in the sidebar; the dot is round (`fill_circle`, `MARK_DOT`)
 - top bar: `ui::tabs::split_tab_label` splits `tab_label`'s `" N: name "` so the number is drawn dim (accent when active) and the name in its own color; tab width is unchanged by a marker
 - `Renderer.hovered_tab` is the tab under the pointer in either layout; `App::update_hovered_tab` (in `src/app_event.rs`) sets it on `CursorMoved`, `CursorLeft` clears it
+
+## Font Ligatures (implemented)
+
+- `font.ligatures` (bool, default false) → `Renderer.ligatures`, mirrored from the config each frame in `redraw()`
+- off: `draw_pane` only tests the flag once per row; `render_row` and `draw_cell` are not touched by this feature — keep it that way
+- on: after `render_row`, `Renderer::draw_row_ligatures` (`src/renderer/ligature_draw.rs`) runs as a second pass over the row: `ligature::split_runs` groups the cells into runs, `GlyphCache::ligature(text, bold, italic)` shapes each run, and for every cell whose glyph changes the background is refilled, the glyph drawn by index and the decorations redrawn
+- a run = neighbouring cells with `is_ligature_char` (ASCII punctuation), not wide, glyph visible, not `cursor_cell`, and equal `RunStyle` (resolved colors, attributes, hyperlink, selection and search-match state); 2..=`MAX_RUN` (32) cells
+- `cursor_cell` ignores the blink phase on purpose (a ligature must not appear and disappear as the cursor blinks)
+- `ligature::shape(face, chars) -> Option<Vec<CellGlyph>>`: one entry per cell — `Keep` (plain glyph, not redrawn), `Glyph(id)` (draw this glyph index anchored at the cell), `Blank` (merged into a neighbour); `None` when nothing changes
+- shaping is a small GSUB interpreter over `ttf-parser` tables (single, ligature, context, chained context; features `calt` + `liga` of script `DFLT`/`latn`); no shaping crate. Fonts usually join `->` as a spacer glyph plus a glyph with a negative left bearing, hence `LigatureGlyph.xmin` and `blit_gray_glyph_span` (signed x, clipped to the run's cells)
+- `GlyphCache` keeps a `FaceSource` per primary face and reads the font bytes lazily on the first shaped run; caches: `LigatureFace.runs` (text → result, cleared at `MAX_SHAPED_RUNS`) and `ligature_glyphs` (`(face_index, glyph, px)`)
+- tests shape the bundled JetBrains Mono (`assets/`); draw tests use a font family that does not exist so the bundled font is used on every machine
 
 ## Alternate Scroll (implemented)
 

@@ -98,6 +98,43 @@ pub(super) fn blit_gray_glyph(
     }
 }
 
+/// Like `blit_gray_glyph` for a glyph that may start left of its cell and
+/// span several: `x` is signed, and only pixels inside `[x_min, x_max)` and
+/// above `y_max` are written.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn blit_gray_glyph_span(
+    buf: &mut [u32],
+    buf_width: u32,
+    bitmap: &[u8],
+    gw: u32,
+    gh: u32,
+    x: i32,
+    y: u32,
+    bg32: u32,
+    fg32: u32,
+    [x_min, x_max, y_max]: [u32; 3],
+) {
+    for gy in 0..gh {
+        let sy = y + gy;
+        if sy >= y_max {
+            break;
+        }
+        for gx in 0..gw {
+            let Some(&alpha) = bitmap.get((gy * gw + gx) as usize) else {
+                return;
+            };
+            let sx = i64::from(x) + i64::from(gx);
+            if alpha == 0 || sx < i64::from(x_min) || sx >= i64::from(x_max) {
+                continue;
+            }
+            let idx = (sy * buf_width) as usize + sx as usize;
+            if sx < i64::from(buf_width) && idx < buf.len() {
+                buf[idx] = blend(bg32, fg32, alpha);
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn blit_glyph_pixels(
     buf: &mut [u32],

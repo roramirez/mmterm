@@ -37,6 +37,7 @@ const F_OPACITY: usize = 41;
 const F_CURSOR_STYLE: usize = 42;
 const F_PASTE_CONFIRM: usize = 43;
 const F_TAB_POSITION: usize = 44;
+const F_LIGATURES: usize = 45;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -335,6 +336,13 @@ impl ConfigPanel {
                 _ => "top".into(),
             },
             kind: FieldKind::Select(vec!["top".into(), "left".into()]),
+            section: None,
+        });
+        fields.push(Field {
+            label: "Font Ligatures",
+            hint: "join operators such as -> != >= when the font has ligatures",
+            value: cfg.font.ligatures.to_string(),
+            kind: FieldKind::Bool,
             section: None,
         });
 
@@ -735,8 +743,16 @@ impl ConfigPanel {
         let cursor_style = get(F_CURSOR_STYLE);
         let tab_position = get(F_TAB_POSITION);
 
+        let ligatures = get(F_LIGATURES)
+            .parse::<bool>()
+            .map_err(|_| "Invalid ligatures — use true or false")?;
+
         Ok(Config {
-            font: FontConfig { family, size },
+            font: FontConfig {
+                family,
+                size,
+                ligatures,
+            },
             window: WindowConfig {
                 width,
                 height,

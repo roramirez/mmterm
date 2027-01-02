@@ -1,6 +1,8 @@
 mod blit;
 mod draw_fns;
 mod glyph;
+mod ligature;
+mod ligature_draw;
 mod overlays;
 pub(crate) mod render_ops;
 mod sbix;
