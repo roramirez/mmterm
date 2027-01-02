@@ -162,6 +162,12 @@ impl PtySession {
             cmd.arg(flag);
         }
         cmd.env("TERM", "xterm-256color");
+        // Where `mmterm ctl` finds this window. Removed when remote control is
+        // off, so a path inherited from another mmterm is not passed on.
+        match crate::remote::socket::exported_socket() {
+            Some(path) => cmd.env(crate::remote::SOCKET_ENV, path),
+            None => cmd.env_remove(crate::remote::SOCKET_ENV),
+        }
         if let Some(dir) = cwd {
             cmd.cwd(dir);
         }

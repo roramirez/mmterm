@@ -1232,6 +1232,7 @@ dependencies = [
  "portable-pty",
  "regex",
  "serde",
+ "serde_json",
  "signal-hook",
  "softbuffer",
  "tempfile",

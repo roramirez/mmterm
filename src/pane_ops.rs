@@ -128,12 +128,13 @@ impl App {
     }
 
     pub(crate) fn new_tab(&mut self, win_w: u32, win_h: u32) {
-        let cwd = self
-            .state
-            .tabs
-            .get(self.state.active_tab)
-            .and_then(|t| t.panes.get(&t.active))
-            .and_then(|e| e.pty.cwd());
+        let cwd = self.state.new_tab_cwd.take().or_else(|| {
+            self.state
+                .tabs
+                .get(self.state.active_tab)
+                .and_then(|t| t.panes.get(&t.active))
+                .and_then(|e| e.pty.cwd())
+        });
         let tab_h = self.tab_h();
         let status_h = self.status_h();
         let side_w = self.side_w();

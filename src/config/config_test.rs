@@ -361,6 +361,14 @@ fn general_update_defaults() {
 }
 
 #[test]
+fn remote_control_is_opt_in() {
+    assert!(!Config::default().general.remote_control);
+    assert!(!GeneralConfig::default().remote_control);
+    let cfg: Config = toml::from_str("[general]\nremote_control = true\n").unwrap();
+    assert!(cfg.general.remote_control);
+}
+
+#[test]
 fn default_paste_confirm_lines_value() {
     assert_eq!(default_paste_confirm_lines(), 0);
 }

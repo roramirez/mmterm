@@ -126,6 +126,9 @@ pub struct AppState {
     pub available_update: Option<crate::update::Version>,
     /// An update was self-applied this session (Linux) — drives the "restart" badge.
     pub update_applied: Option<crate::update::Version>,
+    /// Working directory for the next tab opened, instead of the active
+    /// pane's. Set around `Action::NewTab` by remote control's `new-tab --cwd`.
+    pub new_tab_cwd: Option<std::path::PathBuf>,
 }
 
 /// Default input mode returned by `AppState::mode()` when no tab exists.
@@ -188,6 +191,7 @@ impl AppState {
             drag_separator: None,
             available_update: None,
             update_applied: None,
+            new_tab_cwd: None,
         }
     }
 
@@ -1004,10 +1008,7 @@ impl AppState {
                 self.tab_mut().mode = InputMode::Insert;
             }
             Key::Named(NamedKey::Enter) => {
-                let name = buf.trim().to_string();
-                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    tab.name = if name.is_empty() { None } else { Some(name) };
-                }
+                self.name_active_tab(&buf);
                 self.tab_mut().mode = InputMode::Insert;
             }
             Key::Named(NamedKey::Backspace) => {
@@ -1019,6 +1020,14 @@ impl AppState {
             Key::Named(NamedKey::Space) => self.rename_insert_text(" "),
             Key::Character(s) => self.rename_insert_text(s),
             _ => {}
+        }
+    }
+
+    /// Name the active tab; a blank name removes the name.
+    pub(crate) fn name_active_tab(&mut self, name: &str) {
+        let name = name.trim().to_string();
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            tab.name = if name.is_empty() { None } else { Some(name) };
         }
     }
 

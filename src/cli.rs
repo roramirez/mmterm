@@ -26,7 +26,11 @@ Options:
   --list-scopes       Print all saved scope names and exit
   --new-theme <name>  Create a theme file from the current theme and exit
   --maximized         Start with the window maximized
-  --fullscreen        Start with the window in fullscreen (wins over --maximized)",
+  --fullscreen        Start with the window in fullscreen (wins over --maximized)
+
+Commands:
+  ctl <command>       Control a running mmterm (needs general.remote_control = true);
+                      see `mmterm ctl --help`",
         version = env!("MMTERM_VERSION")
     );
 }

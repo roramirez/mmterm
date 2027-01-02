@@ -26,6 +26,10 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/ui/pane.rs` | `Pane` — scroll offset, selection, cursor |
 | `src/config/mod.rs` | `Config`, `*Config` structs — TOML load/save |
 | `src/config/tui_config.rs` | `ConfigPanel`, `Field` — in-process config editor |
+| `src/remote/mod.rs` | remote control protocol: `Request`, `Response`, `parse_request`, `plan` (request → `Step` / `Action`) |
+| `src/remote/socket.rs` | socket directory and permissions, stale cleanup, peer uid, `Server` (listener thread + request queue) |
+| `src/remote/ctl.rs` | `mmterm ctl` client: argument parsing, `exchange`, exit code |
+| `src/remote_ops.rs` | `impl App` — `sync_remote_control`, `run_remote_requests`; `tabs_info`, `action_allowed`, `action_reply` |
 | `src/session/mod.rs` | `SavedSession`, `SavedTab`, `SavedNode` — session persistence save/load |
 | `src/theme/mod.rs` | `ResolvedTheme`, `load_theme()`, `install_bundled_themes()` |
 | `src/theme/themes/*.toml` | bundled theme files embedded via `include_str!` |
@@ -119,6 +123,19 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `drop_target(blocked, mode, zoomed, hovered, active) -> DropTarget` is pure: `Ignore` when `AppState::tab_bar_mouse_blocked()` or in a prompt mode; Normal / Visual switch to Insert; the hovered pane wins unless the tab is zoomed
 - pointer position comes from `macos_pointer::pointer_in_window` (macOS); elsewhere it is unknown and the active pane is used — `state.mouse_pos` is stale during a drag and must not be used
 - written directly to the pane's PTY through `bracketed_paste_encode`; bypasses `paste_text`, so `window.paste_confirm_lines` does not apply
+## Remote Control (implemented, opt-in)
+
+- `general.remote_control` (default `false`); `App::sync_remote_control()` (in `src/remote_ops.rs`) starts / stops `remote::socket::Server` to match it — called from `App::new` (before the first pane) and `apply_config`
+- socket: `socket_path(socket_dir(XDG_RUNTIME_DIR, config_dir), pid)`; `prepare_dir` enforces an owned, non-symlink `0700` directory, the socket is `0600`, `remove_stale_sockets` deletes `mmterm-<pid>.sock` of dead pids, `Drop for Server` removes the file
+- `serve` (listener thread) refuses a peer whose uid is not ours (`peer_uid` / `peer_allowed`), reads one line capped at `MAX_REQUEST_BYTES` (`read_request_line`), `parse_request`s it, pushes a `Pending { request, reply, abandoned }` and calls the wake closure (`proxy.send_event(())`); it never touches app state
+- `user_event` → `App::run_remote_requests` drains `Server::take()` on the main thread; `remote::plan(request, tab_count)` is pure and maps onto existing actions: `new-tab` → `Action::NewTab`, `focus-tab n` → `Action::GoToTab(n-1)`, `split` → `Action::SplitH` / `SplitV`, run with `execute_action` and gated by `ui::menu::command_allowed` (same rule as the menu bar)
+- `new-tab --cwd` sets `AppState.new_tab_cwd`, which `App::new_tab` takes instead of the active pane's cwd
+- `send-text` = `bracketed_paste_encode` + `Action::SendToPty` for the focused pane; for another pane (`--pane`) the bytes are written to its PTY directly, since no action addresses an unfocused pane
+- `rename-tab` → `AppState::name_active_tab` (shared with the rename prompt's Enter) after `ui::tabs::rename_input_text`
+- `MMTERM_SOCKET`: `PtySession::spawn_with_shell` reads `remote::socket::exported_socket()` and sets the variable, or removes it when remote control is off
+- `mmterm ctl` is detected first thing in `main()` (`remote::ctl::is_ctl`), before any other flag is looked at
+- adding a command: variant in `Request`, arm in `plan`, parser in `ctl.rs`; it must not run a program, close, quit or change config (`no_request_maps_to_a_destructive_action` in `src/remote/mod_test.rs`)
+
 ## Tab Sidebar (experimental)
 
 - `window.tab_position = "left"` draws the tabs as a sidebar (`ui::tabs::TabPosition::Left`), one row per tab, from the top of the window down to the status bar; `"top"` (default) is the bar

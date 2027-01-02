@@ -16,6 +16,8 @@ mod macos_menu;
 mod macos_pointer;
 mod pane_ops;
 mod pty;
+mod remote;
+mod remote_ops;
 mod renderer;
 mod restore;
 mod scaling;
@@ -94,6 +96,9 @@ struct App {
     fatal_error: Option<startup::FatalError>,
     /// The theme file on screen; an edit to it is picked up without a restart.
     theme_watch: crate::theme::ThemeWatch,
+    /// The remote-control listener; `Some` only while `general.remote_control`
+    /// is on and its socket could be bound.
+    remote: Option<remote::socket::Server>,
 }
 
 impl App {
@@ -125,7 +130,7 @@ impl App {
             update_rx = Some(rx);
         }
 
-        Self {
+        let mut app = Self {
             state,
             window: None,
             surface: None,
@@ -144,7 +149,11 @@ impl App {
             scroll_accum: Default::default(),
             fatal_error: None,
             theme_watch,
-        }
+            remote: None,
+        };
+        // Before the first pane, so its shell already sees `MMTERM_SOCKET`.
+        app.sync_remote_control();
+        app
     }
 
     fn poll_update(&mut self) {
@@ -388,6 +397,11 @@ fn new_theme(name: &str) -> i32 {
 }
 
 fn main() -> std::process::ExitCode {
+    // `mmterm ctl ...` is a client of a running mmterm: no window, no config.
+    let args: Vec<String> = std::env::args().collect();
+    if remote::ctl::is_ctl(&args) {
+        return std::process::ExitCode::from(remote::ctl::run(&args[2..]));
+    }
     let result = run();
     if let Err(err) = &result {
         startup::report(err);

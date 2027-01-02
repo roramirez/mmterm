@@ -27,6 +27,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **Color emoji** — rendered via FreeType CBDT/CBLC
 - **Visual bell** — BEL (0x07) shows a `●` dot next to the mode badge in the status bar for 150 ms; a 500 ms cooldown prevents spam from tab-completion; an optional screen flash is available via `visual_bell = true` in `[general]`
 - **Session persistence** — tabs, splits, and per-pane CWDs are saved on quit and restored on next launch; a centered dialog asks `[s] Save and quit / [q] Quit / [Esc] Cancel`; toggle with `restore_session` in `[general]`; named scopes (`--scope <name>`) keep isolated session files and each retain their own theme; a session file can list a startup command per pane (`pane_commands`, see `doc/SPEC.md` — read a session file before using one that is not yours, it can run commands)
+- **Remote control** — opt-in (`remote_control = true` in `[general]`): `mmterm ctl` lists tabs and panes, opens tabs, splits, switches and renames tabs and types text into a pane from a script, over a Unix socket only your user can open; see [Remote control](#remote-control)
 - **Command palette** — `Ctrl+Shift+P` fuzzy-filter and run any action by name; shows the keyboard shortcut for each entry; open tabs are listed too, so typing a tab's name or `tab 3` jumps to it
 - **TUI config editor** — edit settings in-process with `Ctrl+,`
 - **Zero-config startup** — bundled JetBrains Mono fallback font (regular, bold, italic)
@@ -133,6 +134,12 @@ Print help:
 mmterm --help
 ```
 
+Control a running mmterm from a script (see [Remote control](#remote-control)):
+
+```sh
+mmterm ctl list
+```
+
 Enable logging:
 
 ```sh
@@ -195,6 +202,48 @@ palette    = [ ... ]      # 16-color ANSI palette
 ```
 
 You can also edit settings live with `Ctrl+,`.
+
+### Remote control
+
+Off by default. Turn it on to drive a running mmterm from a script:
+
+```toml
+[general]
+remote_control = true
+```
+
+mmterm then listens on a Unix socket of its own (one per running mmterm) and
+sets `MMTERM_SOCKET` to its path in the shells of the panes opened from then
+on. `mmterm ctl` connects to it, sends one command and prints the JSON reply:
+
+```sh
+mmterm ctl list                         # tabs and panes: numbers, ids, names, cwd, active
+mmterm ctl new-tab --cwd ~/src/project  # open a tab there ({"ok":true,"tab":2,"pane":5})
+mmterm ctl rename-tab build             # name the active tab
+mmterm ctl split right                  # or: split down
+mmterm ctl focus-tab 1                  # tab numbers start at 1
+mmterm ctl send-text 'make test'        # type into the active pane
+mmterm ctl send-text --pane 5 -- --help # or into pane 5; after `--` everything is text
+```
+
+The exit status is 0 when the command succeeded, 1 when mmterm refused it (the
+reply says why, e.g. `{"ok":false,"error":"no tab 9 (tabs are 1 to 2)"}`) and 2
+for a command line `ctl` does not understand. Outside a pane, pass the socket
+with `mmterm ctl --socket <path> ...`.
+
+`send-text` types the text the way a paste does: it is wrapped in
+bracketed-paste markers when the program in the pane asked for them, so a
+shell shows it at the prompt and waits for Enter. Commands that open or switch
+things are refused with `busy` while a dialog, the config panel or a prompt is
+open in the window.
+
+**Security.** The socket lives in a directory only you can enter
+(`$XDG_RUNTIME_DIR/mmterm/`, or `run/` inside the mmterm config directory),
+is readable and writable by you alone, and mmterm also checks that the process
+connecting runs as you. It is removed on exit. No command runs a program by
+itself, but any process running as you can then type into your panes, which is
+as good as running commands as you — that is why it is opt-in. Details in
+`doc/SPEC.md`.
 
 ### Automatic updates
 

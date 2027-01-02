@@ -55,6 +55,12 @@ auto_update_check = true
 # is always user-initiated by clicking the badge.
 auto_update_install = false
 
+# OPT-IN (default false): listen on a Unix socket only this user can open, so
+# scripts can drive this window with `mmterm ctl` (list, new-tab, split,
+# send-text, ...). Anything that can run commands as you can then type into
+# your panes, so leave it off unless you use it.
+remote_control = false
+
 [colors]
 background = "#121212"
 foreground = "#a0a0a0"
