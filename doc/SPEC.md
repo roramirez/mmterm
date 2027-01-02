@@ -559,6 +559,34 @@ visual_bell = false   # set to true to also flash the screen background
   - **Read** (`OSC 52;c;? ST`) — replies with the current host clipboard content
     encoded as base64, allowing remote apps to paste from the host.
 
+### Dropped Files
+Dragging files or folders from Finder (or a Linux file manager) onto the
+window types their paths into the shell, as if they had been pasted. Nothing
+is executed: no newline is sent.
+
+- Each path is shell-quoted and followed by one space, so several files
+  dropped together become space-separated words.
+- Quoting (`shell_quote_bytes` in `src/input/drop.rs`):
+  - only `A-Za-z0-9_./-+,:@%=` → typed unchanged;
+  - anything else → wrapped in single quotes, an embedded `'` written `'\''`;
+  - control characters (newline, tab, ESC, DEL, C1) or bytes that are not
+    valid UTF-8 → ANSI-C quoting `$'…'` with `\n`, `\t`, `\r` or `\xHH`
+    escapes. A raw control byte is never sent, so a newline in a file name
+    cannot run a command. `$'…'` works in bash, zsh and ksh, not in POSIX
+    `sh` or fish.
+  - non-UTF-8 names keep their exact bytes (as `\xHH`) on Unix.
+- The text is wrapped in bracketed-paste markers when the program in the pane
+  enabled bracketed paste, so editors insert it as pasted text.
+- Target pane: on macOS the pane under the pointer, which also gets the focus;
+  the active pane when the pointer is not over a pane or the tab is zoomed.
+  On Linux winit does not report the pointer position during a drag, so the
+  active pane always receives the drop.
+- In Normal or Visual mode the tab switches to Insert first; the target pane
+  returns to the live view.
+- Ignored while a dialog, the config panel or a rename / search / command
+  palette / screenshot prompt is open.
+- `window.paste_confirm_lines` does not apply to a dropped path.
+
 ### Debug Logging
 
 `mmterm --debug` activates `DEBUG`-level logging and writes all output to
