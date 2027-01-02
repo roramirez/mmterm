@@ -40,6 +40,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/ui/menu.rs` | macOS menu bar as data: `menu_bar()`, tag → `Action`, `command_allowed`, pending-command queue |
 | `src/macos_menu.rs` | macOS only: builds the `NSMenu` bar from `ui::menu`; item clicks queue a command and wake the loop |
 | `src/ui/command_palette.rs` | static command palette entries plus one row per open tab (`PaletteItem`, `items`); filter and action dispatch |
+| `src/scrollback_export.rs` | scrollback export: pure `export_file_name`, `save_path`, `temp_path`, `export_text`, `editor_program`, `editor_input`, `write_atomic`; `impl App` — `do_export_scrollback(ExportTarget)` |
 | `src/ui/statusbar.rs` | right-side status bar template resolution (`%pwd`, `%date`) |
 | `src/ui/tabs.rs` | tab index arithmetic (next/prev/move/close) |
 | `src/renderer/views.rs` | `collect_pane_views`, `build_tab_titles` — pane view assembly |

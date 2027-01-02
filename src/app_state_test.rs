@@ -2048,3 +2048,27 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Scrollback export ─────────────────────────────────────────────────────────
+
+#[test]
+fn dispatch_save_scrollback_exports_to_a_file() {
+    use crate::scrollback_export::ExportTarget;
+    let mut s = make_state();
+    let effects = s.dispatch_action(Action::SaveScrollback);
+    assert!(matches!(
+        effects.as_slice(),
+        [AppEffect::ExportScrollback(ExportTarget::File)]
+    ));
+}
+
+#[test]
+fn dispatch_edit_scrollback_exports_to_the_editor() {
+    use crate::scrollback_export::ExportTarget;
+    let mut s = make_state();
+    let effects = s.dispatch_action(Action::EditScrollback);
+    assert!(matches!(
+        effects.as_slice(),
+        [AppEffect::ExportScrollback(ExportTarget::Editor)]
+    ));
+}

@@ -84,6 +84,18 @@ static ENTRIES: &[Entry] = &[
         Action::ToggleLog
     }),
     (
+        "Save Scrollback to File",
+        "SaveScrollback",
+        "Ctrl+Shift+S",
+        || Action::SaveScrollback,
+    ),
+    (
+        "Open Scrollback in Editor",
+        "EditScrollback",
+        "Ctrl+Shift+E",
+        || Action::EditScrollback,
+    ),
+    (
         "Toggle Fullscreen",
         "ToggleFullscreen",
         "Ctrl+Enter",
@@ -264,6 +276,22 @@ mod tests {
         for i in 0..total() {
             let _ = entry_action(i);
         }
+    }
+
+    #[test]
+    fn scrollback_exports_are_listed() {
+        let found: Vec<&str> = filter("scrollback")
+            .iter()
+            .map(|&i| entry_code(i))
+            .collect();
+        assert!(found.contains(&"SaveScrollback"));
+        assert!(found.contains(&"EditScrollback"));
+        let save = filter("Save Scrollback to File")[0];
+        assert!(matches!(entry_action(save), Action::SaveScrollback));
+        assert_eq!(entry_shortcut(save), "Ctrl+Shift+S");
+        let edit = filter("Open Scrollback in Editor")[0];
+        assert!(matches!(entry_action(edit), Action::EditScrollback));
+        assert_eq!(entry_shortcut(edit), "Ctrl+Shift+E");
     }
 
     fn labels(names: &[&str]) -> Vec<String> {

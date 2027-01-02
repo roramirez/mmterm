@@ -4,7 +4,7 @@ use crate::input::InputMode;
 
 use crate::App;
 
-pub(super) fn open_url(url: &str) {
+pub(crate) fn open_url(url: &str) {
     #[cfg(target_os = "linux")]
     {
         let _ = std::process::Command::new("xdg-open").arg(url).spawn();

@@ -3074,3 +3074,80 @@ fn shift_v_in_insert_is_not_visual_line_anchor() {
     );
     assert!(!matches!(a, Action::VisualLineAnchor));
 }
+
+// ── Scrollback export shortcuts ───────────────────────────────────────────────
+
+fn all_key_modes() -> Vec<InputMode> {
+    vec![insert(), normal(), visual(), visual_anchored()]
+}
+
+#[test]
+fn ctrl_shift_s_saves_scrollback_in_every_mode() {
+    for mode in all_key_modes() {
+        for key in ["s", "S"] {
+            let a = handle_key_inner(&char_key(key), true, true, false, &mode, 80, 24, false);
+            assert!(matches!(a, Action::SaveScrollback), "{key} in {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn ctrl_shift_e_opens_scrollback_in_editor_in_every_mode() {
+    for mode in all_key_modes() {
+        for key in ["e", "E"] {
+            let a = handle_key_inner(&char_key(key), true, true, false, &mode, 80, 24, false);
+            assert!(matches!(a, Action::EditScrollback), "{key} in {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn ctrl_alt_shift_s_and_e_still_export() {
+    // Ctrl+Shift shortcuts ignore Alt, like the other Ctrl+Shift letters.
+    let a = handle_key_inner(&char_key("s"), true, true, true, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::SaveScrollback));
+    let a = handle_key_inner(&char_key("e"), true, true, true, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::EditScrollback));
+}
+
+#[test]
+fn s_and_e_without_ctrl_shift_do_not_export() {
+    let exports = |a: &Action| matches!(a, Action::SaveScrollback | Action::EditScrollback);
+    for mode in all_key_modes() {
+        for key in ["s", "e", "S", "E"] {
+            // (ctrl, shift, alt): everything but Ctrl+Shift.
+            for (ctrl, shift, alt) in [
+                (false, false, false),
+                (true, false, false),
+                (false, true, false),
+                (false, false, true),
+                (true, false, true),
+                (false, true, true),
+            ] {
+                let a = handle_key_inner(&char_key(key), ctrl, shift, alt, &mode, 80, 24, false);
+                assert!(
+                    !exports(&a),
+                    "{key} ctrl={ctrl} shift={shift} alt={alt} in {mode:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ctrl_e_in_insert_still_sends_end_of_line() {
+    let a = handle_key_inner(&char_key("e"), true, false, false, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[0x05]));
+}
+
+#[test]
+fn ctrl_s_in_insert_still_sends_xoff() {
+    let a = handle_key_inner(&char_key("s"), true, false, false, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[0x13]));
+}
+
+#[test]
+fn ctrl_w_s_and_e_are_not_exports() {
+    assert!(matches!(ctrl_w_action(&char_key("s")), Action::SplitV));
+    assert!(matches!(ctrl_w_action(&char_key("e")), Action::None));
+}
