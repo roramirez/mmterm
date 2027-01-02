@@ -1,7 +1,7 @@
 use winit::keyboard::{Key, NamedKey, SmolStr};
 
 use super::*;
-use crate::input::mode::InputMode;
+use crate::input::mode::{InputMode, VisualKind};
 
 fn char_key(s: &str) -> Key {
     Key::Character(SmolStr::new(s))
@@ -144,7 +144,7 @@ fn visual() -> InputMode {
         cur_col: 0,
         cur_row: 0,
         anchored: false,
-        linewise: false,
+        kind: VisualKind::Char,
     }
 }
 
@@ -336,7 +336,7 @@ fn visual_anchored() -> InputMode {
         cur_col: 0,
         cur_row: 0,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     }
 }
 
@@ -1083,7 +1083,7 @@ fn visual_at(sc: usize, sr: usize, cc: usize, cr: usize) -> InputMode {
         cur_col: cc,
         cur_row: cr,
         anchored: false,
-        linewise: false,
+        kind: VisualKind::Char,
     }
 }
 
@@ -1606,7 +1606,7 @@ fn visual_page_up_with_anchored_selection() {
         cur_col: 3,
         cur_row: 10,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     };
     let a = handle_key_inner(
         &named(NamedKey::PageUp),
@@ -1629,7 +1629,7 @@ fn visual_page_down_with_anchored_selection() {
         cur_col: 3,
         cur_row: 10,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     };
     let a = handle_key_inner(
         &named(NamedKey::PageDown),
@@ -2097,7 +2097,7 @@ fn handle_ctrl_only_c_in_visual_returns_copy() {
         cur_col: 0,
         cur_row: 0,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     };
     assert!(matches!(
         handle_ctrl_only(&char_key("c"), false, &mode),
@@ -2180,7 +2180,7 @@ fn visual_char_h_moves_left() {
             cur_col: c,
             cur_row: r,
             anchored: false,
-            linewise: false,
+            kind: VisualKind::Char,
         })
     };
     let result = visual_char_action("h", 5, 3, 80, 24, &move_to);
@@ -2509,7 +2509,7 @@ fn anchored_visual() -> InputMode {
         cur_col: 3,
         cur_row: 0,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     }
 }
 
@@ -2960,13 +2960,13 @@ fn visual_line_at(cc: usize, cr: usize) -> InputMode {
         cur_col: cc,
         cur_row: cr,
         anchored: true,
-        linewise: true,
+        kind: VisualKind::Line,
     }
 }
 
 fn vis_linewise(a: Action) -> bool {
     match a {
-        Action::SetMode(InputMode::Visual { linewise, .. }) => linewise,
+        Action::SetMode(InputMode::Visual { kind, .. }) => kind == VisualKind::Line,
         _ => panic!("expected Visual SetMode"),
     }
 }
@@ -3073,4 +3073,277 @@ fn shift_v_in_insert_is_not_visual_line_anchor() {
         false,
     );
     assert!(!matches!(a, Action::VisualLineAnchor));
+}
+
+// ── Visual BLOCK mode (Ctrl+V) ───────────────────────────────────────────────
+
+fn visual_block_at(sc: usize, sr: usize, cc: usize, cr: usize) -> InputMode {
+    InputMode::Visual {
+        start_col: sc,
+        start_row: sr,
+        cur_col: cc,
+        cur_row: cr,
+        anchored: true,
+        kind: VisualKind::Block,
+    }
+}
+
+fn vis_kind(a: Action) -> VisualKind {
+    match a {
+        Action::SetMode(InputMode::Visual { kind, .. }) => kind,
+        _ => panic!("expected Visual SetMode"),
+    }
+}
+
+/// `v` with the given modifiers, as `handle_key_inner` sees it.
+fn v_key(ctrl: bool, shift: bool, alt: bool, mode: &InputMode) -> Action {
+    let key = if shift { "V" } else { "v" };
+    handle_key_inner(&char_key(key), ctrl, shift, alt, mode, 80, 24, false)
+}
+
+/// Modes that read keys as text (or as a dialog answer), where `Ctrl+V` must
+/// never start a selection.
+fn prompt_modes() -> Vec<InputMode> {
+    vec![
+        InputMode::RenameTab { buf: String::new() },
+        InputMode::Search {
+            query: String::new(),
+            history_pos: None,
+        },
+        InputMode::CommandPalette {
+            query: String::new(),
+            selected: 0,
+        },
+        InputMode::QuitSave,
+        InputMode::Screenshot {
+            cx: 10,
+            cy: 10,
+            half_w: 5,
+            half_h: 5,
+        },
+        InputMode::ScreenshotName {
+            cx: 10,
+            cy: 10,
+            half_w: 5,
+            half_h: 5,
+            name: String::new(),
+        },
+    ]
+}
+
+#[test]
+fn ctrl_v_in_normal_anchors_a_block() {
+    let a = v_key(true, false, false, &InputMode::Normal);
+    assert!(matches!(a, Action::VisualBlockAnchor));
+}
+
+#[test]
+fn ctrl_v_in_visual_anchors_a_block_whatever_the_selection() {
+    for mode in [
+        visual_at(0, 0, 3, 2),
+        anchored_visual(),
+        visual_line_at(3, 2),
+        visual_block_at(1, 1, 3, 2),
+    ] {
+        let a = v_key(true, false, false, &mode);
+        assert!(matches!(a, Action::VisualBlockAnchor), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn ctrl_v_reported_as_a_control_character_anchors_a_block() {
+    for mode in [InputMode::Normal, visual_at(0, 0, 3, 2)] {
+        let a = handle_key_inner(
+            &char_key("\u{16}"),
+            true,
+            false,
+            false,
+            &mode,
+            80,
+            24,
+            false,
+        );
+        assert!(matches!(a, Action::VisualBlockAnchor), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn ctrl_v_in_insert_is_sent_to_the_program() {
+    let a = v_key(true, false, false, &insert());
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[0x16]));
+    let a = handle_key_inner(
+        &char_key("\u{16}"),
+        true,
+        false,
+        false,
+        &insert(),
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[0x16]));
+}
+
+#[test]
+fn ctrl_v_in_passthrough_is_sent_to_the_program() {
+    // Passthrough encodes every key as Insert mode would.
+    let a = handle_insert(&char_key("v"), true, false, false, false);
+    assert!(matches!(a, Action::SendToPty(ref b) if b == &[0x16]));
+}
+
+#[test]
+fn ctrl_v_does_nothing_in_prompts_and_dialogs() {
+    for mode in prompt_modes() {
+        let a = v_key(true, false, false, &mode);
+        assert!(
+            !matches!(a, Action::VisualBlockAnchor | Action::Paste),
+            "mode {mode:?}"
+        );
+    }
+}
+
+#[test]
+fn ctrl_shift_v_still_pastes_in_every_mode() {
+    let mut modes = vec![
+        insert(),
+        InputMode::Normal,
+        visual_at(0, 0, 3, 2),
+        visual_block_at(1, 1, 3, 2),
+    ];
+    modes.extend(prompt_modes());
+    for mode in modes {
+        let a = v_key(true, true, false, &mode);
+        assert!(matches!(a, Action::Paste), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn ctrl_alt_v_is_not_a_block_selection() {
+    for mode in [insert(), InputMode::Normal, visual_at(0, 0, 3, 2)] {
+        let a = v_key(true, false, true, &mode);
+        assert!(!matches!(a, Action::VisualBlockAnchor), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn v_without_ctrl_is_not_a_block_selection() {
+    // Plain, Shift and Alt: only Ctrl alone selects a block.
+    for (shift, alt) in [(false, false), (true, false), (false, true), (true, true)] {
+        for mode in [insert(), InputMode::Normal, visual_at(0, 0, 3, 2)] {
+            let a = v_key(false, shift, alt, &mode);
+            assert!(
+                !matches!(a, Action::VisualBlockAnchor),
+                "shift={shift} alt={alt} mode {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cmd_v_pastes_and_never_selects_a_block() {
+    for mode in [
+        insert(),
+        InputMode::Normal,
+        visual_at(0, 0, 3, 2),
+        visual_block_at(1, 1, 3, 2),
+    ] {
+        let a = cmd_key(&char_key("v"), false, false, false, &mode);
+        assert!(matches!(a, Action::Paste), "mode {mode:?}");
+        let a = cmd_key(&char_key("V"), false, true, false, &mode);
+        assert!(matches!(a, Action::Paste), "shift, mode {mode:?}");
+    }
+}
+
+#[test]
+fn cmd_alt_v_is_not_a_block_selection() {
+    for mode in [insert(), InputMode::Normal, visual_at(0, 0, 3, 2)] {
+        let a = cmd_key(&char_key("v"), false, false, true, &mode);
+        assert!(!matches!(a, Action::VisualBlockAnchor), "mode {mode:?}");
+    }
+}
+
+#[test]
+fn other_ctrl_keys_keep_their_meaning_in_visual_block() {
+    let mode = visual_block_at(1, 1, 3, 2);
+    let key = |k: &str| handle_key_inner(&char_key(k), true, false, false, &mode, 80, 24, false);
+    assert!(matches!(key("c"), Action::Copy));
+    assert!(matches!(key("w"), Action::CtrlWPrefix));
+    assert!(matches!(key("t"), Action::NewTab));
+}
+
+#[test]
+fn visual_block_motions_preserve_the_block() {
+    let mode = visual_block_at(2, 1, 3, 2);
+    for k in ["h", "l", "j", "k", "0", "$", "g", "G"] {
+        let a = handle_key_inner(&char_key(k), false, false, false, &mode, 80, 24, false);
+        assert_eq!(vis_kind(a), VisualKind::Block, "{k} lost the block");
+    }
+    for k in [
+        NamedKey::ArrowLeft,
+        NamedKey::ArrowRight,
+        NamedKey::ArrowUp,
+        NamedKey::ArrowDown,
+        NamedKey::Home,
+        NamedKey::End,
+    ] {
+        let a = handle_key_inner(&named(k), false, false, false, &mode, 80, 24, false);
+        assert_eq!(vis_kind(a), VisualKind::Block, "{k:?} lost the block");
+    }
+}
+
+#[test]
+fn visual_block_motion_moves_the_cursor_and_keeps_the_anchor() {
+    let mode = visual_block_at(2, 1, 3, 2);
+    let a = handle_key_inner(&char_key("l"), false, false, false, &mode, 80, 24, false);
+    assert_eq!(
+        a_mode(a),
+        InputMode::Visual {
+            start_col: 2,
+            start_row: 1,
+            cur_col: 4,
+            cur_row: 2,
+            anchored: true,
+            kind: VisualKind::Block,
+        }
+    );
+}
+
+fn a_mode(a: Action) -> InputMode {
+    match a {
+        Action::SetMode(m) => m,
+        _ => panic!("expected SetMode"),
+    }
+}
+
+#[test]
+fn visual_block_keys_switch_kind_copy_and_leave() {
+    let mode = visual_block_at(2, 1, 3, 2);
+    let key = |k: &str, shift: bool| {
+        handle_key_inner(&char_key(k), false, shift, false, &mode, 80, 24, false)
+    };
+    assert!(matches!(key("v", false), Action::VisualAnchor));
+    assert!(matches!(key("V", true), Action::VisualLineAnchor));
+    assert!(matches!(key("y", false), Action::Copy));
+    assert!(matches!(key("o", false), Action::VisualSwapAnchor));
+    let esc = handle_key_inner(
+        &named(NamedKey::Escape),
+        false,
+        false,
+        false,
+        &mode,
+        80,
+        24,
+        false,
+    );
+    assert!(matches!(esc, Action::SetMode(InputMode::Insert)));
+}
+
+#[test]
+fn visual_block_boundary_keys_scroll_the_viewport() {
+    let top = visual_block_at(2, 5, 3, 0);
+    let a = handle_key_inner(&char_key("k"), false, false, false, &top, 80, 24, false);
+    assert!(matches!(a, Action::VisualBoundaryUp(1)));
+    let bottom = visual_block_at(2, 5, 3, 23);
+    let a = handle_key_inner(&char_key("j"), false, false, false, &bottom, 80, 24, false);
+    assert!(matches!(a, Action::VisualBoundaryDown(1)));
 }

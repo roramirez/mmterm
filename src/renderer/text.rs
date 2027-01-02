@@ -285,26 +285,8 @@ impl Renderer {
             color_u32_with_alpha(grid.default_bg, bg_alpha.alpha),
         );
 
-        let selection_range = if pane.is_active {
-            match mode {
-                InputMode::Visual {
-                    start_col,
-                    start_row,
-                    cur_col,
-                    cur_row,
-                    anchored: true,
-                    linewise,
-                } => {
-                    if *linewise {
-                        // Linewise: normalize to whole rows so the rest of the
-                        // pipeline stays characterwise-only.
-                        Some((0, *start_row, grid.cols.saturating_sub(1), *cur_row))
-                    } else {
-                        Some((*start_col, *start_row, *cur_col, *cur_row))
-                    }
-                }
-                _ => None,
-            }
+        let selection = if pane.is_active {
+            Selection::from_mode(mode, grid.cols)
         } else {
             None
         };
@@ -313,17 +295,7 @@ impl Renderer {
 
         for row in 0..grid.rows {
             self.render_row(
-                buf,
-                buf_width,
-                pane,
-                mode,
-                m,
-                dim_factor,
-                theme,
-                sb_len,
-                selection_range,
-                row,
-                bg_alpha,
+                buf, buf_width, pane, mode, m, dim_factor, theme, sb_len, selection, row, bg_alpha,
             );
         }
 
@@ -423,7 +395,7 @@ impl Renderer {
         dim_factor: f32,
         theme: &ResolvedTheme,
         sb_len: usize,
-        selection_range: Option<(usize, usize, usize, usize)>,
+        selection: Option<Selection>,
         row: usize,
         bg_alpha: BgAlpha,
     ) {
@@ -458,7 +430,7 @@ impl Renderer {
             }
 
             let is_cursor = is_cell_cursor(pane, mode, col, row, grid);
-            let is_selected = is_cell_selected(selection_range, col, row);
+            let is_selected = selection.is_some_and(|s| s.covers(col, row, cell_cols as usize));
 
             let (in_match, is_current_match) = search_highlight(
                 pane.search_matches,

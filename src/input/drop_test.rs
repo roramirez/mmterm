@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::{DropTarget, drop_target, drop_text, quote_path, shell_quote_bytes};
-use crate::input::InputMode;
+use crate::input::{InputMode, VisualKind};
 
 fn shell_quote(s: &str) -> String {
     shell_quote_bytes(s.as_bytes())
@@ -172,7 +172,7 @@ fn visual() -> InputMode {
         cur_col: 0,
         cur_row: 0,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     }
 }
 

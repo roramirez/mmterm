@@ -1,7 +1,7 @@
 use winit::event::{ElementState, KeyEvent, Modifiers};
 use winit::keyboard::{Key, NamedKey};
 
-use super::mode::InputMode;
+use super::mode::{InputMode, VisualKind};
 
 pub enum Action {
     SendToPty(Vec<u8>),
@@ -46,6 +46,8 @@ pub enum Action {
     VisualSwapAnchor,
     VisualAnchor,
     VisualLineAnchor,
+    /// `Ctrl+V` in Normal or Visual mode: anchor a rectangular selection.
+    VisualBlockAnchor,
     VisualBoundaryUp(usize),
     VisualBoundaryDown(usize),
     VisualWordForward,
@@ -279,13 +281,13 @@ pub(crate) fn handle_key_inner(
             cur_col,
             cur_row,
             anchored,
-            linewise,
+            kind,
         } => handle_visual(
             key,
             (*start_col, *start_row),
             (*cur_col, *cur_row),
             *anchored,
-            *linewise,
+            *kind,
             grid_cols,
             grid_rows,
         ),
@@ -379,7 +381,7 @@ fn visual_mode_init() -> InputMode {
         cur_col: 0,
         cur_row: 0,
         anchored: false,
-        linewise: false,
+        kind: VisualKind::Char,
     }
 }
 
@@ -419,6 +421,18 @@ fn ctrl_c_action(mode: &InputMode) -> Action {
     }
 }
 
+/// The `v` key with Ctrl held: the letter, or the control character (SYN)
+/// some platforms report for the combination.
+fn is_ctrl_v(s: &str) -> bool {
+    s.eq_ignore_ascii_case("v") || s == "\u{16}"
+}
+
+/// `Ctrl+V` starts a Visual BLOCK selection only where it has no other
+/// meaning: in Normal and Visual mode. Insert mode sends it to the program.
+fn selects_block(mode: &InputMode) -> bool {
+    matches!(mode, InputMode::Normal | InputMode::Visual { .. })
+}
+
 fn handle_ctrl_only(key: &Key, alt: bool, mode: &InputMode) -> Option<Action> {
     if let Key::Character(s) = key {
         if s.eq_ignore_ascii_case("w") {
@@ -429,6 +443,9 @@ fn handle_ctrl_only(key: &Key, alt: bool, mode: &InputMode) -> Option<Action> {
         }
         if s.eq_ignore_ascii_case("c") {
             return Some(ctrl_c_action(mode));
+        }
+        if !alt && is_ctrl_v(s) && selects_block(mode) {
+            return Some(Action::VisualBlockAnchor);
         }
     }
     ctrl_char_action(key, alt)
@@ -686,7 +703,7 @@ fn handle_visual(
     (start_col, start_row): (usize, usize),
     (cur_col, cur_row): (usize, usize),
     anchored: bool,
-    linewise: bool,
+    kind: VisualKind,
     cols: usize,
     rows: usize,
 ) -> Action {
@@ -700,7 +717,7 @@ fn handle_visual(
             cur_col: nc.min(cols),
             cur_row: nr.min(rows),
             anchored,
-            linewise,
+            kind,
         })
     };
 

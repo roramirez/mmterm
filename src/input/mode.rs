@@ -1,3 +1,15 @@
+/// Shape of an anchored Visual selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VisualKind {
+    /// Characterwise: from the anchor to the cursor, in reading order.
+    #[default]
+    Char,
+    /// Visual LINE: whole rows between the anchor and the cursor.
+    Line,
+    /// Visual BLOCK: the rectangle whose corners are the anchor and the cursor.
+    Block,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputMode {
     Normal,
@@ -10,8 +22,8 @@ pub enum InputMode {
         cur_row: usize,
         /// False while navigating (no highlight); true after the user presses `v` to set the anchor.
         anchored: bool,
-        /// True in Visual LINE: the selection spans whole rows.
-        linewise: bool,
+        /// Shape of the selection: characterwise, whole rows or a rectangle.
+        kind: VisualKind,
     },
     /// Inline tab-rename: buf holds the name being typed
     RenameTab {

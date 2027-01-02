@@ -1120,6 +1120,9 @@ mod persist;
 #[path = "grid_theme.rs"]
 mod theme;
 
+#[path = "grid_select.rs"]
+mod select;
+
 #[cfg(test)]
 #[path = "grid_test.rs"]
 mod tests;
