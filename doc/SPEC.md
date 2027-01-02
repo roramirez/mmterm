@@ -76,7 +76,8 @@ vim-style modal input, split panes, and multi-tab sessions.
 - DSR (`CSI 6 n`) and DA (`CSI c`) query-response: replies with cursor position
   and VT100 device attributes — fixes hangs in vim, less, and other TUI apps.
 - DECSC/DECRC (`ESC 7` / `ESC 8`): save and restore cursor position **and** all
-  SGR attributes (colors, bold, dim, underline, reverse, blink, strikethrough).
+  SGR attributes (colors, bold, dim, underline style and colour, reverse, blink,
+  strikethrough).
 - SGR italic (`\e[3m` / `\e[23m`): stored per-cell and rendered with an italic
   font variant; JetBrainsMono Italic and Bold Italic are bundled as fallback.
 - DEC Special Graphics character set (`ESC ( 0` / `ESC ( B`): maps `j`–`x` and
@@ -103,6 +104,15 @@ vim-style modal input, split panes, and multi-tab sessions.
 - Baseline alignment per glyph using fontdue `ymin` metric.
 - SGR overline (`\e[53m` / `\e[55m`): rendered as a 1 px line at the top of
   the cell; cleared with `\e[55m`.
+- SGR underline styles: `\e[4m` / `\e[4:1m` single, `\e[4:2m` / `\e[21m`
+  double, `\e[4:3m` curly, `\e[4:4m` dotted, `\e[4:5m` dashed; `\e[4:0m` and
+  `\e[24m` turn the underline off. Stroke thickness and the height of the
+  curly wave derive from the cell height, so they follow the font size and the
+  display scale. All styles stay inside the bottom rows of the cell.
+- SGR underline colour: `\e[58:2::R:G:Bm`, `\e[58:2:R:G:Bm`, `\e[58;2;R;G;Bm`
+  (RGB) and `\e[58:5:Nm`, `\e[58;5;Nm` (256-colour index) set it; `\e[59m`
+  resets it so the underline follows the text colour again. The colour is
+  independent of the style: `\e[24m` keeps it, `\e[0m` clears both.
 - 4 px inner padding on all pane edges so text never touches the border.
 
 ### Input

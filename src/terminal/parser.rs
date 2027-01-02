@@ -1,4 +1,4 @@
-use super::grid::{Color, CursorShape, Grid, ShellState};
+use super::grid::{Color, CursorShape, Grid, ShellState, UnderlineStyle};
 
 fn param_or_one(p: u16) -> usize {
     p.max(1) as usize
@@ -207,9 +207,27 @@ impl Performer<'_> {
             let sub = groups.get(i).map(|g| &g[..]).unwrap_or(&[]);
             match ps[i] {
                 0 => self.grid.reset_sgr(),
-                // `4:0` disables underline; `4:1`..`4:5` pick a style we render as a
-                // plain underline. A bare `4` (no subparameter) also enables it.
-                4 => self.grid.underline = sub.get(1).copied().unwrap_or(1) != 0,
+                // `4:0` disables underline; `4:1`..`4:5` pick single, double, curly,
+                // dotted or dashed. A bare `4` (no subparameter) is a single underline.
+                4 => {
+                    self.grid.underline =
+                        UnderlineStyle::from_sgr(sub.get(1).copied().unwrap_or(1));
+                }
+                21 => self.grid.underline = UnderlineStyle::Double,
+                // Colon form of 58 — underline colour in this one parameter.
+                58 if sub.len() > 1 => {
+                    if let Some(c) = parse_color_from_subparams(sub, &self.grid.palette) {
+                        self.grid.underline_color = Some(c);
+                    }
+                }
+                // Legacy semicolon form `58;2;r;g;b` / `58;5;n`.
+                58 => {
+                    if let Some((c, skip)) = parse_color_from_params(ps, i, &self.grid.palette) {
+                        self.grid.underline_color = Some(c);
+                        i += skip;
+                    }
+                }
+                59 => self.grid.underline_color = None,
                 // Colon form of 38/48 — the whole colour lives in this one parameter.
                 38 | 48 if sub.len() > 1 => {
                     if let Some(c) = parse_color_from_subparams(sub, &self.grid.palette) {
@@ -231,7 +249,7 @@ impl Performer<'_> {
                     self.grid.dim = false;
                 }
                 23 => self.grid.italic = false,
-                24 => self.grid.underline = false,
+                24 => self.grid.underline = UnderlineStyle::None,
                 25 => self.grid.blink = false,
                 27 => self.grid.reverse = false,
                 29 => self.grid.strikethrough = false,

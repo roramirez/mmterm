@@ -151,7 +151,7 @@ fn sgr_dim_and_underline() {
     let mut p = make_parser(10, 5);
     p.process(b"\x1b[2;4m");
     assert!(p.grid.dim);
-    assert!(p.grid.underline);
+    assert!(p.grid.underline.is_set());
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn sgr_reset_clears_attributes() {
     p.process(b"\x1b[0m");
     assert!(!p.grid.bold);
     assert!(!p.grid.dim);
-    assert!(!p.grid.underline);
+    assert!(!p.grid.underline.is_set());
     assert!(!p.grid.strikethrough);
     assert!(!p.grid.blink);
 }
@@ -477,14 +477,14 @@ fn sgr_underline_off_code_24() {
     let mut p = make_parser(10, 5);
     p.process(b"\x1b[4m");
     p.process(b"\x1b[24m");
-    assert!(!p.grid.underline);
+    assert!(!p.grid.underline.is_set());
 }
 
 #[test]
 fn sgr_underline_style_subparam_enables() {
     let mut p = make_parser(10, 5);
     p.process(b"\x1b[4:3m"); // curly underline
-    assert!(p.grid.underline);
+    assert!(p.grid.underline.is_set());
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn sgr_underline_subparam_zero_disables() {
     let mut p = make_parser(10, 5);
     p.process(b"\x1b[4:3m");
     p.process(b"\x1b[4:0m"); // style "none" turns underline off
-    assert!(!p.grid.underline);
+    assert!(!p.grid.underline.is_set());
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn sgr_underline_subparam_zero_disables_within_group() {
     let mut p = make_parser(10, 5);
     p.process(b"\x1b[4m");
     p.process(b"\x1b[1;4:0;3m"); // mixed params around the colon form
-    assert!(!p.grid.underline);
+    assert!(!p.grid.underline.is_set());
     assert!(p.grid.bold);
     assert!(p.grid.italic);
 }
@@ -678,7 +678,7 @@ fn sgr_reset_code_zero_in_multi_param_sequence() {
     let mut p = make_parser(10, 5);
     p.process(b"\x1b[1;0;4m"); // bold, then reset (0), then underline
     assert!(!p.grid.bold); // reset cleared bold
-    assert!(p.grid.underline); // underline set after reset
+    assert!(p.grid.underline.is_set()); // underline set after reset
 }
 
 // ── Scroll region with single param (p1 defaults to rows-1) ──────────────────
@@ -785,9 +785,9 @@ fn multiple_scroll_ups_accumulate_scrollback() {
 fn sgr_underline_off_code_24_clears_underline() {
     let mut p = make_parser(10, 5);
     p.process(b"\x1b[4m");
-    assert!(p.grid.underline);
+    assert!(p.grid.underline.is_set());
     p.process(b"\x1b[24m");
-    assert!(!p.grid.underline);
+    assert!(!p.grid.underline.is_set());
 }
 
 #[test]
@@ -866,11 +866,11 @@ fn decsc_saves_and_decrc_restores_sgr_attributes() {
     p.process(b"\x1b7"); // DECSC
     p.process(b"\x1b[0m"); // reset SGR
     assert!(!p.grid.bold);
-    assert!(!p.grid.underline);
+    assert!(!p.grid.underline.is_set());
     assert!(!p.grid.reverse);
     p.process(b"\x1b8"); // DECRC
     assert!(p.grid.bold);
-    assert!(p.grid.underline);
+    assert!(p.grid.underline.is_set());
     assert!(p.grid.reverse);
 }
 
@@ -1153,7 +1153,7 @@ fn ris_resets_sgr() {
     p.process(b"\x1bc");
     assert!(!p.grid.bold);
     assert!(!p.grid.italic);
-    assert!(!p.grid.underline);
+    assert!(!p.grid.underline.is_set());
 }
 
 #[test]
@@ -1505,4 +1505,245 @@ fn decrqm_reports_synchronized_output() {
     p.grid.pending_responses.clear();
     p.process(b"\x1b[?2026h\x1b[?2026$p");
     assert_eq!(p.grid.pending_responses, b"\x1b[?2026;1$y");
+}
+
+// ── Underline styles (SGR 4:n, 21) and underline colour (SGR 58/59) ──────────
+
+use super::super::grid::UnderlineStyle;
+
+#[test]
+fn sgr_underline_every_colon_style() {
+    let cases: [(&[u8], UnderlineStyle); 6] = [
+        (b"\x1b[4:0m", UnderlineStyle::None),
+        (b"\x1b[4:1m", UnderlineStyle::Single),
+        (b"\x1b[4:2m", UnderlineStyle::Double),
+        (b"\x1b[4:3m", UnderlineStyle::Curly),
+        (b"\x1b[4:4m", UnderlineStyle::Dotted),
+        (b"\x1b[4:5m", UnderlineStyle::Dashed),
+    ];
+    for (seq, want) in cases {
+        let mut p = make_parser(10, 5);
+        p.process(b"\x1b[4m"); // start underlined so `4:0` has something to clear
+        p.process(seq);
+        assert_eq!(p.grid.underline, want, "{:?}", String::from_utf8_lossy(seq));
+    }
+}
+
+#[test]
+fn sgr_plain_4_is_single_underline() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4:3m");
+    p.process(b"\x1b[4m"); // a bare 4 replaces the curly style
+    assert_eq!(p.grid.underline, UnderlineStyle::Single);
+}
+
+#[test]
+fn sgr_unknown_underline_style_falls_back_to_single() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4:9m");
+    assert_eq!(p.grid.underline, UnderlineStyle::Single);
+}
+
+#[test]
+fn sgr_21_is_double_underline_and_24_clears_it() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[21m");
+    assert_eq!(p.grid.underline, UnderlineStyle::Double);
+    p.process(b"\x1b[24m");
+    assert_eq!(p.grid.underline, UnderlineStyle::None);
+}
+
+#[test]
+fn sgr_21_does_not_touch_bold() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[1;21m");
+    assert!(p.grid.bold);
+}
+
+#[test]
+fn sgr_24_clears_every_style() {
+    for n in 1..=5 {
+        let mut p = make_parser(10, 5);
+        p.process(format!("\x1b[4:{n}m").as_bytes());
+        assert!(p.grid.underline.is_set());
+        p.process(b"\x1b[24m");
+        assert_eq!(p.grid.underline, UnderlineStyle::None, "style {n}");
+    }
+}
+
+#[test]
+fn sgr_underline_style_is_stamped_on_cells() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4:3ma\x1b[4:5mb\x1b[24mc");
+    assert_eq!(p.grid.cell(0, 0).underline, UnderlineStyle::Curly);
+    assert_eq!(p.grid.cell(1, 0).underline, UnderlineStyle::Dashed);
+    assert_eq!(p.grid.cell(2, 0).underline, UnderlineStyle::None);
+}
+
+#[test]
+fn sgr_58_underline_color_every_form() {
+    let mut palette_parser = make_parser(10, 5);
+    let idx9 = palette_parser.grid.palette[9];
+    palette_parser.process(b"\x1b[58:5:196m");
+    let idx196 = palette_parser.grid.underline_color;
+    assert_eq!(idx196, Some(Color::rgb(255, 0, 0)));
+
+    let cases: [(&[u8], Color); 5] = [
+        (b"\x1b[58:2::255:128:0m", Color::rgb(255, 128, 0)),
+        (b"\x1b[58:2:10:20:30m", Color::rgb(10, 20, 30)),
+        (b"\x1b[58;2;1;2;3m", Color::rgb(1, 2, 3)),
+        (b"\x1b[58:5:9m", idx9),
+        (b"\x1b[58;5;9m", idx9),
+    ];
+    for (seq, want) in cases {
+        let mut p = make_parser(10, 5);
+        p.process(seq);
+        assert_eq!(
+            p.grid.underline_color,
+            Some(want),
+            "{:?}",
+            String::from_utf8_lossy(seq)
+        );
+    }
+}
+
+#[test]
+fn sgr_58_does_not_change_text_colours_or_enable_underline() {
+    let mut p = make_parser(10, 5);
+    let (fg, bg) = (p.grid.fg, p.grid.bg);
+    p.process(b"\x1b[58:2::255:0:0m");
+    assert_eq!(p.grid.fg, fg);
+    assert_eq!(p.grid.bg, bg);
+    assert_eq!(p.grid.underline, UnderlineStyle::None);
+}
+
+#[test]
+fn sgr_58_semicolon_form_consumes_its_arguments() {
+    let mut p = make_parser(10, 5);
+    // The 1;2;3 are colour components, not bold/dim/italic; the trailing 7 is reverse.
+    p.process(b"\x1b[58;2;1;2;3;7m");
+    assert_eq!(p.grid.underline_color, Some(Color::rgb(1, 2, 3)));
+    assert!(!p.grid.bold && !p.grid.dim && !p.grid.italic);
+    assert!(p.grid.reverse);
+
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[58;5;3;1m"); // 3 is the palette index, not italic
+    assert_eq!(p.grid.underline_color, Some(p.grid.palette[3]));
+    assert!(!p.grid.italic);
+    assert!(p.grid.bold);
+}
+
+#[test]
+fn sgr_58_colon_form_does_not_leak_subparams() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[58:2::1:3:7m");
+    assert!(!p.grid.bold && !p.grid.italic && !p.grid.reverse);
+}
+
+#[test]
+fn sgr_58_malformed_is_ignored() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[58:2:1m"); // too few components
+    assert_eq!(p.grid.underline_color, None);
+    p.process(b"\x1b[58:9:1m"); // unknown colour model
+    assert_eq!(p.grid.underline_color, None);
+    p.process(b"\x1b[58m"); // no arguments at all
+    assert_eq!(p.grid.underline_color, None);
+}
+
+#[test]
+fn sgr_59_resets_underline_color_only() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4:3;58:2::255:0:0m");
+    p.process(b"\x1b[59m");
+    assert_eq!(p.grid.underline_color, None);
+    assert_eq!(p.grid.underline, UnderlineStyle::Curly);
+}
+
+#[test]
+fn sgr_24_keeps_underline_color() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4;58;5;1m");
+    p.process(b"\x1b[24m");
+    assert_eq!(p.grid.underline, UnderlineStyle::None);
+    assert_eq!(p.grid.underline_color, Some(p.grid.palette[1]));
+}
+
+#[test]
+fn sgr_mixed_bold_curly_and_underline_color() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[1;4:3;58:2::255:0:0mX");
+    assert!(p.grid.bold);
+    assert!(!p.grid.italic);
+    assert_eq!(p.grid.underline, UnderlineStyle::Curly);
+    assert_eq!(p.grid.underline_color, Some(Color::rgb(255, 0, 0)));
+    let c = p.grid.cell(0, 0);
+    assert!(c.bold);
+    assert_eq!(c.underline, UnderlineStyle::Curly);
+    assert_eq!(c.underline_color, Some(Color::rgb(255, 0, 0)));
+    assert_eq!(c.fg, Color::WHITE, "text colour is untouched");
+}
+
+#[test]
+fn sgr_mixed_fg_and_underline_color_are_independent() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[38;2;0;255;0;4:4;58;2;0;0;255mX");
+    let c = p.grid.cell(0, 0);
+    assert_eq!(c.fg, Color::rgb(0, 255, 0));
+    assert_eq!(c.underline, UnderlineStyle::Dotted);
+    assert_eq!(c.underline_color, Some(Color::rgb(0, 0, 255)));
+}
+
+#[test]
+fn sgr_0_resets_underline_style_and_color() {
+    for reset in [&b"\x1b[0m"[..], b"\x1b[m", b"\x1b[1;0m"] {
+        let mut p = make_parser(10, 5);
+        p.process(b"\x1b[4:3;58:2::255:0:0m");
+        p.process(reset);
+        assert_eq!(p.grid.underline, UnderlineStyle::None);
+        assert_eq!(p.grid.underline_color, None);
+        p.process(b"X");
+        assert_eq!(p.grid.cell(0, 0).underline, UnderlineStyle::None);
+        assert_eq!(p.grid.cell(0, 0).underline_color, None);
+    }
+}
+
+#[test]
+fn decsc_decrc_restore_underline_style_and_color() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[4:3;58:2::255:0:0m");
+    p.process(b"\x1b7"); // DECSC
+    p.process(b"\x1b[0;4:2;58:5:4m");
+    p.process(b"\x1b8"); // DECRC
+    assert_eq!(p.grid.underline, UnderlineStyle::Curly);
+    assert_eq!(p.grid.underline_color, Some(Color::rgb(255, 0, 0)));
+}
+
+#[test]
+fn ris_resets_underline_style_and_color() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[4:3;58:2::255:0:0m");
+    p.process(b"\x1bc"); // RIS
+    assert_eq!(p.grid.underline, UnderlineStyle::None);
+    assert_eq!(p.grid.underline_color, None);
+}
+
+#[test]
+fn alternate_screen_saves_and_restores_underline_state() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b[4:5;58:2::9:8:7m");
+    p.process(b"\x1b[?1049h");
+    assert_eq!(p.grid.underline, UnderlineStyle::None);
+    assert_eq!(p.grid.underline_color, None);
+    p.process(b"\x1b[?1049l");
+    assert_eq!(p.grid.underline, UnderlineStyle::Dashed);
+    assert_eq!(p.grid.underline_color, Some(Color::rgb(9, 8, 7)));
+}
+
+#[test]
+fn erase_does_not_carry_underline() {
+    let mut p = make_parser(10, 5);
+    p.process(b"\x1b[4:3;58:2::255:0:0mabc\x1b[2K");
+    assert_eq!(p.grid.cell(0, 0).underline, UnderlineStyle::None);
+    assert_eq!(p.grid.cell(0, 0).underline_color, None);
 }

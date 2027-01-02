@@ -945,7 +945,7 @@ fn draw_pane_with_underline_cell_does_not_panic() {
     let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
     let mut grid = make_grid(cols, rows);
     grid.write_char('U');
-    grid.cell_mut(0, 0).underline = true;
+    grid.cell_mut(0, 0).underline = crate::terminal::grid::UnderlineStyle::Single;
     let pane = make_pane(&grid, &m);
     do_draw(&mut r, &[pane], &InputMode::Insert);
 }
@@ -2002,4 +2002,168 @@ fn mode_style_reports_v_line_for_linewise_visual() {
     assert_eq!(charwise_label, "VISUAL");
     assert_eq!(linewise_label, "V-LINE");
     assert_eq!(charwise_color, linewise_color);
+}
+
+// ── Underline styles and underline colour through the full draw path ─────────
+
+use crate::terminal::grid::UnderlineStyle;
+
+/// Pixel origin of cell (0, 0): tab bar (22) plus pane padding (4).
+const CELL_X0: u32 = 4;
+const CELL_Y0: u32 = 26;
+
+fn draw_to_buf(r: &mut Renderer, panes: &[PaneView<'_>]) -> Vec<u32> {
+    let mut buf = vec![0u32; 800 * 600];
+    let theme = default_theme();
+    r.draw(
+        &mut buf,
+        800,
+        600,
+        panes,
+        &[],
+        &InputMode::Insert,
+        false,
+        &[("t".to_string(), true, TabMark::None)],
+        0,
+        0,
+        false,
+        None,
+        None,
+        0.55,
+        None,
+        false,
+        false,
+        ShellState::Unknown,
+        None,
+        &theme,
+        None,
+        None,
+        1.0,
+    );
+    buf
+}
+
+/// Count pixels of `color` in the bottom half of cell (0, 0) and of cell (1, 0).
+fn underline_pixels(
+    buf: &[u32],
+    m: &crate::renderer::text::FontMetrics,
+    color: u32,
+) -> (usize, usize) {
+    let count = |col: u32| {
+        let mut n = 0;
+        for y in CELL_Y0 + m.cell_height / 2..CELL_Y0 + m.cell_height {
+            for x in CELL_X0 + col * m.cell_width..CELL_X0 + (col + 1) * m.cell_width {
+                if buf[(y * 800 + x) as usize] == color {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    (count(0), count(1))
+}
+
+fn underlined_grid(
+    m: &crate::renderer::text::FontMetrics,
+    style: UnderlineStyle,
+    color: Option<Color>,
+) -> Grid {
+    let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
+    let mut grid = make_grid(cols, rows);
+    grid.underline = style;
+    grid.underline_color = color;
+    grid.write_char(' ');
+    grid
+}
+
+#[test]
+fn draw_every_underline_style_uses_the_underline_color() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let red = Color::rgb(255, 0, 0);
+    for style in [
+        UnderlineStyle::Single,
+        UnderlineStyle::Double,
+        UnderlineStyle::Curly,
+        UnderlineStyle::Dotted,
+        UnderlineStyle::Dashed,
+    ] {
+        let grid = underlined_grid(&m, style, Some(red));
+        let buf = draw_to_buf(&mut r, &[make_pane(&grid, &m)]);
+        let (in_cell, next_cell) = underline_pixels(&buf, &m, color_u32(red));
+        assert!(
+            in_cell > 0,
+            "{style:?} painted no pixel in the underline colour"
+        );
+        assert_eq!(next_cell, 0, "{style:?} leaked into the next cell");
+    }
+}
+
+#[test]
+fn draw_underline_without_color_uses_the_text_color() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let mut grid = underlined_grid(&m, UnderlineStyle::Curly, None);
+    let fg = Color::rgb(1, 200, 3);
+    grid.cell_mut(0, 0).fg = fg;
+    let buf = draw_to_buf(&mut r, &[make_pane(&grid, &m)]);
+    assert!(underline_pixels(&buf, &m, color_u32(fg)).0 > 0);
+}
+
+#[test]
+fn draw_underline_color_does_not_recolor_strikethrough() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let red = Color::rgb(255, 0, 0);
+    let mut grid = underlined_grid(&m, UnderlineStyle::Single, Some(red));
+    grid.cell_mut(0, 0).strikethrough = true;
+    let buf = draw_to_buf(&mut r, &[make_pane(&grid, &m)]);
+    let y = CELL_Y0 + m.cell_height / 2;
+    let strike = buf[(y * 800 + CELL_X0) as usize];
+    assert_eq!(strike, color_u32(grid.cell(0, 0).fg));
+}
+
+#[test]
+fn draw_curly_differs_from_single() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let red = Some(Color::rgb(255, 0, 0));
+    let single = underlined_grid(&m, UnderlineStyle::Single, red);
+    let curly = underlined_grid(&m, UnderlineStyle::Curly, red);
+    let a = draw_to_buf(&mut r, &[make_pane(&single, &m)]);
+    let b = draw_to_buf(&mut r, &[make_pane(&curly, &m)]);
+    assert_ne!(a, b);
+}
+
+#[test]
+fn draw_underline_color_is_dimmed_in_an_inactive_pane() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let red = Color::rgb(255, 0, 0);
+    let grid = underlined_grid(&m, UnderlineStyle::Single, Some(red));
+    let mut pane = make_pane(&grid, &m);
+    pane.is_active = false;
+    let buf = draw_to_buf(&mut r, &[pane]);
+    assert_eq!(underline_pixels(&buf, &m, color_u32(red)).0, 0);
+    let dimmed = dim_color(color_u32(red), 0.55);
+    assert!(underline_pixels(&buf, &m, dimmed).0 > 0);
+}
+
+#[test]
+fn draw_hyperlink_underline_still_painted_over_a_styled_underline() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let red = Color::rgb(255, 0, 0);
+    let mut grid = underlined_grid(&m, UnderlineStyle::Curly, Some(red));
+    grid.cell_mut(0, 0).url = Some(std::sync::Arc::new("https://example.com".to_string()));
+    let buf = draw_to_buf(&mut r, &[make_pane(&grid, &m)]);
+    let theme = default_theme();
+    let link = crate::renderer::text::link_underline_color(&theme, false, true, 0.55);
+    let y = CELL_Y0 + m.cell_height.saturating_sub(2);
+    let start = (y * 800 + CELL_X0) as usize;
+    let row = &buf[start..start + m.cell_width as usize];
+    assert!(
+        row.iter().all(|&p| p == link),
+        "link underline row must be intact"
+    );
 }

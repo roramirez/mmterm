@@ -341,9 +341,9 @@ fn write_char_stamps_dim_attribute() {
 #[test]
 fn write_char_stamps_underline_attribute() {
     let mut g = make_grid(10, 5);
-    g.underline = true;
+    g.underline = crate::terminal::grid::UnderlineStyle::Single;
     g.write_char('X');
-    assert!(g.cell(0, 0).underline);
+    assert!(g.cell(0, 0).underline.is_set());
 }
 
 #[test]
@@ -999,7 +999,7 @@ fn cell_with_colors_sets_fields_correctly() {
     assert_eq!(c.c, 'X');
     assert_eq!(c.fg.r, 1);
     assert_eq!(c.bg.b, 6);
-    assert!(!c.bold && !c.italic && !c.underline && !c.wide && c.url.is_none());
+    assert!(!c.bold && !c.italic && !c.underline.is_set() && !c.wide && c.url.is_none());
 }
 
 // ── max_row / max_col ────────────────────────────────────────────────────────
@@ -1125,4 +1125,73 @@ fn cursor_shape_from_str_maps_all_variants() {
     // Unknown values fall back to Block.
     assert_eq!(cursor_shape_from_str("nonsense"), CursorShape::Block);
     assert_eq!(cursor_shape_from_str(""), CursorShape::Block);
+}
+
+// ── Underline style / colour storage ─────────────────────────────────────────
+
+#[test]
+fn cell_size_is_unchanged_by_underline_style_and_color() {
+    // The cell is cloned on every scroll. The style replaced the old bool and
+    // the optional colour lives in what used to be padding: still 32 bytes.
+    assert_eq!(std::mem::size_of::<UnderlineStyle>(), 1);
+    assert_eq!(std::mem::size_of::<Option<Color>>(), 4);
+    assert_eq!(std::mem::size_of::<Cell>(), 32);
+}
+
+#[test]
+fn underline_style_from_sgr_maps_every_value() {
+    assert_eq!(UnderlineStyle::from_sgr(0), UnderlineStyle::None);
+    assert_eq!(UnderlineStyle::from_sgr(1), UnderlineStyle::Single);
+    assert_eq!(UnderlineStyle::from_sgr(2), UnderlineStyle::Double);
+    assert_eq!(UnderlineStyle::from_sgr(3), UnderlineStyle::Curly);
+    assert_eq!(UnderlineStyle::from_sgr(4), UnderlineStyle::Dotted);
+    assert_eq!(UnderlineStyle::from_sgr(5), UnderlineStyle::Dashed);
+    assert_eq!(UnderlineStyle::from_sgr(6), UnderlineStyle::Single);
+    assert!(!UnderlineStyle::None.is_set());
+    assert!(UnderlineStyle::Curly.is_set());
+    assert_eq!(UnderlineStyle::default(), UnderlineStyle::None);
+}
+
+#[test]
+fn write_char_stamps_underline_style_and_color() {
+    let mut g = make_grid(10, 5);
+    g.underline = UnderlineStyle::Curly;
+    g.underline_color = Some(Color::rgb(255, 0, 0));
+    g.write_char('x');
+    assert_eq!(g.cell(0, 0).underline, UnderlineStyle::Curly);
+    assert_eq!(g.cell(0, 0).underline_color, Some(Color::rgb(255, 0, 0)));
+}
+
+#[test]
+fn reset_sgr_clears_underline_style_and_color() {
+    let mut g = make_grid(10, 5);
+    g.underline = UnderlineStyle::Double;
+    g.underline_color = Some(Color::rgb(1, 2, 3));
+    g.reset_sgr();
+    assert_eq!(g.underline, UnderlineStyle::None);
+    assert_eq!(g.underline_color, None);
+}
+
+#[test]
+fn save_and_restore_cursor_keep_underline_style_and_color() {
+    let mut g = make_grid(10, 5);
+    g.underline = UnderlineStyle::Dotted;
+    g.underline_color = Some(Color::rgb(1, 2, 3));
+    g.save_cursor();
+    g.reset_sgr();
+    g.restore_cursor();
+    assert_eq!(g.underline, UnderlineStyle::Dotted);
+    assert_eq!(g.underline_color, Some(Color::rgb(1, 2, 3)));
+}
+
+#[test]
+fn underline_survives_scroll_into_scrollback() {
+    let mut g = make_grid(4, 2);
+    g.underline = UnderlineStyle::Curly;
+    g.underline_color = Some(Color::rgb(9, 9, 9));
+    g.write_char('x');
+    g.scroll_up(1);
+    let line = g.scrollback.back().expect("row pushed to scrollback");
+    assert_eq!(line[0].underline, UnderlineStyle::Curly);
+    assert_eq!(line[0].underline_color, Some(Color::rgb(9, 9, 9)));
 }

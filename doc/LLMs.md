@@ -18,6 +18,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
 | `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization |
+| `src/renderer/underline.rs` | `draw_underline` — single / double / curly / dotted / dashed underline strokes |
 | `src/ui/layout.rs` | `Layout`, `SplitDir`, `Node` (binary-tree pane splits) |
 | `src/ui/pane.rs` | `Pane` — scroll offset, selection, cursor |
 | `src/config/mod.rs` | `Config`, `*Config` structs — TOML load/save |
@@ -113,6 +114,16 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - What is saved: `active_tab`, per-tab `name`, `active_pane` slot, `pane_cwds`, `pane_commands` (optional), `layout` tree with `dir`/`ratio`, `theme` (optional, scope-local)
 - **Per-pane startup commands** — `SavedTab.pane_commands: Vec<String>`, parallel to `pane_cwds` (`""` / missing = plain shell; omitted from the file when all blank). Hand-written only. `App::run_session_commands` (in `src/restore.rs`) types `session::command_input(cmd)` (command + `\r`) into the PTY after `restore_screen` and stores it in `PaneEntry.session_command`, which `build_saved_session()` writes back. Pairing is pure: `session::commands_to_run(commands, expected, spawned: &[(slot, pane_id)])`; on a partial spawn failure only the first survivor runs (`panes_running_commands`), the fallback pane never does
 - What is NOT saved: PTY content, scrollback, per-tab font size, zoom, scroll offset
+
+## Underline Styles and Colour (implemented)
+
+- `grid::UnderlineStyle` (`#[repr(u8)]`: `None` / `Single` / `Double` / `Curly` / `Dotted` / `Dashed`) — `Cell.underline` and `Grid.underline`; test with `.is_set()`
+- `Cell.underline_color` / `Grid.underline_color: Option<Color>` — `None` = same as the text colour
+- `size_of::<Cell>()` stays 32 bytes (the style replaced the old `bool`, the colour uses former padding); `grid_test.rs` asserts it — keep it that way, the cell is cloned on every scroll
+- Parser (`handle_sgr`): `4` single, `4:0`..`4:5` via `UnderlineStyle::from_sgr`, `21` double, `24` off; `58` (colon and semicolon forms, same helpers as `38`/`48`) sets the colour, `59` clears it
+- `reset_sgr`, DECSC/DECRC, the alternate-screen save and RIS carry both fields
+- Renderer: `draw_cell_decorations` → `underline::draw_underline(buf, buf_width, style, &UnderlineArea, color)`; thickness `stroke(cell_h) = max(1, cell_h / 16)`, curly amplitude `max(1, cell_h / 10)`, one wave period per cell
+- The OSC 8 link underline is drawn after it, on the single-underline row
 
 ## OSC 8 Hyperlinks (implemented)
 

@@ -1,6 +1,6 @@
 use crate::input::InputMode;
 use crate::terminal::Color;
-use crate::terminal::grid::{Cell, CursorShape, Grid};
+use crate::terminal::grid::{Cell, CursorShape, Grid, UnderlineStyle};
 use crate::terminal::sixel::SixelImage;
 use crate::theme::ResolvedTheme;
 
@@ -15,7 +15,8 @@ pub(super) static BLANK_CELL: Cell = Cell {
     bold: false,
     dim: false,
     italic: false,
-    underline: false,
+    underline: UnderlineStyle::None,
+    underline_color: None,
     strikethrough: false,
     overline: false,
     reverse: false,

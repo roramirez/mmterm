@@ -1,6 +1,7 @@
 use super::blit::{blit_color_glyph, blit_glyph_pixels, blit_gray_glyph};
 pub(super) use super::draw_fns::*;
 use super::glyph::GlyphCache;
+use super::underline::{UnderlineArea, draw_underline};
 use crate::dpi::Physical;
 use crate::input::InputMode;
 use crate::terminal::grid::{Cell, CursorShape, ShellState};
@@ -1161,16 +1162,22 @@ fn draw_cell_decorations(
         dim_color(color_u32(fg), dim_factor)
     };
 
-    if cell.underline {
-        draw_clipped_hline(
-            buf,
-            buf_width,
-            cell_y + m.cell_height.saturating_sub(2),
-            cell_x,
-            draw_w,
+    if cell.underline.is_set() {
+        // SGR 58 colour when set, else the text colour; dimmed like the text.
+        let ul32 = match cell.underline_color {
+            Some(c) if pane_is_active => color_u32(c),
+            Some(c) => dim_color(color_u32(c), dim_factor),
+            None => fg32,
+        };
+        let area = UnderlineArea {
+            x: cell_x,
+            y: cell_y,
+            w: draw_w,
+            cell_w: m.cell_width,
+            cell_h: m.cell_height,
             clip,
-            fg32,
-        );
+        };
+        draw_underline(buf, buf_width, cell.underline, &area, ul32);
     }
     if cell.strikethrough {
         draw_clipped_hline(
