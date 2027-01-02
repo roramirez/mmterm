@@ -170,11 +170,21 @@ impl App {
         // chrome math uses the current scale even without a ScaleFactorChanged event.
         self.renderer.scale = self.scale;
 
-        let mut buf = surface.buffer_mut().unwrap();
+        // A surface that cannot hand out a buffer (lost window, compositor
+        // hiccup) costs this frame only; the next redraw tries again.
+        let mut buf = match surface.buffer_mut() {
+            Ok(buf) => buf,
+            Err(e) => {
+                log::warn!("frame skipped: no surface buffer: {e}");
+                return;
+            }
+        };
         let pixels: &mut [u32] = &mut buf;
 
         if self.state.tabs.is_empty() {
-            buf.present().unwrap();
+            if let Err(e) = buf.present() {
+                log::warn!("frame not presented: {e}");
+            }
             return;
         }
 
@@ -330,7 +340,9 @@ impl App {
         }
 
         draw_overlays(&mut self.renderer, &self.state, pixels, w, h);
-        buf.present().unwrap();
+        if let Err(e) = buf.present() {
+            log::warn!("frame not presented: {e}");
+        }
     }
 
     pub(crate) fn handle_focus_changed(&mut self, gained: bool) {

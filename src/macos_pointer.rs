@@ -20,8 +20,7 @@ pub(crate) fn pointer_in_window(window: &Window) -> Option<(f64, f64)> {
     // handle on the main thread, where AppKit views may be used.
     let view: &NSView = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
     let ns_window = view.window()?;
-    // SAFETY: plain getter on a live window, on the main thread.
-    let in_window = unsafe { ns_window.mouseLocationOutsideOfEventStream() };
+    let in_window = ns_window.mouseLocationOutsideOfEventStream();
     // winit's view is flipped (origin at the top-left), so the converted
     // point is already in the orientation `CursorMoved` uses.
     let in_view = view.convertPoint_fromView(in_window, None);

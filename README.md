@@ -19,6 +19,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **OSC 52 clipboard sync** — copy/paste over SSH without extra tools
 - **Drop files** — drag files or folders from Finder (or a Linux file manager) onto the window to type their shell-quoted paths at the prompt; nothing is run
 - **Focus reporting** — `?1004h/l` sends `\e[I`/`\e[O` on window, tab, and pane focus changes; neovim `autoread` and tmux work correctly
+- **Alternate scroll** — the mouse wheel scrolls `less`, `man` and other full-screen pagers by sending cursor keys (`?1007`, on by default); `Shift`+wheel scrolls mmterm's own view
 - **DEC line drawing** — box-drawing characters for ncurses TUI apps (`dialog`, `nmtui`, `mutt`)
 - **Pane zoom** — full-window focus for the active pane
 - **Passthrough mode** — `Ctrl+B` forwards all keystrokes directly to the PTY, bypassing mmterm shortcuts; useful when running vim, tmux, or other apps that share keybindings; status bar shows `INSERT PASS`; press `Ctrl+B` again to exit

@@ -78,10 +78,11 @@ chrono = "0.4"
 base64 = "0.23.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Native menu bar and pointer position on a file drop. Same objc2 generation as winit, so no duplicate crates.
-objc2 = "0.5"
-objc2-foundation = { version = "0.2", features = ["NSGeometry", "NSString", "NSThread"] }
-objc2-app-kit = { version = "0.2", features = [
+# Native menu bar and pointer position on a file drop.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSString", "NSThread"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
     "NSApplication",
     "NSEvent",
     "NSMenu",
@@ -95,7 +96,7 @@ libc = "0.2"
 
 # Unix signal handling for auto-saving the session on unattended termination
 [target.'cfg(unix)'.dependencies]
-signal-hook = "0.3"
+signal-hook = "0.4"
 
 [dev-dependencies]
 tempfile = "3"
