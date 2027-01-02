@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use crate::config::parse_hex;
-use crate::terminal::grid::Color;
+use crate::terminal::grid::{Color, GridColors};
+
+mod custom;
+pub use custom::{ThemeWatch, create_theme};
 
 const BUNDLED: &[(&str, &str)] = &[
     ("default", include_str!("themes/default.toml")),
@@ -39,6 +42,19 @@ pub struct ResolvedTheme {
     // only the two panel backgrounds need dedicated theme fields.
     pub overlay_bg: Color,
     pub overlay_bg_sel: Color,
+}
+
+impl ResolvedTheme {
+    /// The colors a pane's grid takes from the theme.
+    pub fn grid_colors(&self) -> GridColors {
+        GridColors {
+            fg: self.foreground,
+            bg: self.background,
+            cursor: self.cursor,
+            selection: self.selection,
+            palette: self.palette,
+        }
+    }
 }
 
 /// Raw TOML shape of a theme file.
@@ -80,58 +96,82 @@ fn mix(a: Color, b: Color, t: f32) -> Color {
     Color::rgb(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b))
 }
 
-fn resolve(tf: &ThemeFile) -> ResolvedTheme {
-    let h = |s: &str| parse_hex(s);
-    let palette = [
-        h(&tf.color0),
-        h(&tf.color1),
-        h(&tf.color2),
-        h(&tf.color3),
-        h(&tf.color4),
-        h(&tf.color5),
-        h(&tf.color6),
-        h(&tf.color7),
-        h(&tf.color8),
-        h(&tf.color9),
-        h(&tf.color10),
-        h(&tf.color11),
-        h(&tf.color12),
-        h(&tf.color13),
-        h(&tf.color14),
-        h(&tf.color15),
+/// Parses one `#rrggbb` theme color, naming the field when it is malformed so
+/// a typo in a hand-written theme is reported instead of rendering as black.
+fn color(field: &str, value: &str) -> Result<Color, String> {
+    let hex = value.trim().trim_start_matches('#');
+    if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(parse_hex(hex))
+    } else {
+        Err(format!("{field} = \"{value}\" is not a #rrggbb color"))
+    }
+}
+
+/// An optional UI color, or `fallback` when the theme file leaves it out.
+fn optional(field: &str, value: &Option<String>, fallback: Color) -> Result<Color, String> {
+    value.as_deref().map_or(Ok(fallback), |v| color(field, v))
+}
+
+fn resolve_palette(tf: &ThemeFile) -> Result<[Color; 16], String> {
+    let raw = [
+        &tf.color0,
+        &tf.color1,
+        &tf.color2,
+        &tf.color3,
+        &tf.color4,
+        &tf.color5,
+        &tf.color6,
+        &tf.color7,
+        &tf.color8,
+        &tf.color9,
+        &tf.color10,
+        &tf.color11,
+        &tf.color12,
+        &tf.color13,
+        &tf.color14,
+        &tf.color15,
     ];
-    ResolvedTheme {
-        foreground: h(&tf.foreground),
-        background: h(&tf.background),
-        cursor: tf.cursor.as_deref().map(h).unwrap_or(palette[15]),
-        selection: tf.selection.as_deref().map(h).unwrap_or(palette[0]),
-        search_match: tf.search_match.as_deref().map(h).unwrap_or(palette[3]),
-        search_current: tf.search_current.as_deref().map(h).unwrap_or(palette[1]),
-        scrollbar: tf.scrollbar.as_deref().map(h).unwrap_or(palette[8]),
-        badge: tf.badge.as_deref().map(h).unwrap_or(palette[2]),
-        separator: tf.separator.as_deref().map(h).unwrap_or(palette[0]),
+    let mut palette = [Color::BLACK; 16];
+    for (i, value) in raw.iter().enumerate() {
+        palette[i] = color(&format!("color{i}"), value)?;
+    }
+    Ok(palette)
+}
+
+fn resolve(tf: &ThemeFile) -> Result<ResolvedTheme, String> {
+    let palette = resolve_palette(tf)?;
+    let background = color("background", &tf.background)?;
+    Ok(ResolvedTheme {
+        foreground: color("foreground", &tf.foreground)?,
+        background,
+        cursor: optional("cursor", &tf.cursor, palette[15])?,
+        selection: optional("selection", &tf.selection, palette[0])?,
+        search_match: optional("search_match", &tf.search_match, palette[3])?,
+        search_current: optional("search_current", &tf.search_current, palette[1])?,
+        scrollbar: optional("scrollbar", &tf.scrollbar, palette[8])?,
+        badge: optional("badge", &tf.badge, palette[2])?,
+        separator: optional("separator", &tf.separator, palette[0])?,
         // Panel background: a touch lighter than the terminal background so the
         // overlay reads as a raised surface over the dimmed terminal. The
         // selected row is lighter still. Both default-derive from the theme.
-        overlay_bg: tf
-            .overlay_bg
-            .as_deref()
-            .map(h)
-            .unwrap_or_else(|| mix(h(&tf.background), palette[8], 0.12)),
-        overlay_bg_sel: tf
-            .overlay_bg_sel
-            .as_deref()
-            .map(h)
-            .unwrap_or_else(|| mix(h(&tf.background), palette[8], 0.28)),
+        overlay_bg: optional(
+            "overlay_bg",
+            &tf.overlay_bg,
+            mix(background, palette[8], 0.12),
+        )?,
+        overlay_bg_sel: optional(
+            "overlay_bg_sel",
+            &tf.overlay_bg_sel,
+            mix(background, palette[8], 0.28),
+        )?,
         palette,
-    }
+    })
 }
 
 /// Returns the built-in default theme (catppuccin-mocha).
 pub fn default_theme() -> ResolvedTheme {
-    let tf: ThemeFile =
-        toml::from_str(BUNDLED[0].1).expect("bundled catppuccin-mocha.toml is invalid");
-    resolve(&tf)
+    let tf: ThemeFile = toml::from_str(BUNDLED[0].1).expect("bundled default.toml is invalid");
+    resolve(&tf).expect("bundled default.toml has an invalid color")
 }
 
 /// Returns `~/.config/mmterm/themes/`.
@@ -171,7 +211,7 @@ pub fn load_theme(name: &str, themes_dir: &Path) -> Result<ResolvedTheme, String
     })?;
     let tf: ThemeFile =
         toml::from_str(&raw).map_err(|e| format!("invalid theme \"{name}\": {e}"))?;
-    Ok(resolve(&tf))
+    resolve(&tf).map_err(|e| format!("invalid theme \"{name}\": {e}"))
 }
 
 /// Returns available theme names from `themes_dir`, sorted alphabetically.

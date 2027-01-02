@@ -6,7 +6,7 @@ use std::sync::{Mutex, RwLock};
 use crossbeam_channel::{bounded, unbounded};
 
 use crate::drain;
-use crate::terminal::grid::{Grid, GridColors};
+use crate::terminal::grid::Grid;
 use crate::ui::tabs;
 use crate::ui::{Layout, Pane, SplitDir};
 use crate::{InputMode, PaneEntry, TabState, logging, pty};
@@ -32,17 +32,10 @@ impl App {
         let metrics = self.renderer.make_metrics(self.scale.px(logical));
         let pad2 = self.scale.chrome(crate::ui::layout::PANE_PADDING) * 2;
         let (cols, rows) = metrics.grid_size_for(w.saturating_sub(pad2), h.saturating_sub(pad2));
-        let t = &self.state.theme;
         let mut grid = Grid::with_colors(
             cols,
             rows,
-            GridColors {
-                fg: t.foreground,
-                bg: t.background,
-                cursor: t.cursor,
-                selection: t.selection,
-                palette: t.palette,
-            },
+            self.state.theme.grid_colors(),
             self.state.config.terminal.scrollback_lines,
         );
         let shape =

@@ -22,14 +22,15 @@ mod session;
 mod startup;
 mod terminal;
 mod theme;
+mod theme_ops;
 mod ui;
 mod update;
 mod winit_handler;
 
 pub use app_state::{AppEffect, AppState, PaneEntry, TabState};
 pub(crate) use cli::{
-    StartupWindowMode, debug_log_path, help_requested, list_scopes_requested, print_help,
-    scope_from_args, startup_window_mode, version_requested,
+    StartupWindowMode, debug_log_path, help_requested, list_scopes_requested, new_theme_from_args,
+    new_theme_message, print_help, scope_from_args, startup_window_mode, version_requested,
 };
 pub use input::InputMode;
 
@@ -89,6 +90,8 @@ struct App {
     /// Set when startup could not finish (no window, no surface, no shell) and
     /// an exit is pending; `run()` turns it into the process exit status.
     fatal_error: Option<startup::FatalError>,
+    /// The theme file on screen; an edit to it is picked up without a restart.
+    theme_watch: crate::theme::ThemeWatch,
 }
 
 impl App {
@@ -105,6 +108,8 @@ impl App {
             log::warn!("{e} — using default theme");
             default_theme()
         });
+        let theme_watch =
+            crate::theme::ThemeWatch::new(&config.theme.name, &td, std::time::Instant::now());
         let wakeup_pending = Arc::new(AtomicBool::new(false));
         let mut state = AppState::new(config, theme);
         state.search_history = history::load_search_history();
@@ -136,6 +141,7 @@ impl App {
             scale: crate::dpi::Scale::new(1.0),
             scroll_accum: Default::default(),
             fatal_error: None,
+            theme_watch,
         }
     }
 
@@ -330,6 +336,27 @@ fn build_event_loop() -> Result<EventLoop<()>, startup::FatalError> {
     builder.build().map_err(startup::FatalError::event_loop)
 }
 
+/// `--new-theme <name>`: starts a theme file from the configured theme and
+/// says where it is. Returns the process exit code.
+fn new_theme(name: &str) -> i32 {
+    let td = themes_dir();
+    install_bundled_themes(&td);
+    let base = Config::load().theme.name;
+    match theme::create_theme(name, &base, &td) {
+        Ok(path) => {
+            println!(
+                "{}",
+                new_theme_message(name, &base, &path.display().to_string())
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("mmterm: {e}");
+            1
+        }
+    }
+}
+
 fn main() -> std::process::ExitCode {
     let result = run();
     if let Err(err) = &result {
@@ -368,6 +395,10 @@ fn run() -> Result<(), startup::FatalError> {
             println!("{name}");
         }
         return Ok(());
+    }
+
+    if let Some(name) = new_theme_from_args(std::env::args()) {
+        std::process::exit(new_theme(&name));
     }
 
     let scope = scope_from_args(std::env::args());

@@ -12,7 +12,6 @@ use crate::input::keybindings::Action;
 use crate::input::{InputMode, handle_ctrl_w, handle_key, handle_key_passthrough};
 use crate::search;
 use crate::session;
-use crate::theme::{load_theme, themes_dir};
 use crate::ui::tabs::{self, TabBarButton, TabBarCommand};
 use crate::ui::{SplitDir, command_palette, layout::SeparatorHandle};
 
@@ -336,13 +335,9 @@ impl App {
     }
 
     pub(super) fn apply_config(&mut self, new_cfg: Config, window: &winit::window::Window) {
-        let td = themes_dir();
-        let new_theme = load_theme(&new_cfg.theme.name, &td).unwrap_or_else(|e| {
+        if let Err(e) = self.show_theme(&new_cfg.theme.name) {
             log::warn!("{e} — keeping current theme");
-            self.state.theme.clone()
-        });
-        self.state.theme = new_theme;
-        self.reseed_pane_palettes();
+        }
         // When in a scope, the theme is scope-local — don't let it bleed into
         // the global config.toml and affect other sessions.
         if self.scope.is_some() {
@@ -360,21 +355,6 @@ impl App {
             let path = self.session_path();
             if let Err(e) = session::save_to(&path, &s) {
                 log::warn!("scope session update failed: {e}");
-            }
-        }
-    }
-
-    pub(super) fn reseed_pane_palettes(&mut self) {
-        let t = &self.state.theme;
-        for tab in &mut self.state.tabs {
-            for entry in tab.panes.values_mut() {
-                if let Some(mut g) = entry.pane.grid_write() {
-                    g.palette = t.palette;
-                    g.default_fg = t.foreground;
-                    g.default_bg = t.background;
-                    g.cursor_color = t.cursor;
-                    g.selection_color = t.selection;
-                }
             }
         }
     }
@@ -498,15 +478,17 @@ impl App {
             }
             ConfigAction::Cancel => {
                 self.state.config_panel = None;
+                // Drop a theme that was only being previewed.
+                let saved = self.state.config.theme.name.clone();
+                if self.theme_watch.name() != saved
+                    && let Err(e) = self.show_theme(&saved)
+                {
+                    log::warn!("{e}");
+                }
             }
             ConfigAction::PreviewTheme(name) => {
-                let td = themes_dir();
-                match load_theme(&name, &td) {
-                    Ok(t) => {
-                        self.state.theme = t;
-                        self.reseed_pane_palettes();
-                    }
-                    Err(e) => log::warn!("{e}"),
+                if let Err(e) = self.show_theme(&name) {
+                    log::warn!("{e}");
                 }
             }
             ConfigAction::None => {}

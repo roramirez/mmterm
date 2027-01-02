@@ -528,3 +528,52 @@ fn bell_flash_intensity_expired_start_returns_none() {
         "expired flash (200ms ago) should return None"
     );
 }
+
+// ── new_theme_from_args tests ────────────────────────────────────────────────
+
+#[test]
+fn new_theme_from_args_none_when_absent() {
+    assert_eq!(new_theme_from_args(str_args(&["mmterm"])), None);
+    assert_eq!(
+        new_theme_from_args(str_args(&["mmterm", "--scope", "work"])),
+        None
+    );
+}
+
+#[test]
+fn new_theme_from_args_space_form() {
+    assert_eq!(
+        new_theme_from_args(str_args(&["mmterm", "--new-theme", "mine"])),
+        Some("mine".to_string())
+    );
+}
+
+#[test]
+fn new_theme_from_args_equals_form() {
+    assert_eq!(
+        new_theme_from_args(str_args(&["mmterm", "--new-theme=my-theme"])),
+        Some("my-theme".to_string())
+    );
+}
+
+#[test]
+fn new_theme_from_args_without_a_name_is_an_empty_name() {
+    // Theme creation rejects the empty name, so the flag alone is an error
+    // rather than a silent normal start.
+    assert_eq!(
+        new_theme_from_args(str_args(&["mmterm", "--new-theme"])),
+        Some(String::new())
+    );
+    assert_eq!(
+        new_theme_from_args(str_args(&["mmterm", "--new-theme="])),
+        Some(String::new())
+    );
+}
+
+#[test]
+fn new_theme_message_names_the_theme_its_base_and_the_file() {
+    let text = new_theme_message("mine", "nord", "/cfg/themes/mine.toml");
+    assert!(text.contains("\"mine\" from \"nord\""));
+    assert!(text.contains("/cfg/themes/mine.toml"));
+    assert!(text.contains("name = \"mine\""));
+}

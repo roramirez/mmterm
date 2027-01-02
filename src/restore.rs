@@ -163,13 +163,8 @@ impl App {
             .active_tab
             .min(self.state.tabs.len().saturating_sub(1));
         if let Some(name) = &saved.theme {
-            let td = crate::theme::themes_dir();
-            match crate::theme::load_theme(name, &td) {
-                Ok(t) => {
-                    self.state.config.theme.name = name.clone();
-                    self.state.theme = t;
-                    self.reseed_pane_palettes();
-                }
+            match self.show_theme(name) {
+                Ok(()) => self.state.config.theme.name = name.clone(),
                 Err(e) => log::warn!("{e} — ignoring saved scope theme"),
             }
         }
