@@ -136,12 +136,13 @@ impl App {
             .and_then(|e| e.pty.cwd());
         let tab_h = self.tab_h();
         let status_h = self.status_h();
-        let layout = Layout::new(0, win_w, win_h);
+        let side_w = self.side_w();
+        let layout = Layout::new(0, win_w, win_h).with_left(side_w);
         let initial_rect = layout
             .rects_scaled(tab_h, status_h)
             .first()
             .map(|(_, r)| *r)
-            .unwrap_or([0, tab_h, win_w, win_h]);
+            .unwrap_or([side_w, tab_h, win_w, win_h]);
         // Open next to the tab it was created from, not at the far end.
         let old_active = self.state.active_tab;
         let had_tabs = !self.state.tabs.is_empty();
@@ -150,7 +151,7 @@ impl App {
             tab_idx,
             TabState {
                 panes: HashMap::new(),
-                layout: Layout::new(0, win_w, win_h),
+                layout: Layout::new(0, win_w, win_h).with_left(side_w),
                 active: 0,
                 name: None,
                 zoomed: false,
@@ -166,7 +167,7 @@ impl App {
         );
         match self.spawn_pane_into(tab_idx, initial_rect, cwd) {
             Some(id) => {
-                self.state.tabs[tab_idx].layout = Layout::new(id, win_w, win_h);
+                self.state.tabs[tab_idx].layout = Layout::new(id, win_w, win_h).with_left(side_w);
                 self.state.tabs[tab_idx].active = id;
                 self.state.active_tab = tab_idx;
                 // The tab it was opened from (which kept its index: the new

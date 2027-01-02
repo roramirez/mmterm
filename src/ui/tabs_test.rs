@@ -662,3 +662,36 @@ fn new_tab_opens_right_after_the_active_one() {
     assert_eq!(new_tab_index(1, 4), 2); // in the middle, not at the end
     assert_eq!(new_tab_index(3, 4), 4); // after the last one
 }
+
+// ── tab position ──────────────────────────────────────────────────────────────
+
+#[test]
+fn tab_position_reads_left_and_falls_back_to_top() {
+    assert_eq!(tab_position_from_str("left"), TabPosition::Left);
+    assert_eq!(tab_position_from_str("top"), TabPosition::Top);
+    assert_eq!(tab_position_from_str(""), TabPosition::Top);
+    assert_eq!(tab_position_from_str("Left"), TabPosition::Top);
+    assert_eq!(tab_position_from_str("bottom"), TabPosition::Top);
+}
+
+#[test]
+fn over_tab_bar_on_top_is_the_strip_along_the_top_edge() {
+    let over = |x, y| over_tab_bar(TabPosition::Top, 22, 578, x, y);
+    assert!(over(0.0, 0.0));
+    assert!(over(790.0, 21.9));
+    assert!(!over(10.0, 22.0));
+    assert!(!over(10.0, 300.0));
+    assert!(!over(10.0, -1.0));
+}
+
+#[test]
+fn over_tab_bar_on_the_left_is_the_sidebar_above_the_status_bar() {
+    let over = |x, y| over_tab_bar(TabPosition::Left, 180, 578, x, y);
+    assert!(over(0.0, 0.0));
+    assert!(over(179.9, 577.9));
+    // Right of the sidebar: a pane, even at the very top of the window.
+    assert!(!over(180.0, 5.0));
+    // Below the sidebar: the status bar.
+    assert!(!over(10.0, 578.0));
+    assert!(!over(-1.0, 10.0));
+}

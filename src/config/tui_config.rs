@@ -36,6 +36,7 @@ const F_DESKTOP_NOTIFICATIONS: usize = 40;
 const F_OPACITY: usize = 41;
 const F_CURSOR_STYLE: usize = 42;
 const F_PASTE_CONFIRM: usize = 43;
+const F_TAB_POSITION: usize = 44;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -324,6 +325,16 @@ impl ConfigPanel {
             hint: "confirm pasting N+ lines (0 = off)",
             value: cfg.window.paste_confirm_lines.to_string(),
             kind: FieldKind::UInt,
+            section: None,
+        });
+        fields.push(Field {
+            label: "Tab Position",
+            hint: "← / → to cycle: top (bar), left (sidebar)",
+            value: match cfg.window.tab_position.as_str() {
+                "left" => "left".into(),
+                _ => "top".into(),
+            },
+            kind: FieldKind::Select(vec!["top".into(), "left".into()]),
             section: None,
         });
 
@@ -722,6 +733,7 @@ impl ConfigPanel {
             .map_err(|_| "Invalid desktop_notifications — use true or false")?;
 
         let cursor_style = get(F_CURSOR_STYLE);
+        let tab_position = get(F_TAB_POSITION);
 
         Ok(Config {
             font: FontConfig { family, size },
@@ -735,6 +747,7 @@ impl ConfigPanel {
                 opacity,
                 cursor_style,
                 paste_confirm_lines,
+                tab_position,
             },
             shell: ShellConfig { program: shell },
             terminal: TerminalConfig { scrollback_lines },

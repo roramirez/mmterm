@@ -670,3 +670,50 @@ fn rotate_preserves_geometry() {
     let rects_after: Vec<[u32; 4]> = layout.rects().into_iter().map(|(_, r)| r).collect();
     assert_eq!(rects_before, rects_after);
 }
+
+// ── left inset (tab sidebar) ──────────────────────────────────────────────────
+
+#[test]
+fn left_inset_defaults_to_zero() {
+    let layout = Layout::new(0, W, H);
+    assert_eq!(layout.left, 0);
+    assert_eq!(layout.usable_w(), W);
+}
+
+#[test]
+fn left_inset_moves_and_narrows_a_single_pane() {
+    let layout = Layout::new(0, W, H).with_left(180);
+    let rects = layout.rects_scaled(0, STATUS_BAR_H);
+    assert_eq!(rects, vec![(0, [180, 0, W - 180, H - STATUS_BAR_H])]);
+}
+
+#[test]
+fn left_inset_keeps_split_panes_right_of_the_sidebar() {
+    let mut layout = Layout::new(0, W, H).with_left(180);
+    layout.split(0, 1, SplitDir::H);
+    let rects = layout.rects_scaled(0, STATUS_BAR_H);
+    assert_eq!(rects.len(), 2);
+    for (_, [x, _, w, _]) in &rects {
+        assert!(*x >= 180);
+        assert!(x + w <= W);
+    }
+    // The separator between them is right of the sidebar too, and it is
+    // found where it is drawn.
+    let seps = layout.separators_scaled(0, STATUS_BAR_H);
+    assert_eq!(seps.len(), 1);
+    let [sx, sy, _, sh] = seps[0];
+    assert!(sx > 180);
+    assert!(
+        layout
+            .separator_at_pixel_scaled(sx, sy + sh / 2, 4, 0, STATUS_BAR_H)
+            .is_some()
+    );
+}
+
+#[test]
+fn left_inset_wider_than_the_window_leaves_no_width() {
+    let layout = Layout::new(0, 100, H).with_left(180);
+    assert_eq!(layout.usable_w(), 0);
+    let rects = layout.rects_scaled(0, STATUS_BAR_H);
+    assert_eq!(rects[0].1[2], 0);
+}

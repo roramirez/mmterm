@@ -5,6 +5,7 @@ mod overlays;
 pub(crate) mod render_ops;
 mod sbix;
 pub mod screenshot;
+mod side_tabs;
 mod text;
 pub mod views;
 pub use text::{FontMetrics, PaneView, Renderer, UpdateBadge};

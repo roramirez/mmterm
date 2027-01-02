@@ -215,3 +215,18 @@ fn build_tab_titles_marks_bell_and_failed_command_on_inactive_tabs() {
     assert_eq!(titles[2].2, TabMark::Failed);
     assert_eq!(titles[3].2, TabMark::Bell);
 }
+
+#[test]
+fn collect_pane_views_zoomed_stays_right_of_the_tab_sidebar() {
+    let mut state = make_state();
+    state.add_test_pane();
+    let (w, h) = (800u32, 600u32);
+    let tab = &mut state.tabs[state.active_tab];
+    tab.zoomed = true;
+    tab.layout.left = 180;
+    let guards = acquire_grid_guards(&state);
+    // Sidebar tabs: nothing is taken from the top of the window.
+    let views = collect_pane_views(&state, &guards, w, h, 0, STATUS_BAR_H);
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].rect, [180, 0, w - 180, h - STATUS_BAR_H]);
+}

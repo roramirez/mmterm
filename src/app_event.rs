@@ -349,8 +349,12 @@ impl App {
             new_cfg.save();
         }
         window.set_title(&new_cfg.window.title);
+        let tabs_moved = new_cfg.window.tab_position != self.state.config.window.tab_position;
         self.state.config = new_cfg;
         self.state.config_panel = None;
+        if tabs_moved {
+            self.relayout_tabs();
+        }
         if self.scope.is_some() {
             let s = self.build_saved_session();
             let path = self.session_path();
@@ -750,9 +754,15 @@ impl App {
 
     /// Whether the pointer is over the tab bar.
     fn pointer_over_tab_bar(&self) -> bool {
+        let position = self.tab_position();
+        let bar = match position {
+            tabs::TabPosition::Top => self.tab_h(),
+            tabs::TabPosition::Left => self.side_w(),
+        };
+        let content_bottom = self.surface_size.1.saturating_sub(self.status_h());
         self.state
             .mouse_pos
-            .is_some_and(|(_, my)| my >= 0.0 && my < self.tab_h() as f64)
+            .is_some_and(|(mx, my)| tabs::over_tab_bar(position, bar, content_bottom, mx, my))
     }
 
     /// Handles a button event on the tab bar. Returns `true` when the event
@@ -788,7 +798,12 @@ impl App {
         } else {
             1
         };
-        let hit = self.renderer.tab_bar_layout.hit(mx as u32);
+        // Spans run along the bar: x on top, y in the sidebar.
+        let along = match self.tab_position() {
+            tabs::TabPosition::Top => mx,
+            tabs::TabPosition::Left => my,
+        };
+        let hit = self.renderer.tab_bar_layout.hit(along as u32);
         let actions: Vec<Action> = match tabs::tab_bar_click(hit, button, clicks) {
             Some(TabBarCommand::Select(i)) => vec![Action::GoToTab(i)],
             Some(TabBarCommand::Rename(i)) => vec![Action::GoToTab(i), Action::RenameTab],
