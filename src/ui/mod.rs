@@ -1,4 +1,5 @@
 pub mod command_palette;
+pub mod git_branch;
 pub mod layout;
 pub mod menu;
 mod pane;

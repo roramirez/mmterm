@@ -32,8 +32,10 @@ auto_log = false
 log_dir  = ""
 
 [status_bar]
-# Right-side format string. Supported tokens: %pwd (OSC 7 cwd), %date{fmt} (strftime format).
-# Example: right = "%pwd  %date{%H:%M}"
+# Right-side format string. Supported tokens: %pwd (OSC 7 cwd), %git (branch of that
+# directory), %host (short host name), %cmd (pane title), %time (HH:MM),
+# %date{fmt} (strftime format).
+# Example: right = "%host  %pwd  %git  %time"
 right = "%pwd"
 
 [general]

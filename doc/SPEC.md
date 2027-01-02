@@ -393,7 +393,29 @@ The status bar (22 px, bottom of window) shows:
 |---|---|
 | `%pwd` | Current working directory (updated via OSC 7 `file://host/path` notifications) |
 | `%date{fmt}` | Current date/time formatted with `strftime`-style `fmt` (e.g. `%date{%H:%M}`) |
-| Any literal text | Rendered verbatim |
+| `%time` | Current time as `HH:MM` (24-hour) |
+| `%host` | Host name of this machine up to its first dot |
+| `%git` | Branch checked out in the active pane's working directory; the first 7 characters of the commit hash when `HEAD` is detached; empty outside a repository |
+| `%cmd` | Title the program in the active pane has set (OSC 0 / OSC 2); empty when none was set |
+| Any literal text | Rendered verbatim; a `%` that starts no token is literal |
+
+A token with no value (`%pwd`, `%git`, `%host`, `%cmd`) is removed together with
+one space before it, so `"%pwd %git"` leaves no trailing gap outside a repository.
+
+- `%git` reads the repository's `HEAD` file directly (no `git` process). The
+  repository is found by walking up from the directory the pane reported with
+  OSC 7, or from the shell's own working directory when it reported none. A
+  `.git` file (linked worktree, submodule) is followed to its git directory, so
+  a worktree shows its own branch. The result is cached per pane and directory
+  and read again at most every 2 seconds; switching pane, tab or directory
+  reads at once.
+- `%cmd` shows the same title as the center of the bar; while the format string
+  contains `%cmd` the center title is hidden so it is not shown twice. mmterm
+  does not track the foreground process itself: a program that sets no title
+  leaves `%cmd` empty.
+- `%time` and `%date{...}` make the bar redraw when the minute changes, even if
+  the terminal is otherwise idle. A `%date` format with seconds is refreshed
+  only as often as the window is redrawn (cursor blink, output, input).
 
 Example:
 

@@ -69,3 +69,18 @@ fn next_bell_wakeup_future_bell_after_default_is_ignored() {
     let tabs = [tab_with_bell(Some(far))];
     assert_eq!(next_bell_wakeup(&tabs, default), default);
 }
+
+#[test]
+fn earliest_keeps_wakeup_without_second_deadline() {
+    let next = Instant::now() + Duration::from_millis(500);
+    assert_eq!(super::earliest(next, None), next);
+}
+
+#[test]
+fn earliest_picks_the_sooner_deadline() {
+    let now = Instant::now();
+    let blink = now + Duration::from_millis(500);
+    let minute = now + Duration::from_millis(200);
+    assert_eq!(super::earliest(blink, Some(minute)), minute);
+    assert_eq!(super::earliest(minute, Some(blink)), minute);
+}

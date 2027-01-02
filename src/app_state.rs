@@ -126,6 +126,10 @@ pub struct AppState {
     pub available_update: Option<crate::update::Version>,
     /// An update was self-applied this session (Linux) — drives the "restart" badge.
     pub update_applied: Option<crate::update::Version>,
+    /// Branch shown by the status bar's `%git`, cached per pane directory.
+    pub git_branch: crate::ui::statusbar::BranchCache,
+    /// Wakeup for the status bar clock (`%time` / `%date{..}`): once a minute.
+    pub clock_tick: crate::ui::statusbar::MinuteTick,
 }
 
 /// Default input mode returned by `AppState::mode()` when no tab exists.
@@ -188,6 +192,8 @@ impl AppState {
             drag_separator: None,
             available_update: None,
             update_applied: None,
+            git_branch: Default::default(),
+            clock_tick: Default::default(),
         }
     }
 

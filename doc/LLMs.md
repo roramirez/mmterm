@@ -40,7 +40,8 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/ui/menu.rs` | macOS menu bar as data: `menu_bar()`, tag → `Action`, `command_allowed`, pending-command queue |
 | `src/macos_menu.rs` | macOS only: builds the `NSMenu` bar from `ui::menu`; item clicks queue a command and wake the loop |
 | `src/ui/command_palette.rs` | static command palette entries plus one row per open tab (`PaletteItem`, `items`); filter and action dispatch |
-| `src/ui/statusbar.rs` | right-side status bar template resolution (`%pwd`, `%date`) |
+| `src/ui/statusbar.rs` | right-side status bar template resolution (`StatusVars`: `%pwd`, `%git`, `%host`, `%cmd`; `%time`, `%date`); `BranchCache` (`%git`, refreshed every `GIT_REFRESH`); `MinuteTick` (clock wakeup, polled in `about_to_wait`) |
+| `src/ui/git_branch.rs` | `branch_of(dir)` — branch or short hash from `.git/HEAD`, following `.git` files of worktrees; no subprocess |
 | `src/ui/tabs.rs` | tab index arithmetic (next/prev/move/close) |
 | `src/renderer/views.rs` | `collect_pane_views`, `build_tab_titles` — pane view assembly |
 | `src/renderer/render_ops.rs` | `impl App` — `redraw()`, focus, frame orchestration |

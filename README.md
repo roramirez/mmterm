@@ -181,7 +181,7 @@ auto_log = false          # start logging automatically for every new pane
 log_dir  = ""             # destination directory (empty = ~/.mmterm)
 
 [status_bar]
-right = "%pwd  %date{%H:%M}"  # format string (%pwd = OSC 7 cwd, %date{fmt} = strftime)
+right = "%pwd  %date{%H:%M}"  # format string: %pwd %git %host %cmd %time %date{fmt} (see below)
 
 [theme]
 name = "default"          # see ~/.config/mmterm/themes/ for available themes
@@ -195,6 +195,26 @@ palette    = [ ... ]      # 16-color ANSI palette
 ```
 
 You can also edit settings live with `Ctrl+,`.
+
+### Status bar format
+
+`[status_bar] right` is a format string drawn on the right of the status bar. Text is shown as written; these tokens are replaced:
+
+| Token | Shows |
+|---|---|
+| `%pwd` | working directory of the active pane (reported by the shell with OSC 7) |
+| `%git` | git branch of that directory; a 7-character commit hash when `HEAD` is detached; nothing outside a repository |
+| `%host` | short host name of this machine |
+| `%cmd` | title set by the program running in the active pane; nothing when it set none |
+| `%time` | current time, `HH:MM` |
+| `%date{fmt}` | current date/time in a `strftime` format, e.g. `%date{%Y-%m-%d}` |
+
+A token with nothing to show is dropped together with the space before it. `%git` reads `.git/HEAD` directly (linked worktrees included) and refreshes at most every 2 seconds. With `%time` or `%date{...}` the bar refreshes when the minute changes. While `%cmd` is in the format, the title is not repeated in the center of the bar.
+
+```toml
+[status_bar]
+right = "%host  %pwd  %git  %time"
+```
 
 ### Automatic updates
 

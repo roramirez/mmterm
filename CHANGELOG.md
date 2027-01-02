@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- add `%time`, `%host`, `%git` and `%cmd` to the status bar `right` format string: clock, short host name, git branch of the active pane's directory, and the pane title
 - drop files or folders from Finder (or a Linux file manager) onto the window to type their shell-quoted paths into the pane under the pointer
 - add `window.tab_position` (`top` or `left`) to show the tabs as a sidebar on the left, one tab per row (experimental)
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content
@@ -36,6 +37,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
 
 ### Fixed
+- fix a hang when the status bar `right` format string has a `%` that starts no token (such as `100%`)
 - scroll with the mouse wheel in full-screen programs that do not ask for mouse reports (`less`, `man`, the `git log` pager): in the alternate screen the wheel now sends cursor Up/Down keys ("alternate scroll", DEC mode `?1007`, on by default) instead of scrolling a scrollback that is not there; Shift+wheel still scrolls mmterm's own view
 - exit with a one-line error on stderr and a non-zero status, instead of a panic backtrace, when the window, its drawing surface or the event loop cannot be created; a failed frame or an unavailable clipboard is logged instead of aborting
 - changing the theme now re-colors the text already on screen and in scrollback in every tab and pane, instead of only text printed afterwards
