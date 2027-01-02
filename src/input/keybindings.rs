@@ -3,6 +3,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use super::mode::InputMode;
 
+#[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     SendToPty(Vec<u8>),
     SetMode(InputMode),

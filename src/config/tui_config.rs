@@ -37,6 +37,7 @@ const F_OPACITY: usize = 41;
 const F_CURSOR_STYLE: usize = 42;
 const F_PASTE_CONFIRM: usize = 43;
 const F_TAB_POSITION: usize = 44;
+const F_REMOTE_CONTROL: usize = 45;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -335,6 +336,13 @@ impl ConfigPanel {
                 _ => "top".into(),
             },
             kind: FieldKind::Select(vec!["top".into(), "left".into()]),
+            section: None,
+        });
+        fields.push(Field {
+            label: "Remote Control",
+            hint: "let `mmterm ctl` drive this window over a private Unix socket",
+            value: cfg.general.remote_control.to_string(),
+            kind: FieldKind::Bool,
             section: None,
         });
 
@@ -732,6 +740,10 @@ impl ConfigPanel {
             .parse::<bool>()
             .map_err(|_| "Invalid desktop_notifications — use true or false")?;
 
+        let remote_control = get(F_REMOTE_CONTROL)
+            .parse::<bool>()
+            .map_err(|_| "Invalid remote_control — use true or false")?;
+
         let cursor_style = get(F_CURSOR_STYLE);
         let tab_position = get(F_TAB_POSITION);
 
@@ -771,6 +783,7 @@ impl ConfigPanel {
                 auto_update_install,
                 shell_integration,
                 desktop_notifications,
+                remote_control,
             },
         })
     }

@@ -199,6 +199,7 @@ impl ApplicationHandler for App {
         }
         self.wakeup_pending.store(false, Ordering::Release);
         self.run_menu_commands(event_loop);
+        self.run_remote_requests(event_loop);
         if let Some(window) = &self.window {
             window.request_redraw();
         }

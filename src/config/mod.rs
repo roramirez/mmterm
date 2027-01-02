@@ -65,6 +65,9 @@ pub struct GeneralConfig {
     pub shell_integration: bool,
     #[serde(default = "default_true")]
     pub desktop_notifications: bool,
+    /// Listen on a per-user Unix socket so `mmterm ctl` can drive this window.
+    #[serde(default)]
+    pub remote_control: bool,
 }
 
 impl Default for GeneralConfig {
@@ -77,6 +80,7 @@ impl Default for GeneralConfig {
             auto_update_install: false,
             shell_integration: default_true(),
             desktop_notifications: default_true(),
+            remote_control: false,
         }
     }
 }

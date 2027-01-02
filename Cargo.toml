@@ -60,6 +60,8 @@ memmap2 = "0.9"
 # Config file parsing
 toml = "1.1"
 serde = { version = "1", features = ["derive"] }
+# Remote control wire format (one JSON line per request / reply)
+serde_json = "1"
 dirs-next = "2"
 
 # PNG decoding for window icon
@@ -91,12 +93,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSView",
     "NSWindow",
 ] }
-# proc_pidinfo: read a pane's working directory (macOS has no /proc)
-libc = "0.2"
 
-# Unix signal handling for auto-saving the session on unattended termination
 [target.'cfg(unix)'.dependencies]
+# Unix signal handling for auto-saving the session on unattended termination
 signal-hook = "0.4"
+# proc_pidinfo: read a pane's working directory (macOS has no /proc);
+# remote control: uid of this process and of a socket peer, pid liveness
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

@@ -352,6 +352,7 @@ impl App {
         let tabs_moved = new_cfg.window.tab_position != self.state.config.window.tab_position;
         self.state.config = new_cfg;
         self.state.config_panel = None;
+        self.sync_remote_control();
         if tabs_moved {
             self.relayout_tabs();
         }

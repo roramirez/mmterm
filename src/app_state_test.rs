@@ -181,6 +181,45 @@ fn dispatch_rename_tab_sets_rename_mode() {
     assert!(matches!(s.mode(), InputMode::RenameTab { .. }));
 }
 
+// ── name_active_tab ───────────────────────────────────────────────────────
+
+#[test]
+fn name_active_tab_names_only_the_active_tab() {
+    let mut s = make_state_with_tabs(2);
+    s.active_tab = 1;
+    s.name_active_tab("  logs  ");
+    assert_eq!(s.tabs[0].name, None);
+    assert_eq!(s.tabs[1].name.as_deref(), Some("logs"));
+}
+
+#[test]
+fn name_active_tab_blank_removes_the_name() {
+    let mut s = make_state_with_tabs(1);
+    s.name_active_tab("logs");
+    s.name_active_tab("   ");
+    assert_eq!(s.tabs[0].name, None);
+}
+
+#[test]
+fn name_active_tab_leaves_the_mode_alone() {
+    let mut s = make_state_with_tabs(1);
+    s.tab_mut().mode = InputMode::Normal;
+    s.name_active_tab("logs");
+    assert_eq!(*s.mode(), InputMode::Normal);
+}
+
+#[test]
+fn name_active_tab_without_tabs_is_a_no_op() {
+    let mut s = make_state();
+    s.name_active_tab("logs");
+    assert!(s.tabs.is_empty());
+}
+
+#[test]
+fn no_tab_cwd_is_pending_at_start() {
+    assert_eq!(make_state().new_tab_cwd, None);
+}
+
 // ── apply_rename_key ──────────────────────────────────────────────────────
 
 fn rename_key(s: &str) -> winit::keyboard::Key {

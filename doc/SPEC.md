@@ -271,6 +271,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | logging | log_dir | string | `""` (→ `~/.mmterm`) |
 | status_bar | right | string | `""` |
 | theme | name | string | `"default"` |
+| general | remote_control | bool | `false` (see Remote Control) |
 
 `window.opacity` sets the alpha of the terminal background. Values below `1.0`
 make the window transparent while keeping text and UI chrome fully opaque; this
@@ -587,6 +588,107 @@ is executed: no newline is sent.
   palette / screenshot prompt is open.
 - `window.paste_confirm_lines` does not apply to a dropped path.
 
+### Remote Control
+
+Scripts can drive a running mmterm through a Unix domain socket. It is
+**off by default**; `general.remote_control = true` turns it on.
+
+#### Socket
+
+- One socket per process: `mmterm-<pid>.sock` in `$XDG_RUNTIME_DIR/mmterm/`
+  when `XDG_RUNTIME_DIR` is set to an absolute path, otherwise in `run/`
+  inside the mmterm config directory (`~/.config/mmterm/run/`).
+- The directory is created with mode `0700`. An existing directory that
+  belongs to the user but is looser is tightened to `0700`; one that is a
+  symlink, not a directory, or owned by another user is refused and remote
+  control does not start (a warning is logged, the terminal works as usual).
+- The socket file is mode `0600`.
+- At startup, sockets in that directory whose process no longer exists are
+  deleted (left behind by a crash or a kill). The socket is removed on exit.
+- The path is exported as `MMTERM_SOCKET` to the shell of every pane opened
+  while remote control is on. While it is off the variable is removed from the
+  environment of new panes, so a path inherited from elsewhere is not passed
+  on.
+- The option is applied when the config panel saves: turning it on starts the
+  listener (panes already open do not have `MMTERM_SOCKET`; use `--socket`),
+  turning it off stops it and removes the socket.
+
+#### Protocol
+
+One request per connection. The client writes one line of JSON; mmterm answers
+with one line of JSON and closes.
+
+| Request | Effect | Reply fields |
+|---|---|---|
+| `{"cmd":"list"}` | none | `tabs` |
+| `{"cmd":"new-tab"}` / `{"cmd":"new-tab","cwd":"/abs/dir"}` | opens a tab next to the active one, as the New Tab command does; `cwd` must be an absolute path to an existing directory | `tab`, `pane` |
+| `{"cmd":"focus-tab","tab":2}` | brings tab 2 to the front (1 = first) | `tab` |
+| `{"cmd":"split","dir":"right"}` / `"down"` | splits the active pane side by side / stacked | `tab`, `pane` |
+| `{"cmd":"send-text","text":"…"}` / `…,"pane":5}` | types the text into the active pane, or pane 5 (any tab) | `tab`, `pane` |
+| `{"cmd":"rename-tab","name":"…"}` | names the active tab; only the first line is used, control characters are dropped, a blank name removes the name | `tab` |
+
+Every reply has `ok`. On failure it is `{"ok":false,"error":"…"}` and nothing
+was changed. `tab` is a 1-based tab number, `pane` a pane id (unique across
+tabs, never reused while mmterm runs). `list` replies with:
+
+```json
+{"ok":true,"tabs":[{"tab":1,"name":"build","active":true,
+  "panes":[{"id":0,"cwd":"/home/u/src","active":true}]}]}
+```
+
+`name` is `null` for a tab that was never renamed, `cwd` is `null` when the
+platform cannot report it; a pane's `active` marks the focused pane of its tab.
+
+Rules:
+
+- A request line longer than 64 KiB, not UTF-8, not JSON, with an unknown
+  `cmd` or an unknown field is refused without being applied.
+- A client has 2 seconds to send its line. Connections are served one at a
+  time.
+- `new-tab`, `focus-tab` and `split` are refused with a `busy` error while a
+  dialog, the config panel or a prompt (rename, search, command palette,
+  screenshot) is open. `list`, `send-text` and `rename-tab` always run.
+- `send-text` writes the text exactly as a paste does: unchanged, wrapped in
+  bracketed-paste markers when the program in the pane enabled them, and the
+  pane returns to the live view. It does not add a newline and does not show
+  the `window.paste_confirm_lines` dialog.
+- If mmterm does not answer within 5 seconds the client gets an error and the
+  request is dropped.
+
+#### `mmterm ctl`
+
+`mmterm ctl [--socket <path>] <command>` is the client, in the same binary.
+It must be the first argument. The socket is `--socket`, else `$MMTERM_SOCKET`.
+
+```
+mmterm ctl list
+mmterm ctl new-tab [--cwd <dir>]      # a relative <dir> is resolved by the client
+mmterm ctl focus-tab <n>
+mmterm ctl split <right|down>
+mmterm ctl send-text [--pane <id>] [--] <text...>
+mmterm ctl rename-tab <name...>
+```
+
+Several words of text are joined with one space. The reply line is printed on
+stdout. Exit status: `0` the reply was `ok`, `1` it was not (or mmterm could
+not be reached), `2` bad usage.
+
+#### Security model
+
+- **Who may connect:** only the user who owns the window. Three independent
+  checks: the `0700` directory, the `0600` socket, and the uid of the
+  connecting process (`SO_PEERCRED` on Linux, `getpeereid` on macOS and the
+  BSDs), which must equal mmterm's. There is no network listener.
+- **What a connection may do:** only the six commands above. None of them
+  starts a program, closes anything, quits, or changes the configuration. The
+  window-changing commands go through the same actions as their keys.
+- **What that still means:** `send-text` types into a pane, and text typed at
+  a shell prompt can be a command. A process that runs as the user can
+  therefore run commands through a pane — which it could already do on its
+  own. Remote control gives no new privilege, but it does let such a process
+  act inside the terminal (for instance in a pane logged in to another
+  machine). That is the reason it is opt-in.
+
 ### Debug Logging
 
 `mmterm --debug` activates `DEBUG`-level logging and writes all output to
@@ -853,6 +955,8 @@ End-to-end benchmarks (vtebench, termbench, I/O timing) require a running mmterm
 | `crossbeam-channel` | MPSC channel between PTY thread and render loop |
 | `arboard 3` | Clipboard read/write for bracketed paste |
 | `toml + serde` | Config file serialization |
+| `serde_json 1` | Remote control wire format (one JSON line per request / reply) |
+| `libc 0.2` | `proc_pidinfo` (pane cwd on macOS); remote control: own uid, socket peer uid, pid liveness |
 | `dirs-next 2` | XDG / platform config directory lookup |
 | `anyhow 1` | Error propagation in startup paths |
 | `log + env_logger` | Structured logging gated by `RUST_LOG` |

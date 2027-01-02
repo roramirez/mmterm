@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- control a running mmterm from scripts with `mmterm ctl` (`list`, `new-tab`, `focus-tab`, `split`, `send-text`, `rename-tab`) over a Unix socket only the owning user can open; off by default, turned on with `general.remote_control = true`
 - drop files or folders from Finder (or a Linux file manager) onto the window to type their shell-quoted paths into the pane under the pointer
 - add `window.tab_position` (`top` or `left`) to show the tabs as a sidebar on the left, one tab per row (experimental)
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content
