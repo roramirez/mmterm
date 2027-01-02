@@ -6,6 +6,8 @@ pub(crate) mod render_ops;
 mod sbix;
 pub mod screenshot;
 mod side_tabs;
+mod tab_style;
 mod text;
+mod top_tabs;
 pub mod views;
 pub use text::{FontMetrics, PaneView, Renderer, UpdateBadge};

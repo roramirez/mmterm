@@ -753,23 +753,32 @@ impl App {
         false
     }
 
-    /// Tracks which sidebar tab the pointer is over, redrawing when it
-    /// changes. Nothing is highlighted while a dialog or prompt has the
-    /// input, or while a drag that started in a pane passes over the sidebar.
+    /// Tracks which tab the pointer is over, redrawing when it changes.
+    /// Nothing is highlighted while a dialog or prompt has the input, or
+    /// while a drag that started in a pane passes over the tabs.
     pub(super) fn update_hovered_tab(&mut self) {
         let live = !self.state.tab_bar_mouse_blocked()
             && !self.state.mouse_selecting
             && self.state.drag_separator.is_none();
-        let hovered = self.state.mouse_pos.and_then(|(_, my)| {
+        let hovered = self.state.mouse_pos.and_then(|pos| {
+            let along = self.along_tab_bar(pos).max(0.0) as u32;
             tabs::hovered_tab(
-                self.tab_position(),
                 live && self.pointer_over_tab_bar(),
-                self.renderer.tab_bar_layout.hit(my.max(0.0) as u32),
+                self.renderer.tab_bar_layout.hit(along),
             )
         });
         if self.renderer.hovered_tab != hovered {
             self.renderer.hovered_tab = hovered;
             self.request_redraw();
+        }
+    }
+
+    /// The coordinate of `pos` that runs along the tabs: x on the top bar, y
+    /// in the sidebar.
+    fn along_tab_bar(&self, (mx, my): (f64, f64)) -> f64 {
+        match self.tab_position() {
+            tabs::TabPosition::Top => mx,
+            tabs::TabPosition::Left => my,
         }
     }
 
@@ -828,11 +837,7 @@ impl App {
         } else {
             1
         };
-        // Spans run along the bar: x on top, y in the sidebar.
-        let along = match self.tab_position() {
-            tabs::TabPosition::Top => mx,
-            tabs::TabPosition::Left => my,
-        };
+        let along = self.along_tab_bar((mx, my));
         let hit = self.renderer.tab_bar_layout.hit(along as u32);
         let actions: Vec<Action> = match tabs::tab_bar_click(hit, button, clicks) {
             Some(TabBarCommand::Select(i)) => vec![Action::GoToTab(i)],
