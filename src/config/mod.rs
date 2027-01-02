@@ -159,6 +159,9 @@ fn default_tab_position() -> String {
 fn default_paste_confirm_lines() -> usize {
     0
 }
+fn default_word_chars() -> String {
+    String::new()
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WindowConfig {
@@ -179,6 +182,10 @@ pub struct WindowConfig {
     /// Where the tabs are drawn: "top" (bar) or "left" (sidebar).
     #[serde(default = "default_tab_position")]
     pub tab_position: String,
+    /// Extra characters that count as part of a word on double-click, besides
+    /// alphanumerics and `_`. Empty = none.
+    #[serde(default = "default_word_chars")]
+    pub word_chars: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

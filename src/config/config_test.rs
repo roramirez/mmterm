@@ -423,3 +423,29 @@ fn tab_position_round_trips_through_toml() {
     let back: Config = toml::from_str(&s).unwrap();
     assert_eq!(back.window.tab_position, "left");
 }
+
+#[test]
+fn word_chars_defaults_to_empty() {
+    assert_eq!(default_word_chars(), "");
+    assert_eq!(Config::default().window.word_chars, "");
+}
+
+#[test]
+fn word_chars_default_applied_when_missing() {
+    // A config written before the option existed still loads, with no extra
+    // word characters.
+    let mut value = toml::Value::try_from(Config::default()).unwrap();
+    value["window"].as_table_mut().unwrap().remove("word_chars");
+    let cfg: Config = value.try_into().unwrap();
+    assert_eq!(cfg.window.word_chars, "");
+}
+
+#[test]
+fn word_chars_round_trips_through_toml() {
+    // Quotes and backslashes must survive a save and a load.
+    let mut cfg = Config::default();
+    cfg.window.word_chars = "-./~:@\"\\#".into();
+    let s = toml::to_string_pretty(&cfg).unwrap();
+    let back: Config = toml::from_str(&s).unwrap();
+    assert_eq!(back.window.word_chars, "-./~:@\"\\#");
+}

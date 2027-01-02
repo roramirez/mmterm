@@ -73,6 +73,13 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - Renderer `selection_range`: only `Some(...)` when `anchored == true`
 - Coordinates are viewport-relative (0..grid.rows); `selected_text` uses `scroll_offset` to read scrollback
 
+## Double-Click Word Selection (implemented)
+
+- `App::select_word_at` (in `src/input/mouse_ops.rs`) → `input::motion::word_bounds(grid, scroll_offset, col, row, extra)`; pure, returns the inclusive column span on that row
+- `extra` is `config.window.word_chars`: characters that join a word besides alphanumerics and `_` (`is_selection_word_char`); default `""`; whitespace in it is ignored
+- the right half of a wide character (`Cell.wide_cont`) is classified by its left half, so a wide-character word is one span covering both halves
+- Visual `w`/`b`/`e` (`word_forward` / `word_backward` / `word_end`) use the private `is_word` and do NOT follow `word_chars`
+
 ## Scrollback Search (implemented)
 
 - `InputMode::Search { query: String }` — entered from Normal with `/`

@@ -169,6 +169,7 @@ opacity         = 1.0             # < 1.0 = transparent background (needs a comp
 cursor_style    = "block"   # default cursor shape: block | beam | underline
 paste_confirm_lines = 0   # confirm before pasting clipboard text with N+ lines (0 = off)
 tab_position = "top"      # where the tabs go: top (bar) | left (sidebar, experimental)
+word_chars = ""           # extra word characters for double-click, e.g. "-./~:@" to pick a whole path
 
 [shell]
 # program = "/bin/zsh"   # defaults to $SHELL; started as a login shell on macOS
@@ -347,6 +348,8 @@ visual_bell = true   # default: false
 Navigate freely to position the cursor, press `v` to set the selection anchor, then move to the end and copy.
 
 `V` enters Visual LINE mode, where the selection always spans whole lines: `j`/`k` extend it line by line and `y` copies every selected line. `v` returns to characterwise selection. The status bar badge reads `V-LINE`. Triple-clicking a line also leaves you in Visual LINE, so the selection can be extended from there.
+
+Double-clicking a word selects it and copies it to the clipboard. A word is made of letters, digits and `_`; list more characters in `window.word_chars` to make them part of a word too — with `word_chars = "-./~:@"` a double click picks a whole path, hostname or URL fragment. The `w` / `b` / `e` motions are not affected.
 
 | Binding | Action |
 |---|---|
