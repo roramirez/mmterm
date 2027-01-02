@@ -117,6 +117,7 @@ impl App {
                 bell_flash_until: None,
                 bell_cooldown_until: None,
                 passthrough: false,
+                broadcast_input: false,
                 mode: InputMode::Insert,
             });
             let rect = [

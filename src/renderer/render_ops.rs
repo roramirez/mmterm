@@ -171,6 +171,7 @@ impl App {
         // chrome math uses the current scale even without a ScaleFactorChanged event.
         self.renderer.scale = self.scale;
         self.renderer.tab_position = tab_position;
+        self.renderer.broadcast_input = self.state.tabs[self.state.active_tab].broadcast_input;
 
         // A surface that cannot hand out a buffer (lost window, compositor
         // hiccup) costs this frame only; the next redraw tries again.

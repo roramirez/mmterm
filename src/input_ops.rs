@@ -202,34 +202,52 @@ impl App {
             .and_then(|cb| cb.get_text().ok())
             .or_else(|| Clipboard::new().ok()?.get_text().ok());
         if let Some(text) = text {
-            let active = self.tab().active;
-            let bracketed = self
-                .tab()
-                .panes
-                .get(&active)
-                .is_some_and(|e| e.pane.grid_read().is_some_and(|g| g.bracketed_paste));
-            self.paste_text(text, bracketed);
+            self.paste_text(text, false);
         } else {
             log::warn!("Clipboard read failed");
         }
     }
 
-    /// Send clipboard text to the active pane, first gating multi-line pastes
-    /// behind a confirmation overlay when `window.paste_confirm_lines` is set.
+    /// Send clipboard text to the panes that receive typed input, first gating
+    /// multi-line pastes behind a confirmation overlay when
+    /// `window.paste_confirm_lines` is set.
+    ///
+    /// `always_bracketed` wraps the text in bracketed-paste markers whatever
+    /// the pane asked for; otherwise each pane's own state decides.
     ///
     /// The raw text is stashed in `pending_paste` and re-encoded at confirm
     /// time so the pane's bracketed-paste state is read when the bytes are sent.
-    pub(crate) fn paste_text(&mut self, text: String, bracketed: bool) {
+    pub(crate) fn paste_text(&mut self, text: String, always_bracketed: bool) {
         let threshold = self.state.config.window.paste_confirm_lines;
         if threshold > 0 && text.matches('\n').count() >= threshold {
             self.state.pending_paste = Some(text);
             self.request_redraw();
             return;
         }
-        let active = self.tab().active;
-        if let Some(entry) = self.tab_mut().panes.get_mut(&active) {
-            let data = bracketed_paste_encode(&text, bracketed);
-            let _ = entry.pty.write_input(&data);
+        self.write_paste(&text, always_bracketed);
+    }
+
+    /// The panes of the active tab that receive typed input: the focused one,
+    /// or all of them while the tab broadcasts its input.
+    pub(crate) fn input_targets(&self) -> Vec<usize> {
+        let tab = self.tab();
+        crate::input::broadcast::input_targets(
+            tab.broadcast_input,
+            tab.active,
+            tab.panes.keys().copied(),
+        )
+    }
+
+    /// Write pasted text to every pane that receives typed input, encoded for
+    /// each pane's own bracketed-paste state unless `always_bracketed`.
+    pub(crate) fn write_paste(&mut self, text: &str, always_bracketed: bool) {
+        for id in self.input_targets() {
+            if let Some(entry) = self.tab_mut().panes.get_mut(&id) {
+                let bracketed =
+                    always_bracketed || entry.pane.grid_read().is_some_and(|g| g.bracketed_paste);
+                let data = bracketed_paste_encode(text, bracketed);
+                let _ = entry.pty.write_input(&data);
+            }
         }
     }
 
@@ -257,9 +275,10 @@ impl App {
     }
 
     pub(crate) fn do_send_to_pty(&mut self, bytes: Vec<u8>) {
-        let active = self.tab().active;
-        if let Some(entry) = self.tab_mut().panes.get_mut(&active) {
-            let _ = entry.pty.write_input(&bytes);
+        for id in self.input_targets() {
+            if let Some(entry) = self.tab_mut().panes.get_mut(&id) {
+                let _ = entry.pty.write_input(&bytes);
+            }
         }
     }
 

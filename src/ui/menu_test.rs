@@ -279,3 +279,19 @@ fn queue_returns_commands_oldest_first_and_empties() {
 fn empty_queue_takes_nothing() {
     assert!(CommandQueue::new().take().is_empty());
 }
+
+// ── broadcast input ──────────────────────────────────────────────────────────
+
+#[test]
+fn broadcast_input_item_toggles_broadcast_and_has_no_shortcut() {
+    let tag = tag_of("Broadcast Input to Panes");
+    assert!(matches!(
+        action_for_tag(tag),
+        Some(Action::ToggleBroadcastInput)
+    ));
+    let (_, _, key, _) = commands()[tag];
+    assert_eq!(
+        key, "",
+        "the chord Ctrl+W b cannot be a menu key equivalent"
+    );
+}

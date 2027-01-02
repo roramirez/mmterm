@@ -627,12 +627,7 @@ impl App {
                 Key::Character(ref s) if s.eq_ignore_ascii_case("y")
             );
             if confirmed {
-                let active = self.tab().active;
-                if let Some(entry) = self.tab_mut().panes.get_mut(&active) {
-                    let bracketed = entry.pane.grid_read().is_some_and(|g| g.bracketed_paste);
-                    let data = crate::input_ops::bracketed_paste_encode(&text, bracketed);
-                    let _ = entry.pty.write_input(&data);
-                }
+                self.write_paste(&text, false);
             }
             self.request_redraw();
             return true;

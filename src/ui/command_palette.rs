@@ -9,6 +9,12 @@ static ENTRIES: &[Entry] = &[
     ("Auto Split", "AutoSplit", "Ctrl+W a", || Action::AutoSplit),
     ("Close Pane", "ClosePane", "Ctrl+W q", || Action::ClosePane),
     ("Zoom Pane", "ZoomPane", "Ctrl+W z", || Action::ZoomPane),
+    (
+        "Broadcast Input to Panes",
+        "ToggleBroadcastInput",
+        "Ctrl+W b",
+        || Action::ToggleBroadcastInput,
+    ),
     ("Focus Left", "FocusLeft", "Ctrl+W h", || Action::FocusLeft),
     ("Focus Right", "FocusRight", "Ctrl+W l", || {
         Action::FocusRight
@@ -205,6 +211,14 @@ mod tests {
     #[test]
     fn empty_query_returns_all() {
         assert_eq!(filter("").len(), total());
+    }
+
+    #[test]
+    fn broadcast_input_is_listed_with_its_chord() {
+        let res = filter("broadcast");
+        assert_eq!(res.len(), 1);
+        assert_eq!(entry_label(res[0]), "Broadcast Input to Panes");
+        assert_eq!(entry_code(res[0]), "ToggleBroadcastInput");
     }
 
     #[test]
