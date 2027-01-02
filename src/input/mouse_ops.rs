@@ -1,4 +1,4 @@
-use super::mouse;
+use super::mouse::{self, WheelState};
 use crate::geometry;
 use crate::input::InputMode;
 
@@ -29,6 +29,25 @@ impl App {
             .get(&active)
             .and_then(|e| e.pane.grid_read().map(|g| (g.mouse_mode, g.mouse_sgr)))
             .unwrap_or((0, false))
+    }
+
+    /// The active pane's terminal state that decides what the wheel does.
+    pub(crate) fn active_wheel_state(&self) -> WheelState {
+        let active = self.tab().active;
+        self.tab()
+            .panes
+            .get(&active)
+            .and_then(|e| {
+                e.pane.grid_read().map(|g| WheelState {
+                    mouse_mode: g.mouse_mode,
+                    mouse_sgr: g.mouse_sgr,
+                    alt_screen: g.in_alternate_screen(),
+                    alternate_scroll: g.alternate_scroll,
+                    application_cursor_keys: g.application_cursor_keys,
+                    rows: g.rows,
+                })
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn send_mouse_event(

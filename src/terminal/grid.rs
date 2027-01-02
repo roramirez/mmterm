@@ -205,6 +205,9 @@ pub struct Grid {
     pub palette: [Color; 16],
     // DECCKM: when true, arrow keys send SS3 sequences (\eOA) instead of CSI (\e[A)
     pub application_cursor_keys: bool,
+    // Alternate scroll (?1007): in the alternate screen the wheel sends cursor
+    // keys when the program did not ask for mouse reports. On by default.
+    pub alternate_scroll: bool,
     // DECTCEM: cursor visibility
     pub cursor_visible: bool,
     // DECSCUSR: cursor shape set by the running program
@@ -326,6 +329,7 @@ impl Grid {
             selection_color,
             palette,
             application_cursor_keys: false,
+            alternate_scroll: true,
             cursor_visible: true,
             cursor_shape: CursorShape::Block,
             default_cursor_shape: CursorShape::Block,
@@ -437,7 +441,6 @@ impl Grid {
         }
     }
 
-    #[allow(dead_code)]
     pub fn in_alternate_screen(&self) -> bool {
         self.alternate_saved.is_some()
     }
@@ -990,6 +993,7 @@ impl Grid {
         self.mouse_mode = 0;
         self.mouse_sgr = false;
         self.application_cursor_keys = false;
+        self.alternate_scroll = true;
         self.charset_drawing = false;
         self.focus_report = false;
         self.shell_state = ShellState::Unknown;

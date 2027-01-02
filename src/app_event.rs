@@ -9,6 +9,7 @@ use winit::window::CursorIcon;
 use crate::config::Config;
 use crate::config::tui_config::ConfigAction;
 use crate::input::keybindings::Action;
+use crate::input::mouse::{WheelContext, WheelTarget, encode_alt_scroll, wheel_target};
 use crate::input::{InputMode, handle_ctrl_w, handle_key, handle_key_passthrough};
 use crate::search;
 use crate::session;
@@ -944,12 +945,33 @@ impl App {
             }
             return;
         }
-        let lines = lines as f32;
-        let (mouse_mode, mouse_sgr) = self.active_mouse_mode();
-        if mouse_mode >= 1000 {
-            self.send_pty_scroll(lines, mouse_sgr);
-        } else {
-            self.viewport_scroll(lines);
+        let wheel = self.active_wheel_state();
+        let ctx = WheelContext {
+            mouse_mode: wheel.mouse_mode,
+            alt_screen: wheel.alt_screen,
+            alternate_scroll: wheel.alternate_scroll,
+            // Shift, as for clicks, keeps the wheel for mmterm's own view.
+            bypass: self.state.mouse_bypass_reporting || self.modifiers.state().shift_key(),
+            keys_to_program: *self.state.mode() == InputMode::Insert,
+        };
+        match wheel_target(ctx) {
+            WheelTarget::Report => self.send_pty_scroll(lines as f32, wheel.mouse_sgr),
+            WheelTarget::CursorKeys => {
+                let keys = encode_alt_scroll(lines, wheel.rows, wheel.application_cursor_keys);
+                self.send_alt_scroll_keys(&keys);
+            }
+            WheelTarget::Viewport => self.viewport_scroll(lines as f32),
+        }
+    }
+
+    /// Writes alternate-scroll cursor keys to the active pane's program.
+    fn send_alt_scroll_keys(&mut self, keys: &[u8]) {
+        if keys.is_empty() {
+            return;
+        }
+        let active = self.tab().active;
+        if let Some(entry) = self.tab_mut().panes.get_mut(&active) {
+            let _ = entry.pty.write_input(keys);
         }
     }
 

@@ -146,3 +146,125 @@ fn wheel_notch_scrolls_at_least_one_line() {
     assert_eq!(wheel_notch_lines(0.0), 0);
     assert_eq!(wheel_notch_lines(f32::NAN), 0);
 }
+
+// ── Alternate scroll ─────────────────────────────────────────────────────────
+
+fn wheel_ctx() -> WheelContext {
+    // `less` in Insert mode: alternate screen, no mouse reporting.
+    WheelContext {
+        mouse_mode: 0,
+        alt_screen: true,
+        alternate_scroll: true,
+        bypass: false,
+        keys_to_program: true,
+    }
+}
+
+#[test]
+fn wheel_in_alt_screen_without_mouse_reporting_becomes_cursor_keys() {
+    assert_eq!(wheel_target(wheel_ctx()), WheelTarget::CursorKeys);
+}
+
+#[test]
+fn wheel_on_the_primary_screen_scrolls_the_viewport() {
+    let ctx = WheelContext {
+        alt_screen: false,
+        ..wheel_ctx()
+    };
+    assert_eq!(wheel_target(ctx), WheelTarget::Viewport);
+}
+
+#[test]
+fn mouse_reporting_takes_the_wheel_on_either_screen() {
+    for mouse_mode in [1000, 1002, 1003] {
+        for alt_screen in [false, true] {
+            for bypass in [false, true] {
+                let ctx = WheelContext {
+                    mouse_mode,
+                    alt_screen,
+                    bypass,
+                    ..wheel_ctx()
+                };
+                assert_eq!(wheel_target(ctx), WheelTarget::Report, "{ctx:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn shift_keeps_the_wheel_on_the_viewport_in_alt_screen() {
+    let ctx = WheelContext {
+        bypass: true,
+        ..wheel_ctx()
+    };
+    assert_eq!(wheel_target(ctx), WheelTarget::Viewport);
+}
+
+#[test]
+fn mode_1007_reset_turns_alternate_scroll_off() {
+    let ctx = WheelContext {
+        alternate_scroll: false,
+        ..wheel_ctx()
+    };
+    assert_eq!(wheel_target(ctx), WheelTarget::Viewport);
+}
+
+#[test]
+fn wheel_sends_no_keys_while_the_keyboard_is_not_with_the_program() {
+    let ctx = WheelContext {
+        keys_to_program: false,
+        ..wheel_ctx()
+    };
+    assert_eq!(wheel_target(ctx), WheelTarget::Viewport);
+}
+
+#[test]
+fn alt_scroll_sends_one_key_per_line() {
+    assert_eq!(ALT_SCROLL_KEYS_PER_LINE, 1);
+    assert_eq!(alt_scroll_key_count(1, 24), 1);
+    assert_eq!(alt_scroll_key_count(-1, 24), 1);
+    assert_eq!(alt_scroll_key_count(3, 24), 3);
+    assert_eq!(alt_scroll_key_count(-7, 24), 7);
+    assert_eq!(alt_scroll_key_count(0, 24), 0);
+}
+
+#[test]
+fn alt_scroll_is_capped_at_one_screenful() {
+    assert_eq!(alt_scroll_key_count(500, 24), 24);
+    assert_eq!(alt_scroll_key_count(-500, 24), 24);
+    assert_eq!(alt_scroll_key_count(i32::MIN, 24), 24);
+    assert_eq!(alt_scroll_key_count(5, 0), 1, "degenerate grid still steps");
+}
+
+#[test]
+fn alt_scroll_encodes_csi_cursor_keys() {
+    assert_eq!(encode_alt_scroll(1, 24, false), b"\x1b[A");
+    assert_eq!(encode_alt_scroll(-1, 24, false), b"\x1b[B");
+    assert_eq!(encode_alt_scroll(3, 24, false), b"\x1b[A\x1b[A\x1b[A");
+    assert_eq!(encode_alt_scroll(-2, 24, false), b"\x1b[B\x1b[B");
+}
+
+#[test]
+fn alt_scroll_honours_application_cursor_keys() {
+    assert_eq!(encode_alt_scroll(1, 24, true), b"\x1bOA");
+    assert_eq!(encode_alt_scroll(-2, 24, true), b"\x1bOB\x1bOB");
+}
+
+#[test]
+fn alt_scroll_with_no_movement_sends_nothing() {
+    assert!(encode_alt_scroll(0, 24, false).is_empty());
+    assert!(encode_alt_scroll(0, 24, true).is_empty());
+}
+
+#[test]
+fn a_small_trackpad_movement_sends_no_keys_until_a_line_is_covered() {
+    // Pixel deltas go through the accumulator first: 3 px events on a 20 px
+    // cell produce a key only on the event that completes the line.
+    let mut acc = ScrollAccumulator::default();
+    let mut sent = Vec::new();
+    for _ in 0..7 {
+        let lines = acc.push_pixels(-3.0, 20);
+        sent.extend(encode_alt_scroll(lines, 24, false));
+    }
+    assert_eq!(sent, b"\x1b[B", "21 px of movement is one line, one key");
+}
