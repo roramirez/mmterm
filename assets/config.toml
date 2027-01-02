@@ -18,6 +18,9 @@ cursor_style    = "block"
 paste_confirm_lines = 0
 # where the tabs are drawn: top (bar) | left (sidebar)
 tab_position    = "top"
+# extra characters that count as part of a word on double-click, besides
+# letters, digits and "_" (e.g. "-./~:@" to pick a whole path); empty = none
+word_chars      = ""
 
 [shell]
 # program = "/bin/zsh"

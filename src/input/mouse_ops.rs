@@ -142,6 +142,7 @@ impl App {
                         entry.pane.scroll_offset,
                         col,
                         row,
+                        &self.state.config.window.word_chars,
                     );
                     let text = grid.selected_text(start, row, end, row, entry.pane.scroll_offset);
                     (!text.is_empty()).then_some((start, end))

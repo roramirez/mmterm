@@ -265,6 +265,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | window | cursor_style | string | `"block"` (block, beam, or underline) |
 | window | paste_confirm_lines | uint | `0` |
 | window | tab_position | string (`top` / `left`) | `"top"` |
+| window | word_chars | string | `""` |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
 | shell | program | string? | `$SHELL` (started with `-l` as a login shell on macOS) |
 | logging | auto_log | bool | `false` |
@@ -280,6 +281,16 @@ platform-dependent (X11, Wayland, and macOS handle window alpha differently).
 multi-line content: when set to `N > 0`, pasting clipboard text whose newline
 count is `>= N` first shows a confirmation overlay (`[y]` paste, `[n]`/`Esc`
 cancel). The default `0` disables the check, so pastes go through unchanged.
+`window.word_chars` lists extra characters that count as part of a word when a
+word is picked with a double click. A word is always made of letters, digits
+and `_`; every character in this string joins them. With
+`word_chars = "-./~:@"` a double click on `/usr/local/bin`,
+`me@host-1.example.org:22` or `~/notes/to-do.md` picks the whole thing instead
+of one piece of it. The default `""` adds nothing. Whitespace in the string is
+ignored, so a word never runs across a blank. The option applies to the double
+click only: the Visual mode motions `w` / `b` / `e` keep their own word
+boundaries. It can also be set in the config panel (`Word Chars`) and takes
+effect on the next double click.
 
 ### Themes
 
@@ -733,9 +744,9 @@ extended with `j`/`k`.
 | `Y` | Yank (copy) the entire line at the cursor, return to Insert mode |
 | `q` / `Escape` | Exit to Insert mode |
 
-Word boundary detection (`w`/`b`/`e`) is implemented in `src/motion.rs`.
+Word boundary detection (`w`/`b`/`e`) is implemented in `src/input/motion.rs`.
 A character is a word char if it is alphanumeric or `_`; everything else is
-punctuation or whitespace.
+punctuation or whitespace. These motions do not follow `window.word_chars`.
 
 ### Passthrough Mode
 
