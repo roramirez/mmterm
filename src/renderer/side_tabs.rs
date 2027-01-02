@@ -7,9 +7,10 @@
 
 use crate::theme::ResolvedTheme;
 use crate::ui::layout::{SIDE_TABS_W, STATUS_BAR_H};
-use crate::ui::tabs::{TabBarLayout, TabMark, TabTitle};
+use crate::ui::tabs::{TabBarLayout, TabTitle};
 
-use super::text::{Renderer, color_u32, fill_rect};
+use super::tab_style::{MARK_DOT, TabColors, TabLook, fill_circle, fill_some};
+use super::text::{Renderer, fill_rect};
 
 /// Height of one tab row, in logical pixels.
 pub(crate) const SIDE_TAB_ROW_H: u32 = 28;
@@ -20,67 +21,6 @@ const ROW_PAD_X: u32 = 10;
 /// Width of the bar on the left edge of the active (or failed) row, in
 /// logical pixels.
 const ACCENT_W: u32 = 3;
-/// Diameter of the activity / bell dot, in logical pixels.
-const MARK_DOT: u32 = 7;
-
-/// Mixes `a` towards `b` by `pct` percent, channel by channel. Unlike `blend`
-/// it is symmetric, so a light theme is shaded as much as a dark one is lit.
-pub(super) fn mix(a: u32, b: u32, pct: u32) -> u32 {
-    let pct = pct.min(100);
-    let ch = |shift: u32| {
-        let (x, y) = ((a >> shift) & 0xFF, (b >> shift) & 0xFF);
-        ((x * (100 - pct) + y * pct + 50) / 100) << shift
-    };
-    0xFF00_0000 | ch(16) | ch(8) | ch(0)
-}
-
-/// A filled circle of diameter `d` with its bounding box at `(x, y)`.
-fn fill_circle(buf: &mut [u32], bw: u32, x: u32, y: u32, d: u32, color: u32) {
-    let d = d as i64;
-    for row in 0..d {
-        // Pixel centres of this row that fall inside the circle: a span
-        // centred on the row.
-        let dy = 2 * row + 1 - d;
-        let span = (0..d)
-            .filter(|col| (2 * col + 1 - d).pow(2) + dy * dy <= d * d)
-            .count() as u32;
-        let first = (d as u32 - span) / 2;
-        fill_rect(buf, bw, x + first, y + row as u32, span, 1, color);
-    }
-}
-
-/// The sidebar's colors, all derived from the theme.
-struct SideColors {
-    bg: u32,
-    row_hover: u32,
-    row_active: u32,
-    accent: u32,
-    separator: u32,
-    /// Tab numbers and the overflow arrows.
-    dim: u32,
-    name: u32,
-    name_active: u32,
-    failed: u32,
-    bell: u32,
-}
-
-impl SideColors {
-    fn new(theme: &ResolvedTheme) -> Self {
-        let (bg, fg) = (color_u32(theme.background), color_u32(theme.foreground));
-        Self {
-            bg: mix(bg, fg, 6),
-            row_hover: mix(bg, fg, 12),
-            row_active: mix(bg, fg, 18),
-            accent: color_u32(theme.badge),
-            separator: color_u32(theme.separator),
-            dim: mix(bg, fg, 42),
-            name: mix(bg, fg, 68),
-            name_active: fg,
-            failed: color_u32(theme.palette[1]),
-            bell: color_u32(theme.palette[3]),
-        }
-    }
-}
 
 /// Where things go inside a row, in physical pixels.
 struct SideGeom {
@@ -106,48 +46,7 @@ struct SideRow<'a> {
     index: usize,
     y: u32,
     name: &'a str,
-    is_active: bool,
-    hovered: bool,
-    mark: TabMark,
-}
-
-impl SideRow<'_> {
-    /// Background lifted off the sidebar: the active row, or the one under
-    /// the pointer.
-    fn background(&self, c: &SideColors) -> Option<u32> {
-        match (self.is_active, self.hovered) {
-            (true, _) => Some(c.row_active),
-            (false, true) => Some(c.row_hover),
-            (false, false) => None,
-        }
-    }
-
-    /// Bar on the left edge: the accent on the active row, red where a
-    /// command failed.
-    fn edge(&self, c: &SideColors) -> Option<u32> {
-        match (self.is_active, self.mark) {
-            (true, _) => Some(c.accent),
-            (false, TabMark::Failed) => Some(c.failed),
-            _ => None,
-        }
-    }
-
-    /// Dot on the right: output or bell in a tab that is not in front.
-    fn dot(&self, c: &SideColors) -> Option<u32> {
-        match self.mark {
-            TabMark::Activity => Some(c.failed),
-            TabMark::Bell => Some(c.bell),
-            TabMark::None | TabMark::Failed => None,
-        }
-    }
-
-    /// Colors of the number and of the name.
-    fn text(&self, c: &SideColors) -> (u32, u32) {
-        match self.is_active {
-            true => (c.accent, c.name_active),
-            false => (c.dim, c.name),
-        }
-    }
+    look: TabLook,
 }
 
 impl Renderer {
@@ -182,22 +81,19 @@ impl Renderer {
         }
     }
 
-    /// Text drawn on the row at `y`, vertically centred on its cap height and
-    /// clipped to the row.
+    /// Text drawn on the row at `y`, vertically centred and clipped to it.
     #[allow(clippy::too_many_arguments)]
     fn draw_side_text(
         &mut self,
         buf: &mut [u32],
         width: u32,
         g: &SideGeom,
-        (x, y): (u32, u32),
+        at: (u32, u32),
         s: &str,
         bold: bool,
         color: u32,
     ) {
-        let cap_h = self.glyphs.metrics('M', g.fp, bold).height as u32;
-        let text_y = y + g.row_h.saturating_sub(cap_h) / 2;
-        self.draw_str(buf, width, y + g.row_h, x, text_y, s, g.fp, bold, color);
+        self.draw_str_centred(buf, width, at, g.row_h, s, g.fp, bold, color);
     }
 
     fn draw_side_row(
@@ -206,30 +102,33 @@ impl Renderer {
         width: u32,
         g: &SideGeom,
         row: &SideRow,
-        c: &SideColors,
+        c: &TabColors,
     ) {
-        // A `None` color is a zero-width fill: nothing is drawn.
-        let mut fill = |x: u32, y: u32, w: u32, h: u32, color: Option<u32>| {
-            let w = color.map_or(0, |_| w);
-            fill_rect(buf, width, x, y, w, h, color.unwrap_or(0));
-        };
-        fill(0, row.y, g.row_w, g.row_h, row.background(c));
+        let look = row.look;
+        fill_some(buf, width, [0, row.y, g.row_w, g.row_h], look.background(c));
         let edge_w = g.accent_w.min(g.row_w);
-        fill(0, row.y, edge_w, g.row_h, row.edge(c));
+        fill_some(buf, width, [0, row.y, edge_w, g.row_h], look.edge(c));
 
         // Output and bell: a dot on the right, centred on the row.
         let dot_y = row.y + g.row_h.saturating_sub(g.dot) / 2;
-        let dot = row.dot(c).map_or(0, |_| g.dot);
-        fill_circle(buf, width, g.dot_x, dot_y, dot, row.dot(c).unwrap_or(0));
+        let dot = row.look.dot(c).map_or(0, |_| g.dot);
+        fill_circle(
+            buf,
+            width,
+            g.dot_x,
+            dot_y,
+            dot,
+            row.look.dot(c).unwrap_or(0),
+        );
 
         // Number, right-aligned in its column, and the name next to it.
-        let (num_color, name_color) = row.text(c);
+        let (num_color, name_color) = row.look.text(c);
         let number = (row.index + 1).to_string();
         let num_x = g.num_x + g.num_cols.saturating_sub(number.len() as u32) * g.cw;
         self.draw_side_text(buf, width, g, (num_x, row.y), &number, false, num_color);
         let name = crate::ui::tabs::truncate_end(row.name, g.name_cols);
         let at = (g.name_x, row.y);
-        self.draw_side_text(buf, width, g, at, &name, row.is_active, name_color);
+        self.draw_side_text(buf, width, g, at, &name, row.look.is_active, name_color);
     }
 
     /// The tabs as a sidebar on the left: one row per tab, from the top of the
@@ -246,7 +145,7 @@ impl Renderer {
     ) {
         let side_w = self.scale.chrome(SIDE_TABS_W).min(width);
         let bar_h = height.saturating_sub(self.scale.chrome(STATUS_BAR_H));
-        let c = SideColors::new(theme);
+        let c = TabColors::new(theme);
         let g = self.side_geom(side_w, tabs.len());
 
         // Background, and the line between the sidebar and the panes.
@@ -281,9 +180,11 @@ impl Renderer {
                 index: i,
                 y: cursor_y,
                 name: crate::ui::tabs::side_tab_name(i, label),
-                is_active: *is_active,
-                hovered: self.hovered_tab == Some(i),
-                mark: *mark,
+                look: TabLook {
+                    is_active: *is_active,
+                    hovered: self.hovered_tab == Some(i),
+                    mark: *mark,
+                },
             };
             self.draw_side_row(buf, width, &g, &row, &c);
             layout.tabs.push((i, cursor_y, cursor_y + g.row_h));

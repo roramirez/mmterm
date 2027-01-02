@@ -25,6 +25,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - re-apply the active theme to all tabs whenever its file is saved, so a custom theme can be tuned live from an editor
 
 ### Changed
+- restyle the tab bar to match the tab sidebar: tabs are text on the bar, the active tab has a lifted background and an accent line under it, the tab under the pointer is highlighted, and output and bell show as a round dot right of the name
 - restyle the tab sidebar as a list: taller rows, the tab number in its own column, an accent bar and a lifted background on the active tab, a highlight under the pointer, a round dot for output and bell, and a red left edge for a failed command
 - move the macOS menu bar to objc2 0.6 (objc2-foundation and objc2-app-kit 0.3)
 - a theme file with a malformed color (anything but `#rrggbb`) is rejected with a message naming the field, instead of silently rendering that color as black

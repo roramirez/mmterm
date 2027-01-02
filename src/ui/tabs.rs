@@ -293,10 +293,26 @@ pub fn side_tab_name(index: usize, label: &str) -> &str {
     }
 }
 
-/// The tab the pointer is over, for the sidebar's hover highlight.
-pub fn hovered_tab(position: TabPosition, over_bar: bool, hit: TabBarHit) -> Option<usize> {
-    match (position, over_bar, hit) {
-        (TabPosition::Left, true, TabBarHit::Tab(i)) => Some(i),
+/// Splits a tab's label (see `tab_label`) after its number, so the two can be
+/// drawn in different colors: `" 2: name "` is `(" 2:", " name ")`. A label
+/// that is only the number is all head; one that does not start with it (the
+/// rename prompt) is all tail.
+pub fn split_tab_label(index: usize, label: &str) -> (&str, &str) {
+    let number = (index + 1).to_string();
+    let lead = label.len() - label.trim_start().len();
+    let head_len = match label[lead..].strip_prefix(number.as_str()) {
+        Some(rest) if rest.starts_with(": ") => lead + number.len() + 1,
+        Some(rest) if rest.trim().is_empty() => label.len(),
+        _ => 0,
+    };
+    label.split_at(head_len)
+}
+
+/// The tab the pointer is over, for the hover highlight: `hit` is what the
+/// tab bar has under the pointer, `over_bar` whether the pointer is on it.
+pub fn hovered_tab(over_bar: bool, hit: TabBarHit) -> Option<usize> {
+    match (over_bar, hit) {
+        (true, TabBarHit::Tab(i)) => Some(i),
         _ => None,
     }
 }

@@ -727,14 +727,37 @@ fn side_tab_name_keeps_a_label_that_is_not_numbered() {
 }
 
 #[test]
-fn hovered_tab_is_a_sidebar_row_under_the_pointer() {
-    use TabPosition::{Left, Top};
-    assert_eq!(hovered_tab(Left, true, TabBarHit::Tab(3)), Some(3));
+fn hovered_tab_is_the_tab_under_the_pointer() {
+    assert_eq!(hovered_tab(true, TabBarHit::Tab(3)), Some(3));
     // Pointer elsewhere, or over something that is not a tab.
-    assert_eq!(hovered_tab(Left, false, TabBarHit::Tab(3)), None);
-    assert_eq!(hovered_tab(Left, true, TabBarHit::Empty), None);
-    assert_eq!(hovered_tab(Left, true, TabBarHit::ScrollLeft), None);
-    assert_eq!(hovered_tab(Left, true, TabBarHit::ScrollRight), None);
-    // The top bar has no hover highlight.
-    assert_eq!(hovered_tab(Top, true, TabBarHit::Tab(3)), None);
+    assert_eq!(hovered_tab(false, TabBarHit::Tab(3)), None);
+    assert_eq!(hovered_tab(true, TabBarHit::Empty), None);
+    assert_eq!(hovered_tab(true, TabBarHit::ScrollLeft), None);
+    assert_eq!(hovered_tab(true, TabBarHit::ScrollRight), None);
+}
+
+#[test]
+fn split_tab_label_separates_the_number_from_the_name() {
+    assert_eq!(split_tab_label(1, " 2: two "), (" 2:", " two "));
+    assert_eq!(split_tab_label(11, " 12: a: b "), (" 12:", " a: b "));
+    // Only the number: all of it is the number.
+    assert_eq!(split_tab_label(2, " 3 "), (" 3 ", ""));
+    // The rename prompt, or a label that is not `tab_label`'s: all name.
+    assert_eq!(split_tab_label(0, " new-name| "), ("", " new-name| "));
+    assert_eq!(split_tab_label(0, " 2: two "), ("", " 2: two "));
+    assert_eq!(split_tab_label(0, " 1st "), ("", " 1st "));
+    assert_eq!(split_tab_label(0, ""), ("", ""));
+    // Wide characters in the name are left alone.
+    assert_eq!(split_tab_label(0, " 1: 日本 "), (" 1:", " 日本 "));
+}
+
+#[test]
+fn split_tab_label_round_trips_what_tab_label_builds() {
+    for (index, name) in [(0, Some("one")), (9, Some("ten")), (4, None)] {
+        let label = tab_label(index, name, None, false, None);
+        let (head, tail) = split_tab_label(index, &label);
+        assert_eq!(format!("{head}{tail}"), label);
+        assert!(head.contains(&(index + 1).to_string()));
+        assert!(!tail.contains(&(index + 1).to_string()));
+    }
 }

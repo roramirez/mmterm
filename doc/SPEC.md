@@ -174,7 +174,7 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `Ctrl+Tab` — the tab that was in front before the current one; pressing it again comes back.
 - A new tab opens right after the active one.
 - `Ctrl+Shift+W` — close active tab. A tab with several panes shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
-- Tab bar drawn at the top (22 px). Active tab is visually highlighted.
+- Tab bar drawn at the top (22 px). Tabs are text on the bar; the active tab has a lifted background and a line in the `badge` color under it, and the tab under the pointer is highlighted.
 - A tab shows its position, followed by its name (`2: vim`). The name is, in order: the one set with `Ctrl+Shift+R`, the title set by the running program (OSC 0/2, unless it is a path), or the folder of the active pane's working directory (`~` for the home directory). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.
 
@@ -183,8 +183,8 @@ was last looked at; switching to the tab clears it:
 
 | Marker | Meaning |
 |---|---|
-| Red square, top-right | The tab produced output |
-| Yellow square, top-right | The bell rang |
+| Red dot, right of the name | The tab produced output |
+| Yellow dot, right of the name | The bell rang |
 | Red line along the bottom | A command finished with a non-zero exit code (needs `general.shell_integration` and a shell that emits OSC 133) |
 
 When several apply, the bell wins, then the failed command.
@@ -346,7 +346,7 @@ selection       = "#555753"   # visual selection background
 search_match    = "#c4a000"   # search highlight background
 search_current  = "#cc0000"   # current search match background
 scrollbar       = "#555753"   # scrollbar thumb at live view
-badge           = "#4e9a06"   # active tab badge
+badge           = "#4e9a06"   # active tab accent
 separator       = "#333333"   # pane and bar separator line
 ```
 
