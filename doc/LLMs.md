@@ -24,7 +24,10 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/config/tui_config.rs` | `ConfigPanel`, `Field` — in-process config editor |
 | `src/session/mod.rs` | `SavedSession`, `SavedTab`, `SavedNode` — session persistence save/load |
 | `src/theme/mod.rs` | `ResolvedTheme`, `load_theme()`, `install_bundled_themes()` |
-| `src/theme/themes/*.toml` | 10 bundled theme files embedded via `include_str!` |
+| `src/theme/themes/*.toml` | bundled theme files embedded via `include_str!` |
+| `src/theme/custom.rs` | `create_theme` (`--new-theme`), `ThemeWatch` — mtime watch of the theme file on screen |
+| `src/theme_ops.rs` | `impl App` — `show_theme`, `reload_theme_if_changed`, `reseed_pane_palettes` |
+| `src/terminal/grid_theme.rs` | `impl Grid` — `retheme`: re-color cells, scrollback and saved screen on theme change |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
@@ -330,6 +333,12 @@ Color sources in the renderer:
 - Scrollbar thumb (scrolled / live): `theme.palette[4]` / `theme.scrollbar`
 - Hyperlink underline: `theme.palette[4]`
 - Tab markers (`ui::tabs::TabMark`, inactive tabs only): activity square and failed-command line `theme.palette[1]`, bell square `theme.palette[3]`; REC badge `theme.palette[1]`
+
+Changing the theme at runtime:
+- always go through `App::show_theme(name)` (apply, preview, cancel, scope restore) — it loads the theme, points `App.theme_watch` at its file and calls `reseed_pane_palettes()`
+- `Cell` stores resolved RGB, not palette indices, so `reseed_pane_palettes()` calls `Grid::retheme(&GridColors)`, which maps old default fg/bg and old `palette[i]` to the new ones across cells, scrollback, pen, DECSC and the saved primary screen; colors the old theme did not define are untouched
+- `about_to_wait` calls `reload_theme_if_changed()`; `ThemeWatch::changed` stats the file at most every 500 ms
+- `load_theme` fails on a color that is not `#rrggbb` (never use the lenient `config::parse_hex` for theme fields)
 
 Adding a new theme-driven color: add the field to `ResolvedTheme`,
 add it to `ThemeFile` (optional), provide a palette-derived default in

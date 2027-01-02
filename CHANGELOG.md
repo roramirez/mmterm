@@ -20,14 +20,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - native macOS menu bar (mmterm, Shell, Edit, View, Window) listing the main commands with their `Cmd` shortcuts, plus About, Services, Hide, Minimize and Zoom
 - use the mouse on the tab bar: click a tab to switch to it, double-click to rename it, middle-click to close it, click the `‹` / `›` chevrons or turn the wheel to walk through tabs, and double-click the empty part of the bar for a new tab
 - switch tabs from the command palette: every open tab is listed after the commands, so typing its name or `tab 3` and pressing Enter jumps to it
+- `--new-theme <name>` creates a theme file from the current theme, ready to edit
+- re-apply the active theme to all tabs whenever its file is saved, so a custom theme can be tuned live from an editor
 
 ### Changed
+- a theme file with a malformed color (anything but `#rrggbb`) is rejected with a message naming the field, instead of silently rendering that color as black
 - open a new tab right after the active one instead of at the end of the bar
 - name a tab after the folder of its working directory (`~` for home) when it has no name and the running program set no title; it used to show only its number
 - show the tab position before its name (`2: vim`), so the number used by `Alt+1`..`Alt+9` / `Cmd+1`..`Cmd+9` is always visible
 - shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
 
 ### Fixed
+- changing the theme now re-colors the text already on screen and in scrollback in every tab and pane, instead of only text printed afterwards
+- cancelling the config panel restores the saved theme instead of keeping the one being previewed
 - collapse a config panel section with Space from any of its fields, not only from the first one
 - re-wrap restored session text to the window width; lines saved in a narrower window no longer stay cut after resizing or maximizing, and lines wider than the window are wrapped instead of truncated
 - type spaces in the command palette query; the space bar did nothing, so `new tab` could not be typed
