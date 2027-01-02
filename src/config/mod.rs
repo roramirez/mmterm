@@ -139,6 +139,10 @@ impl Default for TerminalConfig {
 pub struct FontConfig {
     pub family: String,
     pub size: f32,
+    /// Draw operator sequences (`->`, `!=`, `>=`…) with the font's ligature
+    /// glyphs, when the font has them.
+    #[serde(default)]
+    pub ligatures: bool,
 }
 
 fn default_inactive_dim() -> f32 {

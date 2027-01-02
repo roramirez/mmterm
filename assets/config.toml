@@ -3,6 +3,9 @@
 [font]
 family = "Noto Sans Mono"
 size = 16.0
+# Draw operator sequences such as -> => != >= == with the font's ligature
+# glyphs, when the font has them.
+ligatures = false
 
 [window]
 width           = 800

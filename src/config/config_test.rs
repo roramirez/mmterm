@@ -423,3 +423,26 @@ fn tab_position_round_trips_through_toml() {
     let back: Config = toml::from_str(&s).unwrap();
     assert_eq!(back.window.tab_position, "left");
 }
+
+#[test]
+fn ligatures_default_to_off() {
+    assert!(!Config::default().font.ligatures);
+}
+
+#[test]
+fn ligatures_default_applied_when_missing() {
+    // A config written before the option existed still loads, ligatures off.
+    let mut value = toml::Value::try_from(Config::default()).unwrap();
+    value["font"].as_table_mut().unwrap().remove("ligatures");
+    let cfg: Config = value.try_into().unwrap();
+    assert!(!cfg.font.ligatures);
+}
+
+#[test]
+fn ligatures_round_trip_through_toml() {
+    let mut cfg = Config::default();
+    cfg.font.ligatures = true;
+    let s = toml::to_string_pretty(&cfg).unwrap();
+    let back: Config = toml::from_str(&s).unwrap();
+    assert!(back.font.ligatures);
+}

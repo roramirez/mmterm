@@ -117,6 +117,9 @@ pub struct Renderer {
     /// Current display scale. Set by render_ops::redraw() and handle_scale_changed()
     /// before any draw so all chrome math derives physical px from this value.
     pub scale: crate::dpi::Scale,
+    /// Draw operator sequences with the font's ligature glyphs
+    /// (`font.ligatures`). Set by render_ops::redraw() each frame.
+    pub ligatures: bool,
 }
 
 fn apply_bell_flash(
@@ -151,6 +154,7 @@ impl Renderer {
             tab_position: Default::default(),
             hovered_tab: None,
             scale: crate::dpi::Scale::new(1.0),
+            ligatures: false,
         }
     }
 
@@ -325,6 +329,21 @@ impl Renderer {
                 row,
                 bg_alpha,
             );
+            if self.ligatures {
+                self.draw_row_ligatures(
+                    buf,
+                    buf_width,
+                    pane,
+                    mode,
+                    m,
+                    dim_factor,
+                    theme,
+                    sb_len,
+                    selection_range,
+                    row,
+                    bg_alpha,
+                );
+            }
         }
 
         draw_scrollbar(
@@ -959,7 +978,7 @@ fn is_cell_cursor(pane: &PaneView, mode: &InputMode, col: usize, row: usize, gri
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_cell_decorations(
+pub(super) fn draw_cell_decorations(
     buf: &mut [u32],
     buf_width: u32,
     cell: &Cell,

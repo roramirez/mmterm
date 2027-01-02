@@ -113,6 +113,37 @@ vim-style modal input, split panes, and multi-tab sessions.
   the cell; cleared with `\e[55m`.
 - 4 px inner padding on all pane edges so text never touches the border.
 
+### Font Ligatures
+- `font.ligatures = true` (default `false`; **Font Ligatures** in the config panel) draws
+  operator sequences (`->`, `=>`, `!=`, `>=`, `==`, `<=>`, `::`, `&&` …) with the ligature
+  glyphs of the primary font. Takes effect on the next frame, no restart.
+- Display only. The grid, cell widths, cursor movement, selection, copy and search are
+  unchanged: each character keeps its cell, and a substituted glyph is drawn anchored at
+  its cell and clipped to the cells of its run.
+- What is joined is decided by the font: its GSUB `calt` and `liga` features for the
+  default script (`DFLT`, else `latn`) are applied to the run. A font without them, or a
+  sequence the font does not join, is drawn exactly as with the option off.
+- A run is a maximal stretch of neighbouring cells on one row that
+  - hold ASCII punctuation, one column wide, with a visible glyph, and
+  - share foreground, background, bold, italic, dim, reverse, underline, strikethrough,
+    overline, blink, hyperlink, selection state and search-match state.
+  Runs of one cell, and runs longer than 32 cells, are drawn plain.
+- The cursor cell is never part of a run: the terminal cursor of the active pane at live
+  view and the Visual-mode cursor, whatever the blink phase, so text does not change shape
+  as the cursor blinks. A longer sequence is split there (`===` with the cursor on the
+  third `=` shows `==` joined and a plain `=`).
+- Each run is shaped on its own: characters outside it (letters, digits, spaces) are not
+  context, so ligatures that involve letters or digits are not drawn.
+- Supported GSUB lookups: single, ligature, contextual and chained contextual
+  substitution, all formats, with nested lookups. One-to-many, alternate and reverse
+  chaining lookups and lookup flags are ignored; feature variations of variable fonts are
+  not applied.
+- Characters taken from a fallback font are never joined: a run containing a character
+  the primary face lacks is drawn plain.
+- Cost: with the option off the only addition is one boolean test per row. With it on,
+  shaped runs are cached per face by their text and substituted glyphs per
+  `(face, glyph, size)`; the font file is read again on the first run shaped.
+
 ### Input
 - Four modal modes: **Insert** (default), **Normal**, **Visual**, **Search**.
 - Mode cycle: `Ctrl+.` (Insert → Normal → Visual → Insert).
@@ -255,6 +286,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 |---|---|---|---|
 | font | family | string | `"Noto Sans Mono"` |
 | font | size | float | `16.0` |
+| font | ligatures | bool | `false` |
 | window | width | uint | `800` |
 | window | height | uint | `600` |
 | window | title | string | `"mmterm"` |
@@ -847,6 +879,7 @@ End-to-end benchmarks (vtebench, termbench, I/O timing) require a running mmterm
 | `winit 0.30` | Cross-platform window + event loop (X11/Wayland/Cocoa) |
 | `softbuffer 0.4` | Minimal CPU pixel buffer tied to a winit window |
 | `fontdue 0.9` | Pure-Rust glyph rasterization with exact metrics |
+| `ttf-parser 0.25` | Apple Color Emoji strikes; reads the font's GSUB tables for ligatures |
 | `font-kit 0.14` | System font discovery (fontconfig / CoreText) |
 | `vte 0.13` | Correct ANSI/VT parser (same as Alacritty) |
 | `portable-pty 0.8` | Cross-platform PTY abstraction |

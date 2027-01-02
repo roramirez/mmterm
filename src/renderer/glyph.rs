@@ -3,11 +3,15 @@ use font_kit::handle::Handle;
 use font_kit::properties::{Properties, Style, Weight};
 use font_kit::source::SystemSource;
 use fontdue::{Font, FontSettings, Metrics};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::CString;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use freetype::freetype as ft;
 
+use super::ligature::{self, CellGlyph};
 use super::sbix::SbixEmojiRenderer;
 
 #[derive(Hash, PartialEq, Eq, Clone)]
@@ -29,6 +33,73 @@ pub struct GlyphInfo {
     pub _advance: u32,
     /// True when bitmap is RGBA color (e.g. color emoji from FreeType); false for outline glyphs.
     pub color: bool,
+}
+
+/// A glyph rasterized by its index in the font, as ligature substitutions
+/// produce. Unlike a plain cell glyph it may be wider than a cell and start
+/// left of it, so it carries its horizontal offset.
+pub struct LigatureGlyph {
+    pub info: GlyphInfo,
+    /// Pixels from the cell's left edge to the bitmap's left edge.
+    pub xmin: i32,
+}
+
+/// Where a primary face's bytes come from. The rasterizer does not keep them,
+/// so shaping reads them again, and only once ligatures are asked for.
+pub(super) enum FaceSource {
+    Bundled(&'static [u8]),
+    File(PathBuf),
+    Memory(Arc<Vec<u8>>),
+}
+
+impl FaceSource {
+    fn bytes(&self) -> Option<Cow<'static, [u8]>> {
+        match self {
+            Self::Bundled(data) => Some(Cow::Borrowed(data)),
+            Self::File(path) => std::fs::read(path).ok().map(Cow::Owned),
+            Self::Memory(data) => Some(Cow::Owned(data.to_vec())),
+        }
+    }
+}
+
+/// Shaping state of one primary face (regular, bold, italic or bold italic).
+struct LigatureFace {
+    source: FaceSource,
+    /// The face's bytes; `None` until first needed, `Some(None)` when unreadable.
+    data: Option<Option<Cow<'static, [u8]>>>,
+    /// Shaped runs by their text; `None` for a run the font leaves alone.
+    runs: HashMap<String, Option<Arc<[CellGlyph]>>>,
+}
+
+/// Shaped runs remembered per face before the memory is started over.
+const MAX_SHAPED_RUNS: usize = 4096;
+
+impl LigatureFace {
+    fn new(source: FaceSource) -> Self {
+        Self {
+            source,
+            data: None,
+            runs: HashMap::new(),
+        }
+    }
+
+    fn shape(&mut self, text: &str) -> Option<Arc<[CellGlyph]>> {
+        if let Some(known) = self.runs.get(text) {
+            return known.clone();
+        }
+        let source = &self.source;
+        let data = self.data.get_or_insert_with(|| source.bytes());
+        let shaped = data.as_deref().and_then(|bytes| {
+            let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+            let chars: Vec<char> = text.chars().collect();
+            ligature::shape(&face, &chars).map(Arc::from)
+        });
+        if self.runs.len() >= MAX_SHAPED_RUNS {
+            self.runs.clear();
+        }
+        self.runs.insert(text.to_string(), shaped.clone());
+        shaped
+    }
 }
 
 /// Safe wrapper around a FreeType library + face pair for color emoji rendering.
@@ -140,6 +211,15 @@ pub struct GlyphCache {
     /// PNG-strike renderer for Apple Color Emoji (sbix), used when FreeType has none.
     sbix_emoji: Option<SbixEmojiRenderer>,
     cache: HashMap<GlyphKey, GlyphInfo>,
+    /// Shaping state per primary face, indexed by `face_index`.
+    ligature_faces: [LigatureFace; 4],
+    /// Glyphs rasterized by index: `(face_index, glyph, px)`.
+    ligature_glyphs: HashMap<(usize, u16, u32), LigatureGlyph>,
+}
+
+/// Position of a primary face in the per-face ligature tables.
+fn face_index(bold: bool, italic: bool) -> usize {
+    usize::from(bold) | usize::from(italic) << 1
 }
 
 /// macOS text rendering thickens glyph stems slightly ("font smoothing").
@@ -178,14 +258,21 @@ fn make_glyph_outline(m: Metrics, mut bitmap: Vec<u8>) -> GlyphInfo {
 
 impl GlyphCache {
     pub fn new(family: &str) -> Self {
-        let font =
-            load_system_font(family, false, false).unwrap_or_else(|| load_fallback(false, false));
-        let bold_font =
-            load_system_font(family, true, false).unwrap_or_else(|| load_fallback(true, false));
-        let italic_font =
-            load_system_font(family, false, true).unwrap_or_else(|| load_fallback(false, true));
-        let bold_italic_font =
-            load_system_font(family, true, true).unwrap_or_else(|| load_fallback(true, true));
+        let load = |bold: bool, italic: bool| {
+            load_system_font(family, bold, italic).unwrap_or_else(|| load_fallback(bold, italic))
+        };
+        let (font, regular_source) = load(false, false);
+        let (bold_font, bold_source) = load(true, false);
+        let (italic_font, italic_source) = load(false, true);
+        let (bold_italic_font, bold_italic_source) = load(true, true);
+        // Order must match `face_index`.
+        let ligature_faces = [
+            regular_source,
+            bold_source,
+            italic_source,
+            bold_italic_source,
+        ]
+        .map(LigatureFace::new);
         let fallbacks = load_fallback_fonts();
         let ft_emoji = load_color_emoji_renderer();
         let sbix_emoji = if ft_emoji.is_none() {
@@ -202,7 +289,31 @@ impl GlyphCache {
             ft_emoji,
             sbix_emoji,
             cache: HashMap::new(),
+            ligature_faces,
+            ligature_glyphs: HashMap::new(),
         }
+    }
+
+    /// What the primary font's ligature features turn `text` into, one entry
+    /// per character, or `None` when it is drawn as plain characters. Results
+    /// are remembered per face; the font file is read on the first call only.
+    pub fn ligature(&mut self, text: &str, bold: bool, italic: bool) -> Option<Arc<[CellGlyph]>> {
+        self.ligature_faces[face_index(bold, italic)].shape(text)
+    }
+
+    /// The primary font's glyph `glyph`, rasterized by index.
+    pub fn get_indexed(&mut self, glyph: u16, px: f32, bold: bool, italic: bool) -> &LigatureGlyph {
+        let key = (face_index(bold, italic), glyph, px as u32);
+        if !self.ligature_glyphs.contains_key(&key) {
+            let (m, bitmap) = self
+                .select_primary_font(bold, italic)
+                .rasterize_indexed(glyph, px);
+            let xmin = m.xmin;
+            let info = make_glyph_outline(m, bitmap);
+            self.ligature_glyphs
+                .insert(key, LigatureGlyph { info, xmin });
+        }
+        &self.ligature_glyphs[&key]
     }
 
     pub fn get(&mut self, c: char, px: f32, bold: bool, italic: bool) -> &GlyphInfo {
@@ -343,7 +454,7 @@ fn load_sbix_emoji_renderer() -> Option<SbixEmojiRenderer> {
     Some(renderer)
 }
 
-fn load_system_font(family: &str, bold: bool, italic: bool) -> Option<Font> {
+fn load_system_font(family: &str, bold: bool, italic: bool) -> Option<(Font, FaceSource)> {
     let source = SystemSource::new();
     let mut props = Properties::new();
     props.weight = if bold { Weight::BOLD } else { Weight::NORMAL };
@@ -375,6 +486,10 @@ fn load_system_font(family: &str, bold: bool, italic: bool) -> Option<Font> {
         }
     }
 
+    let source = match &handle {
+        Handle::Path { path, .. } => FaceSource::File(path.clone()),
+        Handle::Memory { bytes, .. } => FaceSource::Memory(bytes.clone()),
+    };
     let bytes = font_bytes(handle)?;
     let font = Font::from_bytes(bytes.as_slice(), FontSettings::default()).ok()?;
     log::info!(
@@ -383,7 +498,7 @@ fn load_system_font(family: &str, bold: bool, italic: bool) -> Option<Font> {
         if italic { " italic" } else { "" },
         family
     );
-    Some(font)
+    Some((font, source))
 }
 
 fn font_bytes(handle: Handle) -> Option<Vec<u8>> {
@@ -406,14 +521,16 @@ fn font_from_handle(handle: Handle) -> Option<Font> {
     Font::from_bytes(bytes.as_slice(), settings).ok()
 }
 
-fn load_fallback(bold: bool, italic: bool) -> Font {
+fn load_fallback(bold: bool, italic: bool) -> (Font, FaceSource) {
     let data: &[u8] = match (bold, italic) {
         (true, true) => include_bytes!("../../assets/JetBrainsMono-BoldItalic.ttf"),
         (true, false) => include_bytes!("../../assets/JetBrainsMono-Bold.ttf"),
         (false, true) => include_bytes!("../../assets/JetBrainsMono-Italic.ttf"),
         (false, false) => include_bytes!("../../assets/JetBrainsMono-Regular.ttf"),
     };
-    Font::from_bytes(data, FontSettings::default()).expect("embedded fallback font failed")
+    let font =
+        Font::from_bytes(data, FontSettings::default()).expect("embedded fallback font failed");
+    (font, FaceSource::Bundled(data))
 }
 
 /// Bilinear downscale for RGBA bitmaps. Works in straight-alpha space.

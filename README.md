@@ -159,6 +159,7 @@ Themes, saved sessions and the search history live in the same directory. Paths 
 [font]
 family = "Noto Sans Mono"
 size   = 16.0
+ligatures = false         # draw -> => != >= == … with the font's ligature glyphs
 
 [window]
 width           = 800
@@ -195,6 +196,22 @@ palette    = [ ... ]      # 16-color ANSI palette
 ```
 
 You can also edit settings live with `Ctrl+,`.
+
+### Font ligatures
+
+With `ligatures = true` in `[font]` (or **Font Ligatures** in the `Ctrl+,` panel), operator
+sequences such as `->`, `=>`, `!=`, `>=`, `==`, `<=>` or `::` are drawn with the ligature
+glyphs of your font. It is off by default and only changes how the text is drawn: every
+character still occupies its own cell, and selecting, copying and searching work on the
+characters as typed.
+
+- The font must have ligatures (its OpenType `calt` or `liga` features). The bundled
+  JetBrains Mono does; with a font that has none the option changes nothing.
+- Only runs of ASCII punctuation are joined, and only inside a run of cells that look the
+  same: a change of color or attribute, the edge of a selection or of a search match, and
+  the cell under the cursor all split a sequence, so the characters around the cursor are
+  always shown as typed.
+- Runs longer than 32 characters are drawn plain.
 
 ### Automatic updates
 
