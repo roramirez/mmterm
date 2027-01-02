@@ -15,6 +15,8 @@ use unicode_width::UnicodeWidthChar;
 pub(crate) const STATUS_FONT_LOGICAL: f32 = 13.0;
 const BADGE_PAD_X: u32 = 8;
 // Dark color for text rendered on bright-colored badges (readable on any saturated hue).
+/// Status bar badge shown while the tab sends typed input to all its panes.
+pub(crate) const BROADCAST_LABEL: &str = "ALL PANES";
 const BADGE_FG: u32 = 0xff_11_11_1d;
 
 /// What the status bar should show about updates (passed in by the app each frame).
@@ -111,6 +113,9 @@ pub struct Renderer {
     pub tab_bar_layout: crate::ui::tabs::TabBarLayout,
     /// Top bar or left sidebar. Set by render_ops::redraw() each frame.
     pub tab_position: crate::ui::tabs::TabPosition,
+    /// The active tab sends typed input to all its panes; mirrored from the
+    /// tab each frame and shown as a status bar badge.
+    pub broadcast_input: bool,
     /// Tab under the pointer in the sidebar, if any. Set by the app as the
     /// pointer moves; only the sidebar draws it.
     pub hovered_tab: Option<usize>,
@@ -149,6 +154,7 @@ impl Renderer {
             update_badge_rect: None,
             tab_bar_layout: Default::default(),
             tab_position: Default::default(),
+            broadcast_input: false,
             hovered_tab: None,
             scale: crate::dpi::Scale::new(1.0),
         }
@@ -709,6 +715,18 @@ impl Renderer {
         // Left-cluster secondary indicators — laid out with a running x cursor so
         // REC / bell / prompt / exit-code badges never overlap.
         let mut left_x = badge_x + badge_w + 8;
+
+        // Show the ALL PANES badge while typed input goes to every pane of the tab.
+        if self.broadcast_input {
+            let all_label = BROADCAST_LABEL;
+            let all_w = all_label.len() as u32 * char_w + badge_pad * 2;
+            let all_color = color_u32(theme.palette[3]);
+            self.draw_status_badge(
+                buf, width, height, left_x, badge_y, all_w, badge_h, all_label, all_color,
+                badge_fg, char_w, px, badge_pad,
+            );
+            left_x += all_w + 4;
+        }
 
         // Show ● REC badge when session logging is active.
         if is_logging {

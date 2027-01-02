@@ -33,6 +33,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/theme_ops.rs` | `impl App` — `show_theme`, `reload_theme_if_changed`, `reseed_pane_palettes` |
 | `src/terminal/grid_theme.rs` | `impl Grid` — `retheme`: re-color cells, scrollback and saved screen on theme change |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
+| `src/input/broadcast.rs` | `input_targets` — which panes of a tab receive typed input (broadcast input) |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
 | `src/input/drop.rs` | dropped files: `shell_quote_bytes`, `quote_path`, `drop_target` (pure) and `App::handle_dropped_file` |
@@ -139,6 +140,14 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - When zoomed, `redraw()` builds a single `PaneView` at `[0, TAB_BAR_H, w, h - TAB_BAR_H - STATUS_BAR_H]` instead of iterating the layout tree; separators are suppressed
 - `do_split` and `do_close_pane` set `zoomed = false` before acting — layout is never modified
 - Mouse hit-testing (`pane_at_pixel`, `pixel_to_cell`) uses the original layout rects while zoomed; cell coordinates may be slightly off in zoomed mode
+
+## Broadcast Input (implemented)
+
+- `TabState.broadcast_input: bool` — session-only flag, never persisted; `Ctrl+W b` → `Action::ToggleBroadcastInput` (also in the command palette and the macOS Shell menu)
+- `input::broadcast::input_targets(broadcast, active, panes) -> Vec<usize>` is pure: the active pane, or every pane of the tab when the flag is on
+- only typed input goes through it: `App::do_send_to_pty` (keys, passthrough keys) and `App::write_paste` (paste, middle-click paste, confirmed multi-line paste), both in `src/input_ops.rs`; each pane gets the paste encoded for its own bracketed-paste state
+- mouse reports, focus reports, alternate-scroll keys, dropped paths, session startup commands and parser responses write to their own pane with `pty.write_input` directly — do not route them through `input_targets`
+- `Renderer.broadcast_input` is mirrored from the active tab each frame; `draw_status_bar` draws the `ALL PANES` badge (`BROADCAST_LABEL`, `theme.palette[3]`) after the mode badge
 
 ## Session Persistence (implemented)
 
@@ -251,7 +260,7 @@ pub enum Action {
     VisualWordForward, VisualWordBackward, VisualWordEnd,
     VisualYankLine,
     VisualBoundaryUp(usize), VisualBoundaryDown(usize),
-    ZoomPane,
+    ZoomPane, ToggleBroadcastInput,
     Quit, QuitSaveSession, QuitNoSave, None,
 }
 ```

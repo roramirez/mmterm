@@ -1785,3 +1785,73 @@ fn mode_style_reports_v_line_for_linewise_visual() {
     assert_eq!(linewise_label, "V-LINE");
     assert_eq!(charwise_color, linewise_color);
 }
+
+// ── broadcast input badge ────────────────────────────────────────────────────
+
+fn status_bar_pixels(r: &mut Renderer, mode: &InputMode) -> Vec<u32> {
+    let mut buf = vec![0u32; 800 * 600];
+    let theme = default_theme();
+    r.draw(
+        &mut buf,
+        800,
+        600,
+        &[],
+        &[],
+        mode,
+        false,
+        &[("t".to_string(), true, TabMark::None)],
+        0,
+        0,
+        false,
+        None,
+        None,
+        0.55,
+        None,
+        false,
+        false,
+        ShellState::Unknown,
+        None,
+        &theme,
+        None,
+        None,
+        1.0,
+    );
+    let bar_start = (600 - r.scale.chrome(crate::ui::layout::STATUS_BAR_H)) as usize * 800;
+    buf[bar_start..].to_vec()
+}
+
+#[test]
+fn broadcast_input_paints_a_badge_in_the_status_bar() {
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let badge = color_u32(theme.palette[3]);
+    let off = status_bar_pixels(&mut r, &InputMode::Insert);
+    assert!(!off.contains(&badge));
+    r.broadcast_input = true;
+    let on = status_bar_pixels(&mut r, &InputMode::Insert);
+    assert!(on.contains(&badge));
+}
+
+#[test]
+fn broadcast_input_badge_shows_in_every_terminal_mode() {
+    let mut r = make_renderer();
+    r.broadcast_input = true;
+    let theme = default_theme();
+    let badge = color_u32(theme.palette[3]);
+    let visual = InputMode::Visual {
+        start_col: 0,
+        start_row: 0,
+        cur_col: 0,
+        cur_row: 0,
+        anchored: false,
+        linewise: false,
+    };
+    for mode in [InputMode::Insert, InputMode::Normal, visual] {
+        assert!(status_bar_pixels(&mut r, &mode).contains(&badge));
+    }
+}
+
+#[test]
+fn broadcast_label_is_ascii_so_its_width_is_its_length() {
+    assert!(crate::renderer::text::BROADCAST_LABEL.is_ascii());
+}

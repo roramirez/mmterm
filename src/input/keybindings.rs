@@ -55,6 +55,8 @@ pub enum Action {
     ClearScrollback,
     ToggleLog,
     TogglePassthrough,
+    /// Toggle sending typed input to every pane of the active tab.
+    ToggleBroadcastInput,
     OpenCommandPalette,
     ResizePaneRight,
     ResizePaneLeft,
@@ -467,6 +469,7 @@ pub(crate) fn ctrl_w_action(key: &Key) -> Action {
                 "v" => Action::SplitH,
                 "s" => Action::SplitV,
                 "a" => Action::AutoSplit,
+                "b" => Action::ToggleBroadcastInput,
                 "h" => Action::FocusLeft,
                 "l" => Action::FocusRight,
                 "k" => Action::FocusUp,

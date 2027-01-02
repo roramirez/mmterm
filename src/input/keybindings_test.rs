@@ -29,6 +29,50 @@ fn ctrl_w_a_auto_splits() {
 }
 
 #[test]
+fn ctrl_w_b_toggles_broadcast_input() {
+    assert!(matches!(
+        ctrl_w_action(&char_key("b")),
+        Action::ToggleBroadcastInput
+    ));
+    // Shift (or Caps Lock) gives an uppercase letter; the chord is the same.
+    assert!(matches!(
+        ctrl_w_action(&char_key("B")),
+        Action::ToggleBroadcastInput
+    ));
+}
+
+#[test]
+fn b_outside_the_ctrl_w_chord_never_toggles_broadcast_input() {
+    let modes = [insert(), normal(), visual(), screenshot_mode()];
+    for mode in &modes {
+        for (ctrl, shift, alt) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+            (true, true, false),
+            (true, false, true),
+            (false, true, true),
+            (true, true, true),
+        ] {
+            for key in ["b", "B"] {
+                let a = handle_key_inner(&char_key(key), ctrl, shift, alt, mode, 80, 24, false);
+                assert!(
+                    !matches!(a, Action::ToggleBroadcastInput),
+                    "{key} ctrl={ctrl} shift={shift} alt={alt} in {mode:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ctrl_b_still_toggles_passthrough() {
+    let a = handle_key_inner(&char_key("b"), true, false, false, &insert(), 80, 24, false);
+    assert!(matches!(a, Action::TogglePassthrough));
+}
+
+#[test]
 fn ctrl_w_h_focuses_left() {
     assert!(matches!(ctrl_w_action(&char_key("h")), Action::FocusLeft));
 }

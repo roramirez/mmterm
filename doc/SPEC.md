@@ -382,7 +382,7 @@ theme files.
 ### Status Bar
 
 The status bar (22 px, bottom of window) shows:
-- **Left** — current input mode badge (`INSERT` / `INSERT PASS` / `NORMAL` / `VISUAL` / `SEARCH`); `INSERT PASS` indicates passthrough mode is active.
+- **Left** — current input mode badge (`INSERT` / `INSERT PASS` / `NORMAL` / `VISUAL` / `SEARCH`); `INSERT PASS` indicates passthrough mode is active. An `ALL PANES` badge follows it while the tab broadcasts its input (see Broadcast Input).
 - **Center** — active pane OSC title (set via `\e]0;title\e\\` or `\e]2;...`);
   suppressed during Search mode (which shows the query and match count instead).
 - **Right** — configurable segments via `[status_bar] right` in config.
@@ -679,6 +679,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `Ctrl+W w` | Cycle focus to next pane |
 | `Ctrl+W q` | Close active pane |
 | `Ctrl+W z` | Toggle pane zoom (full-window focus) |
+| `Ctrl+W b` | Toggle broadcast input (see below) |
 | `Ctrl+W p` | Enter screenshot mode |
 | `Ctrl+Shift+←/→` | Resize active pane horizontally (5% step) |
 | `Ctrl+Shift+↑/↓` | Resize active pane vertically (5% step) |
@@ -759,6 +760,35 @@ tmux, another terminal multiplexer).
 `tab.passthrough` before the normal dispatch path. If active, `Ctrl+B` clears
 the flag; all other pressed events are encoded by `handle_key_passthrough`
 (Insert-mode encoding, bypassing global shortcuts) and sent to the PTY.
+
+### Broadcast Input
+
+Broadcast input sends what the user types to every pane of the active tab
+instead of only the focused one, to run the same commands in several panes at
+once.
+
+| Key | Action |
+|---|---|
+| `Ctrl+W b` | Toggle broadcast input on / off |
+
+It is also in the command palette (`Broadcast Input to Panes`) and, on macOS,
+in the **Shell** menu.
+
+**Behaviour:**
+- While it is on the status bar shows an `ALL PANES` badge next to the mode badge, in every mode.
+- Broadcast: keys that go to the PTY (Insert mode, with or without passthrough) and pastes (`Ctrl+Shift+V`, middle click, and a multi-line paste once confirmed). A paste is wrapped in bracketed-paste markers per pane, according to what each pane's program asked for.
+- Not broadcast, always sent to their own pane only: mouse reports, focus reports, wheel movement (including the cursor keys sent for the alternate screen), dropped file paths and answers to terminal queries.
+- Keys are encoded once, for the focused pane (for example its cursor-key mode), and the same bytes are written to all panes.
+- Every pane of the tab receives the input, including panes hidden by pane zoom. Panes created while it is on are included; panes in other tabs never are.
+- mmterm's own commands (splits, focus, scrolling, Normal / Visual mode, search) still act on the focused pane only.
+- The state is per tab and session-only: it starts off, turns off nothing else, and is never written to the config or the session file. The flag lives on `TabState.broadcast_input`.
+- With passthrough on, `Ctrl+W b` is forwarded to the program like every other key; toggle it before entering passthrough, or from the macOS menu.
+
+**Implementation:** `input::broadcast::input_targets(broadcast, active, panes)`
+(pure) returns the pane ids that receive typed input. `App::input_targets`
+applies it to the active tab; `App::do_send_to_pty` and `App::write_paste`
+(`src/input_ops.rs`) write to each of them. Everything else writes to its pane
+directly and never goes through that function.
 
 ---
 

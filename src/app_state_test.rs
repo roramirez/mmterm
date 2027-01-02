@@ -2048,3 +2048,37 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Broadcast input ───────────────────────────────────────────────────────
+
+#[test]
+fn dispatch_toggle_broadcast_input_flips_the_tab_flag() {
+    let mut s = make_state_with_tabs(1);
+    assert!(!s.tab().broadcast_input);
+    let effects = s.dispatch_action(Action::ToggleBroadcastInput);
+    assert!(s.tab().broadcast_input);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Redraw)));
+    s.dispatch_action(Action::ToggleBroadcastInput);
+    assert!(!s.tab().broadcast_input);
+}
+
+#[test]
+fn broadcast_input_is_per_tab() {
+    let mut s = make_state_with_tabs(2);
+    s.active_tab = 0;
+    s.dispatch_action(Action::ToggleBroadcastInput);
+    assert!(s.tabs[0].broadcast_input);
+    assert!(!s.tabs[1].broadcast_input);
+}
+
+#[test]
+fn toggling_broadcast_input_leaves_mode_zoom_and_passthrough_alone() {
+    let mut s = make_state_with_tabs(1);
+    s.tab_mut().zoomed = true;
+    s.tab_mut().passthrough = true;
+    s.set_mode(InputMode::Normal);
+    s.dispatch_action(Action::ToggleBroadcastInput);
+    assert!(s.tab().zoomed);
+    assert!(s.tab().passthrough);
+    assert!(matches!(s.mode(), InputMode::Normal));
+}

@@ -53,6 +53,9 @@ pub struct TabState {
     pub bell_flash_until: Option<Instant>,
     pub bell_cooldown_until: Option<Instant>,
     pub passthrough: bool,
+    /// Typed input (keys and pastes) goes to every pane of the tab instead of
+    /// only the focused one. Session-only, never persisted.
+    pub broadcast_input: bool,
     /// Per-tab input mode (Normal/Insert/Visual/…). Session-only, never persisted.
     pub mode: InputMode,
 }
@@ -901,6 +904,13 @@ impl AppState {
                 vec![AppEffect::Redraw]
             }
 
+            // ── Broadcast input ──────────────────────────────────────────────
+            Action::ToggleBroadcastInput => {
+                let tab = self.tab_mut();
+                tab.broadcast_input = !tab.broadcast_input;
+                vec![AppEffect::Redraw]
+            }
+
             // ── Logging ──────────────────────────────────────────────────────
             Action::ToggleLog => vec![AppEffect::ToggleLog],
 
@@ -1219,6 +1229,7 @@ impl AppState {
             bell_flash_until: None,
             bell_cooldown_until: None,
             passthrough: false,
+            broadcast_input: false,
             mode: InputMode::Insert,
         });
         self.active_tab = self.tabs.len() - 1;
