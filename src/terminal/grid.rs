@@ -1,4 +1,4 @@
-use super::sixel::SixelImage;
+use super::image::{CellPx, GridImage};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -247,9 +247,12 @@ pub struct Grid {
     pub focus_report: bool,
     // DECAWM (?7): autowrap — when false, chars at the right margin overwrite instead of wrapping
     pub autowrap: bool,
-    // Sixel images anchored to live-grid cell coordinates; cleared on clear_screen
-    // and alternate-screen transitions.
-    pub images: Vec<SixelImage>,
+    // Images (sixel, OSC 1337 File) anchored to live-grid cell coordinates. They
+    // move with whole-screen scrolls and are cleared on clear_screen and
+    // alternate-screen transitions. See `terminal/image.rs`.
+    pub images: Vec<GridImage>,
+    // Cell size in pixels, stored by the main thread; sizes images in cells.
+    pub cell_px: CellPx,
     // OSC 133 shell integration state machine
     pub shell_state: ShellState,
     // Last command exit code from OSC 133 ; D ; <code>
@@ -351,6 +354,7 @@ impl Grid {
             focus_report: false,
             autowrap: true,
             images: Vec::new(),
+            cell_px: CellPx::default(),
             shell_state: ShellState::Unknown,
             last_exit_code: None,
             pending_command_exit: None,
@@ -777,6 +781,9 @@ impl Grid {
                 *cell = blank.clone();
             }
         }
+        if !self.images.is_empty() && top == 0 && bot == self.max_row() {
+            self.scroll_images(-(n.min(isize::MAX as usize) as isize));
+        }
     }
 
     pub fn scroll_down(&mut self, n: usize) {
@@ -789,6 +796,9 @@ impl Grid {
             self.cells[top * cols..(bot + 1) * cols].rotate_right(cols);
             // Clear the top row (now holds stale content after rotation).
             self.cells[top * cols..(top + 1) * cols].fill(blank.clone());
+        }
+        if !self.images.is_empty() && top == 0 && bot == self.max_row() {
+            self.scroll_images(n.min(isize::MAX as usize) as isize);
         }
     }
 
@@ -975,6 +985,7 @@ impl Grid {
         self.scrollback.clear();
         self.scrollback_wrapped.clear();
         self.row_wrapped = vec![false; self.rows];
+        self.images.clear();
 
         self.cursor_col = 0;
         self.cursor_row = 0;

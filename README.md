@@ -17,6 +17,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **Themes** — 11 built-in themes (including `ereader`, a warm parchment/sepia theme for long sessions, and `totoro`, a Studio Ghibli–inspired forest-night theme); custom themes via `~/.config/mmterm/themes/`; each named scope remembers its own theme independently of the global config
 - **OSC 8 hyperlinks** — clickable URLs rendered in the terminal; hovering a link shows its full URL in the status bar; inside apps that grab the mouse (vim, tmux, Claude Code) hold `Shift` to click links and select text
 - **OSC 52 clipboard sync** — copy/paste over SSH without extra tools
+- **Inline images** — PNG and JPEG pictures sent with `OSC 1337 ; File=…` (`inline=1`) are drawn in the pane and scroll with the text; `width` / `height` in cells, pixels or percent. Try `printf '\033]1337;File=inline=1:%s\a\n' "$(base64 < picture.png | tr -d '\n')"`
 - **Drop files** — drag files or folders from Finder (or a Linux file manager) onto the window to type their shell-quoted paths at the prompt; nothing is run
 - **Focus reporting** — `?1004h/l` sends `\e[I`/`\e[O` on window, tab, and pane focus changes; neovim `autoread` and tmux work correctly
 - **Alternate scroll** — the mouse wheel scrolls `less`, `man` and other full-screen pagers by sending cursor keys (`?1007`, on by default); `Shift`+wheel scrolls mmterm's own view

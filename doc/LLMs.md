@@ -17,6 +17,9 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/terminal/grid.rs` | `Grid`, `Cell`, `Color` — VT cell grid + scrollback |
 | `src/terminal/grid_persist.rs` | `impl Grid` — `scrollback_as_text`, `restore_screen`; plain-text save/restore for session persistence |
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
+| `src/terminal/image.rs` | `GridImage`, `CellPx`; `impl Grid` — `place_image`, `place_image_at_cursor`, `scroll_images`: image storage shared by all image protocols |
+| `src/terminal/sixel.rs` | `SixelDecoder` — DCS sixel → `GridImage` |
+| `src/terminal/inline_image.rs` | `OSC 1337 ; File=` inline images: `parse_request`, `resolve_size`, `decode`, `scale` (pure), `osc_inline_image` |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
 | `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization |
 | `src/renderer/top_tabs.rs` | `impl Renderer` — `draw_tab_bar`: the tabs as a bar along the top (default) |
@@ -167,6 +170,18 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - Renderer draws cells with a non-None URL with blue underline (`#89b4fa`)
 - `App.hovered_url: Option<String>` — updated on `CursorMoved`; cursor switches to `Pointer` when hovering a link
 - Left-click on a linked cell opens the URL via `xdg-open` (Linux) / `open` (macOS)
+
+## Images (implemented)
+
+- `Grid.images: Vec<GridImage>` (`src/terminal/image.rs`) holds every image on screen, whatever protocol sent it: RGBA pixels at their displayed size, anchored at `(col, row)`; `row` is `isize` and goes negative while the top of the image is scrolled off
+- add an image only through `Grid::place_image` (keeps at most `MAX_IMAGES` and `MAX_IMAGE_BYTES`, dropping the oldest; `images_to_drop` is pure) or `Grid::place_image_at_cursor` (anchors at the cursor, opens the rows with `advance_row`, leaves the cursor on the last row right of the image)
+- `Grid::scroll_images(delta)` is called by `scroll_up` / `scroll_down` when the region is the whole screen; an image with no row left on screen is dropped (nothing is kept in scrollback). `clear_screen`, alternate-screen transitions and reset clear `images`
+- `Grid.cell_px: CellPx` is the cell size in pixels, an atomic the main thread stores through a grid *read* guard (`spawn_pane_into`, `sync_pane_sizes_tab`) and the parser thread reads; `(8, 16)` until set (tests)
+- sixel: `SixelDecoder::finish` → `place_image` at the cursor of the DCS hook; no cursor advance
+- `OSC 1337 ; File=…` (`src/terminal/inline_image.rs`): vte splits the OSC at `;`, so `parse_request(params)` reads `["1337", "File=k=v", …, "k=v:<base64>"]` into `FileArgs` + payload; `inline=1` required (no download to disk, ever); `decode` accepts PNG and JPEG only, checks `MAX_PAYLOAD_BYTES` and, from the header, `MAX_SOURCE_PIXELS`; `resolve_size(args, natural, PaneSize)` → pixels (cells / `px` / `%` / auto, `preserveAspectRatio`, capped to the pane width and `MAX_DISPLAY_DIM`); `scale` is bilinear (`image::imageops`)
+- OSC buffer: `vte` is built without default features, so the OSC string is a growable `Vec` with no size limit of its own — the whole sequence is buffered before `osc_dispatch`, and the payload cap is applied there. vte keeps only 16 `;`-separated params; a request with more loses its payload and is ignored
+- decoding and scaling run on the parser thread inside the grid write lock
+- renderer: `draw_images` (`src/renderer/text.rs`) blits at live view only (`scroll_offset == 0`), clipped to the pane; `image_rows_above` skips the rows above the pane's top
 
 ## Core Types (abbreviated)
 

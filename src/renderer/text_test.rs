@@ -1595,14 +1595,14 @@ fn pane_padding_grid_size_accounts_for_both_sides() {
 
 #[test]
 fn draw_pane_with_sixel_image_does_not_panic() {
-    use crate::terminal::sixel::SixelImage;
+    use crate::terminal::image::GridImage;
     let mut r = make_renderer();
     let m = r.make_metrics(Physical(16.0));
     let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
     let mut grid = make_grid(cols, rows);
     // 2×6 red image at cell (0, 0)
     let pixels = vec![255u8, 0, 0, 255].repeat(2 * 6);
-    grid.images.push(SixelImage {
+    grid.images.push(GridImage {
         col: 0,
         row: 0,
         width: 2,
@@ -1615,14 +1615,14 @@ fn draw_pane_with_sixel_image_does_not_panic() {
 
 #[test]
 fn draw_pane_sixel_image_wider_than_pane_does_not_panic() {
-    use crate::terminal::sixel::SixelImage;
+    use crate::terminal::image::GridImage;
     let mut r = make_renderer();
     let m = r.make_metrics(Physical(16.0));
     let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
     let mut grid = make_grid(cols, rows);
     // Image deliberately wider than the pane (9000 pixels)
     let pixels = vec![255u8, 0, 0, 128].repeat(9000);
-    grid.images.push(SixelImage {
+    grid.images.push(GridImage {
         col: 0,
         row: 0,
         width: 9000,
@@ -1635,12 +1635,12 @@ fn draw_pane_sixel_image_wider_than_pane_does_not_panic() {
 
 #[test]
 fn draw_pane_sixel_image_scrolled_up_not_drawn() {
-    use crate::terminal::sixel::SixelImage;
+    use crate::terminal::image::GridImage;
     let mut r = make_renderer();
     let m = r.make_metrics(Physical(16.0));
     let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
     let mut grid = make_grid(cols, rows);
-    grid.images.push(SixelImage {
+    grid.images.push(GridImage {
         col: 0,
         row: 0,
         width: 4,
@@ -1676,14 +1676,14 @@ fn status_font_px_scales() {
 #[test]
 fn draw_pane_sixel_transparent_pixels_preserved() {
     // Transparent pixels (alpha=0) must not overwrite the background.
-    use crate::terminal::sixel::SixelImage;
+    use crate::terminal::image::GridImage;
     let mut r = make_renderer();
     let m = r.make_metrics(Physical(16.0));
     let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
     let mut grid = make_grid(cols, rows);
     // Fully transparent image
     let pixels = vec![255u8, 0, 0, 0].repeat(4 * 6);
-    grid.images.push(SixelImage {
+    grid.images.push(GridImage {
         col: 0,
         row: 0,
         width: 4,
@@ -1784,4 +1784,37 @@ fn mode_style_reports_v_line_for_linewise_visual() {
     assert_eq!(charwise_label, "VISUAL");
     assert_eq!(linewise_label, "V-LINE");
     assert_eq!(charwise_color, linewise_color);
+}
+
+#[test]
+fn image_rows_above_the_pane() {
+    use super::image_rows_above;
+    assert_eq!(image_rows_above(30, 22, 10), 0, "starts inside the pane");
+    assert_eq!(image_rows_above(22, 22, 10), 0);
+    assert_eq!(image_rows_above(18, 22, 10), 4);
+    assert_eq!(image_rows_above(-5, 22, 100), 27);
+    assert_eq!(image_rows_above(-500, 22, 10), 10, "entirely above");
+    assert_eq!(image_rows_above(i64::MIN / 2, u32::MAX, u32::MAX), u32::MAX);
+}
+
+#[test]
+fn draw_pane_image_partly_scrolled_off_the_top_is_clipped() {
+    use crate::terminal::image::GridImage;
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
+    let mut grid = make_grid(cols, rows);
+    // Three cells tall, its first two rows above the pane; and one far above.
+    let h = m.cell_height * 3;
+    for row in [-2isize, -100_000] {
+        grid.images.push(GridImage {
+            col: 0,
+            row,
+            width: 4,
+            height: h,
+            pixels: vec![255, 0, 0, 255].repeat((4 * h) as usize),
+        });
+    }
+    let pane = make_pane(&grid, &m);
+    do_draw(&mut r, &[pane], &InputMode::Insert);
 }

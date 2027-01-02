@@ -1,18 +1,7 @@
+use super::image::GridImage;
+
 /// Maximum image dimension (pixels) in each axis to bound memory use.
 const MAX_DIM: u32 = 4096;
-
-/// Decoded sixel image anchored to a grid cell position.
-#[derive(Clone, Debug)]
-pub struct SixelImage {
-    /// Grid column at which the image was emitted (cursor_col at DCS hook time).
-    pub col: usize,
-    /// Grid row at which the image was emitted (cursor_row at DCS hook time).
-    pub row: usize,
-    pub width: u32,
-    pub height: u32,
-    /// RGBA pixel data, row-major, 4 bytes per pixel.
-    pub pixels: Vec<u8>,
-}
 
 /// 256-entry ARGB palette with DEC VT300 default colors.
 struct Palette([u32; 256]);
@@ -296,11 +285,11 @@ impl SixelDecoder {
 
     /// Finalise decoding and return the image.  Returns `None` if no pixels
     /// were decoded (e.g. the DCS sequence contained no sixel data bytes).
-    pub fn finish(self) -> Option<SixelImage> {
+    pub fn finish(self) -> Option<GridImage> {
         if self.width == 0 || self.height == 0 {
             return None;
         }
-        Some(SixelImage {
+        Some(GridImage {
             col: 0,
             row: 0,
             width: self.width,

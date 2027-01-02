@@ -587,6 +587,57 @@ is executed: no newline is sent.
   palette / screenshot prompt is open.
 - `window.paste_confirm_lines` does not apply to a dropped path.
 
+### Inline Images
+A program shows a picture in the pane by writing
+
+```
+OSC 1337 ; File=<key>=<value>;<key>=<value>… : <base64 of the image file> ST
+```
+
+(`OSC` is `ESC ]`, `ST` is `BEL` or `ESC \`). From a shell:
+
+```sh
+printf '\033]1337;File=inline=1;width=40:%s\a\n' "$(base64 < picture.png | tr -d '\n')"
+```
+
+- **Formats**: PNG and JPEG, recognised from the file's first bytes. Anything
+  else (GIF, WebP, SVG, PDF, …) is ignored. Animation is not supported.
+- **Arguments**
+  - `inline=1` is required. Without it, or with any other value, the sequence
+    asks for a file download: mmterm never writes a received file to disk and
+    ignores the sequence.
+  - `width=` / `height=`: `N` (character cells), `Npx` (framebuffer pixels),
+    `N%` (of the pane's width / height) or `auto` (default). A value that
+    cannot be read, or zero, counts as `auto`.
+  - `preserveAspectRatio=0` stretches the image to the box when both `width`
+    and `height` are given; any other value (default `1`) keeps proportions.
+  - Other keys (`name`, `size`, `type`, …) are accepted and ignored.
+- **Size** (`resolve_size` in `src/terminal/inline_image.rs`)
+  - both `auto`: the image's own size in pixels (no HiDPI scaling);
+  - one given: the other follows the image's proportions;
+  - both given: the largest size with the image's proportions that fits the
+    box, or exactly the box with `preserveAspectRatio=0`;
+  - the result is then shrunk, if needed, to the pane's width and to 4096 px
+    per axis. Images smaller than the requested size are enlarged.
+- **Placement**: the top-left corner goes at the cursor. The image covers
+  `ceil(height / cell height)` rows; they are opened with line feeds, so at
+  the bottom of the screen the text scrolls up and the image with it. The
+  cursor ends on the image's last row, in the column right of the image.
+- **Lifetime**: images (sixel ones too) move with the text when the whole
+  screen scrolls and are dropped once no row of them is left on screen: they
+  are not kept in the scrollback, and are hidden while the view is scrolled
+  back. Clearing the screen (`CSI 2 J`), entering or leaving the alternate
+  screen and a reset remove them. A pane keeps at most 64 images and 256 MiB of
+  image pixels; beyond that the oldest are dropped.
+- **Limits**: base64 payload up to 16 MiB (about 12 MiB of file); source image
+  up to 16 777 216 pixels (4096 × 4096), checked from the file header before
+  decoding. Over a limit, or with broken data, the sequence is ignored.
+- **Not supported**: the multipart form (`MultipartFile` / `FilePart` /
+  `FileEnd`); requests with more than 15 arguments (the OSC parser keeps 16
+  `;`-separated fields); images inside a scroll region that is not the whole
+  screen do not move with it; text written over an image does not erase it;
+  an image is not rescaled when the font size changes or the pane is resized.
+
 ### Debug Logging
 
 `mmterm --debug` activates `DEBUG`-level logging and writes all output to
@@ -852,6 +903,7 @@ End-to-end benchmarks (vtebench, termbench, I/O timing) require a running mmterm
 | `portable-pty 0.8` | Cross-platform PTY abstraction |
 | `crossbeam-channel` | MPSC channel between PTY thread and render loop |
 | `arboard 3` | Clipboard read/write for bracketed paste |
+| `image 0.25` (`png`, `jpeg`) | Window icon; PNG / JPEG decoding and scaling for inline images |
 | `toml + serde` | Config file serialization |
 | `dirs-next 2` | XDG / platform config directory lookup |
 | `anyhow 1` | Error propagation in startup paths |
