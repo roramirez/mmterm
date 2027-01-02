@@ -658,12 +658,12 @@ impl Renderer {
         let status_h = self.scale.chrome(STATUS_BAR_H);
         let badge_pad = self.scale.chrome(BADGE_PAD_X);
         let bar_y = height.saturating_sub(status_h);
-        let bar_bg = dim_color(color_u32(theme.background), 0.85);
-        let sep_color = color_u32(theme.separator);
+        // Same colors as the tabs, so the chrome reads as one piece.
+        let colors = super::tab_style::TabColors::new(theme);
 
-        fill_rect(buf, width, 0, bar_y, width, height - bar_y, bar_bg);
+        fill_rect(buf, width, 0, bar_y, width, height - bar_y, colors.bg);
         if bar_y > 0 {
-            fill_rect(buf, width, 0, bar_y, width, 1, sep_color);
+            fill_rect(buf, width, 0, bar_y, width, 1, colors.separator);
         }
 
         let (label, badge_color) = mode_style(mode, passthrough, theme);
@@ -674,6 +674,11 @@ impl Renderer {
         let badge_h = status_h - 4;
         let badge_x = 8u32;
         let badge_y = bar_y + 2;
+        // Plain text (not the badges' labels) is drawn by `draw_str`: it steps
+        // by the pen advance, and sits centred on its cap height in the bar.
+        let adv = self.str_advance(px, false).max(1);
+        let cap_h = self.glyphs.metrics('M', px, false).height as u32;
+        let text_y = bar_y + status_h.saturating_sub(cap_h) / 2;
 
         self.draw_status_badge(
             buf,
@@ -691,21 +696,6 @@ impl Renderer {
             badge_pad,
         );
 
-        // Show search query and match count next to the badge.
-        self.draw_search_info(
-            buf,
-            width,
-            height,
-            mode,
-            search_total,
-            search_current,
-            search_case_insensitive,
-            badge_x + badge_w + 10,
-            badge_y + 2,
-            px,
-            color_u32(theme.palette[15]),
-        );
-
         // Left-cluster secondary indicators — laid out with a running x cursor so
         // REC / bell / prompt / exit-code badges never overlap.
         let mut left_x = badge_x + badge_w + 8;
@@ -713,7 +703,7 @@ impl Renderer {
         // Show ● REC badge when session logging is active.
         if is_logging {
             let rec_label = "\u{25cf} REC";
-            let rec_w = rec_label.len() as u32 * char_w + badge_pad * 2;
+            let rec_w = rec_label.chars().count() as u32 * char_w + badge_pad * 2;
             let rec_color = color_u32(theme.palette[1]); // red/pink
             self.draw_status_badge(
                 buf, width, height, left_x, badge_y, rec_w, badge_h, rec_label, rec_color,
@@ -729,7 +719,7 @@ impl Renderer {
                 width,
                 height,
                 left_x,
-                badge_y + 2,
+                text_y,
                 "\u{25cf}",
                 px,
                 false,
@@ -745,7 +735,7 @@ impl Renderer {
                 width,
                 height,
                 left_x,
-                badge_y + 2,
+                text_y,
                 "\u{203a}",
                 px,
                 false,
@@ -776,7 +766,23 @@ impl Renderer {
                 px,
                 badge_pad,
             );
+            left_x += ecode_w + 4;
         }
+
+        // Search query and match count, right of whatever indicators are up.
+        self.draw_search_info(
+            buf,
+            width,
+            height,
+            mode,
+            search_total,
+            search_current,
+            search_case_insensitive,
+            left_x + 2,
+            text_y,
+            px,
+            colors.name_active,
+        );
 
         // Show the hovered link's URL centered in the status bar when hovering a
         // link; otherwise fall back to the pane OSC title (both suppressed during
@@ -787,24 +793,15 @@ impl Renderer {
             height,
             mode,
             hovered_url.or(pane_title),
-            badge_y,
-            char_w,
+            text_y,
+            adv,
             px,
-            color_u32(theme.palette[8]),
+            colors.name,
         );
 
-        // Show right-aligned status bar segments (pwd, date, etc.).
-        self.draw_right_status(
-            buf,
-            width,
-            height,
-            right_text,
-            badge_y,
-            char_w,
-            px,
-            color_u32(theme.palette[8]),
-        );
-
+        // The update badge sits at the right end; the status text ends left
+        // of it.
+        let mut right_edge = width.saturating_sub(10);
         self.update_badge_rect = None;
         if let Some(badge) = update_badge {
             let (text, color) = match badge {
@@ -820,7 +817,21 @@ impl Renderer {
                 badge_pad,
             );
             self.update_badge_rect = Some([x, badge_y, w, badge_h]);
+            right_edge = x.saturating_sub(8);
         }
+
+        // Show right-aligned status bar segments (pwd, date, etc.).
+        self.draw_right_status(
+            buf,
+            width,
+            height,
+            right_text,
+            right_edge,
+            text_y,
+            adv,
+            px,
+            colors.name,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -864,7 +875,7 @@ impl Renderer {
         height: u32,
         mode: &InputMode,
         pane_title: Option<&str>,
-        badge_y: u32,
+        y: u32,
         char_w: u32,
         px: f32,
         color: u32,
@@ -879,24 +890,15 @@ impl Renderer {
                 return;
             }
             let title = truncate_middle_ellipsis(title, max_chars);
-            let title_w = title.chars().count() as u32 * char_w;
+            let title_w = crate::ui::tabs::display_cols(&title) as u32 * char_w;
             if title_w < width {
                 let title_x = (width - title_w) / 2;
-                self.draw_str(
-                    buf,
-                    width,
-                    height,
-                    title_x,
-                    badge_y + 2,
-                    &title,
-                    px,
-                    false,
-                    color,
-                );
+                self.draw_str(buf, width, height, title_x, y, &title, px, false, color);
             }
         }
     }
 
+    /// Status text ending at `right_edge`. Left out when it does not fit.
     #[allow(clippy::too_many_arguments)]
     fn draw_right_status(
         &mut self,
@@ -904,25 +906,16 @@ impl Renderer {
         width: u32,
         height: u32,
         right_text: Option<&str>,
-        badge_y: u32,
+        right_edge: u32,
+        y: u32,
         char_w: u32,
         px: f32,
         color: u32,
     ) {
         if let Some(text) = right_text {
-            let text_w = text.len() as u32 * char_w;
-            if let Some(text_x) = width.checked_sub(text_w + 10) {
-                self.draw_str(
-                    buf,
-                    width,
-                    height,
-                    text_x,
-                    badge_y + 2,
-                    text,
-                    px,
-                    false,
-                    color,
-                );
+            let text_w = crate::ui::tabs::display_cols(text) as u32 * char_w;
+            if let Some(text_x) = right_edge.checked_sub(text_w) {
+                self.draw_str(buf, width, height, text_x, y, text, px, false, color);
             }
         }
     }

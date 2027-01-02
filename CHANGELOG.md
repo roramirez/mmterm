@@ -26,6 +26,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - re-apply the active theme to all tabs whenever its file is saved, so a custom theme can be tuned live from an editor
 
 ### Changed
+- give the status bar the background and text colors of the tab bar, and centre its text vertically
 - restyle the tab bar to match the tab sidebar: tabs are text on the bar, the active tab has a lifted background and an accent line under it, the tab under the pointer is highlighted, and output and bell show as a round dot right of the name
 - restyle the tab sidebar as a list: taller rows, the tab number in its own column, an accent bar and a lifted background on the active tab, a highlight under the pointer, a round dot for output and bell, and a red left edge for a failed command
 - move the macOS menu bar to objc2 0.6 (objc2-foundation and objc2-app-kit 0.3)
@@ -36,6 +37,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
 
 ### Fixed
+- status bar: the right-hand text is no longer cut by the window edge on HiDPI displays nor drawn over the update badge, the search query is no longer drawn over the REC and exit-code badges, and the REC badge is as wide as its label
 - scroll with the mouse wheel in full-screen programs that do not ask for mouse reports (`less`, `man`, the `git log` pager): in the alternate screen the wheel now sends cursor Up/Down keys ("alternate scroll", DEC mode `?1007`, on by default) instead of scrolling a scrollback that is not there; Shift+wheel still scrolls mmterm's own view
 - exit with a one-line error on stderr and a non-zero status, instead of a panic backtrace, when the window, its drawing surface or the event loop cannot be created; a failed frame or an unavailable clipboard is logged instead of aborting
 - changing the theme now re-colors the text already on screen and in scrollback in every tab and pane, instead of only text printed afterwards

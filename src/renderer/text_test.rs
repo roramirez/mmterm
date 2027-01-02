@@ -1785,3 +1785,226 @@ fn mode_style_reports_v_line_for_linewise_visual() {
     assert_eq!(linewise_label, "V-LINE");
     assert_eq!(charwise_color, linewise_color);
 }
+
+// ── status bar look ───────────────────────────────────────────────────────────
+
+/// What `draw_status` puts in the bar.
+#[derive(Default)]
+struct StatusSample<'a> {
+    search: bool,
+    right_text: Option<&'a str>,
+    pane_title: Option<&'a str>,
+    is_logging: bool,
+    last_exit_code: Option<i32>,
+    update: Option<super::UpdateBadge>,
+}
+
+/// Height of the buffer `draw_status` draws in.
+const STATUS_BUF_H: u32 = 60;
+
+/// Draws only the status bar in a `w` wide buffer at `scale`; returns the
+/// buffer and the renderer.
+fn draw_status(w: u32, scale: f64, sample: &StatusSample) -> (Vec<u32>, Renderer) {
+    let mut r = make_renderer();
+    r.scale = crate::dpi::Scale::new(scale);
+    let mut buf = vec![0u32; (w * STATUS_BUF_H) as usize];
+    let mode = match sample.search {
+        true => InputMode::Search {
+            query: "needle".to_string(),
+            history_pos: None,
+        },
+        false => InputMode::Insert,
+    };
+    r.draw_status_bar(
+        &mut buf,
+        w,
+        STATUS_BUF_H,
+        &mode,
+        false,
+        0,
+        0,
+        false,
+        sample.right_text,
+        sample.pane_title,
+        false,
+        sample.is_logging,
+        ShellState::Unknown,
+        sample.last_exit_code,
+        &default_theme(),
+        sample.update.as_ref(),
+        None,
+    );
+    (buf, r)
+}
+
+/// Bounding box (x0, x1, y0, y1) of the pixels of `color` in a `w`-wide buffer.
+fn ink_box(buf: &[u32], w: u32, color: u32) -> Option<(u32, u32, u32, u32)> {
+    let mut hits = buf
+        .iter()
+        .enumerate()
+        .filter(|&(_, &p)| p == color)
+        .map(|(i, _)| (i as u32 % w, i as u32 / w))
+        .peekable();
+    hits.peek()?;
+    Some(hits.fold((u32::MAX, 0, u32::MAX, 0), |b, (x, y)| {
+        (b.0.min(x), b.1.max(x), b.2.min(y), b.3.max(y))
+    }))
+}
+
+fn tab_colors() -> crate::renderer::tab_style::TabColors {
+    crate::renderer::tab_style::TabColors::new(&default_theme())
+}
+
+#[test]
+fn status_bar_uses_the_colors_of_the_tab_bar() {
+    let mut r = make_renderer();
+    let theme = default_theme();
+    let (w, h) = (800u32, 600u32);
+    let mut buf = vec![0u32; (w * h) as usize];
+    let tabs = [("t".to_string(), true, TabMark::None)];
+    r.draw(
+        &mut buf,
+        w,
+        h,
+        &[],
+        &[],
+        &InputMode::Insert,
+        false,
+        &tabs,
+        0,
+        0,
+        false,
+        None,
+        None,
+        0.55,
+        None,
+        false,
+        false,
+        ShellState::Unknown,
+        None,
+        &theme,
+        None,
+        None,
+        1.0,
+    );
+    let c = tab_colors();
+    let px = |x: u32, y: u32| buf[(y * w + x) as usize];
+    let status_top = h - r.scale.chrome(crate::ui::layout::STATUS_BAR_H);
+    // The far right of both bars is empty: plain background.
+    assert_eq!(px(w - 2, 1), c.bg);
+    assert_eq!(px(w - 2, h - 2), c.bg);
+    assert_eq!(px(w - 2, status_top), c.separator);
+}
+
+#[test]
+fn status_bar_right_text_is_not_cut_by_the_window_edge() {
+    let c = tab_colors();
+    for scale in [1.0, 2.0] {
+        let sample = StatusSample {
+            right_text: Some("~/code/mmterm  16:42"),
+            ..Default::default()
+        };
+        let w = 800;
+        let (buf, _) = draw_status(w, scale, &sample);
+        let (_, x1, _, _) = ink_box(&buf, w, c.name).expect("right text drawn");
+        let gap = w - 1 - x1;
+        assert!(
+            (4..=40).contains(&gap),
+            "right text must end near the edge without touching it (scale {scale}, gap {gap})"
+        );
+    }
+}
+
+#[test]
+fn status_bar_right_text_ends_left_of_the_update_badge() {
+    let c = tab_colors();
+    let sample = StatusSample {
+        right_text: Some("~/code/mmterm"),
+        update: Some(super::UpdateBadge::Available("9.9.9".to_string())),
+        ..Default::default()
+    };
+    let w = 800;
+    let (buf, r) = draw_status(w, 1.0, &sample);
+    let [badge_x, ..] = r.update_badge_rect.expect("update badge drawn");
+    let (_, x1, _, _) = ink_box(&buf, w, c.name).expect("right text drawn");
+    assert!(x1 < badge_x, "text ends at {x1}, badge starts at {badge_x}");
+}
+
+#[test]
+fn status_bar_right_text_is_left_out_when_it_does_not_fit() {
+    let c = tab_colors();
+    let sample = StatusSample {
+        right_text: Some("a-status-text-far-wider-than-the-window"),
+        ..Default::default()
+    };
+    let (buf, _) = draw_status(120, 1.0, &sample);
+    assert!(ink_box(&buf, 120, c.name).is_none());
+}
+
+#[test]
+fn status_bar_title_is_centred_in_both_directions() {
+    let c = tab_colors();
+    for scale in [1.0, 2.0] {
+        let sample = StatusSample {
+            pane_title: Some("mmterm"),
+            ..Default::default()
+        };
+        let w = 800;
+        let (buf, r) = draw_status(w, scale, &sample);
+        let (x0, x1, y0, y1) = ink_box(&buf, w, c.name).expect("title drawn");
+        assert!(
+            (x0 + x1).abs_diff(w) <= 2 * r.str_advance(r.status_font_px(), false),
+            "title off-centre horizontally at scale {scale}: {x0}..{x1}"
+        );
+        // "mmterm" has an ascender but no descender; allow that plus rounding.
+        let bar_top = STATUS_BUF_H - r.scale.chrome(crate::ui::layout::STATUS_BAR_H);
+        let (top, bottom) = (y0 - bar_top, STATUS_BUF_H - 1 - y1);
+        assert!(
+            top.abs_diff(bottom) <= (4.0 * scale) as u32,
+            "title off-centre vertically at scale {scale}: top {top}, bottom {bottom}"
+        );
+    }
+}
+
+#[test]
+fn status_bar_search_query_is_drawn_right_of_the_indicator_badges() {
+    let theme = default_theme();
+    let sample = StatusSample {
+        search: true,
+        is_logging: true,
+        last_exit_code: Some(2),
+        ..Default::default()
+    };
+    let w = 800;
+    let (buf, _) = draw_status(w, 1.0, &sample);
+    // REC and exit-code badges are filled with palette[1]; the query is drawn
+    // in the foreground color.
+    let (_, badges_x1, _, _) = ink_box(&buf, w, color_u32(theme.palette[1])).expect("badges");
+    let (query_x0, _, _, _) = ink_box(&buf, w, color_u32(theme.foreground)).expect("query");
+    assert!(
+        query_x0 > badges_x1,
+        "query starts at {query_x0}, badges end at {badges_x1}"
+    );
+}
+
+#[test]
+fn status_bar_rec_badge_is_as_wide_as_its_label() {
+    let theme = default_theme();
+    let red = color_u32(theme.palette[1]);
+    let width_of = |sample: &StatusSample| {
+        let (buf, _) = draw_status(800, 1.0, sample);
+        let (x0, x1, _, _) = ink_box(&buf, 800, red).expect("badge");
+        x1 - x0 + 1
+    };
+    let rec = width_of(&StatusSample {
+        is_logging: true,
+        ..Default::default()
+    });
+    // The REC label is 5 characters and this exit code's is 7: the REC badge
+    // is the narrower one, however many bytes its dot takes.
+    let exit = width_of(&StatusSample {
+        last_exit_code: Some(12345),
+        ..Default::default()
+    });
+    assert!(rec < exit, "REC {rec}px, exit code {exit}px");
+}
