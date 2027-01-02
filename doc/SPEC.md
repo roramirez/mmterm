@@ -385,7 +385,9 @@ The status bar (22 px, bottom of window) shows:
 - **Left** — current input mode badge (`INSERT` / `INSERT PASS` / `NORMAL` / `VISUAL` / `SEARCH`); `INSERT PASS` indicates passthrough mode is active.
 - **Center** — active pane OSC title (set via `\e]0;title\e\\` or `\e]2;...`);
   suppressed during Search mode (which shows the query and match count instead).
-- **Right** — configurable segments via `[status_bar] right` in config.
+- **Right** — configurable segments via `[status_bar] right` in config. They end left of the update badge when one is shown, and are left out when they do not fit.
+
+The bar has the background of the tab bar. In Search mode the query is drawn right of the indicators (REC, bell, prompt, exit code), never over them.
 
 **Right segment syntax** — a space-separated list of tokens:
 

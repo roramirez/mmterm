@@ -104,6 +104,13 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - top bar: `ui::tabs::split_tab_label` splits `tab_label`'s `" N: name "` so the number is drawn dim (accent when active) and the name in its own color; tab width is unchanged by a marker
 - `Renderer.hovered_tab` is the tab under the pointer in either layout; `App::update_hovered_tab` (in `src/app_event.rs`) sets it on `CursorMoved`, `CursorLeft` clears it
 
+## Status Bar Layout (implemented)
+
+- `draw_status_bar` (`src/renderer/text.rs`) shares `TabColors` with the tabs; the mode, REC, exit-code and update badges keep their filled look (`draw_status_badge`)
+- two widths: badge labels step by the glyph bitmap width (`char_w`), plain text goes through `draw_str` and steps by the pen advance (`str_advance`); size plain text with the advance and `ui::tabs::display_cols`, never `len()`
+- plain text is vertically centred on its cap height (`text_y`)
+- left cluster runs on a cursor (`left_x`): mode badge, REC, bell, prompt, exit code, then the search query; the right text ends at `right_edge`, which is left of the update badge when there is one
+
 ## Alternate Scroll (implemented)
 
 - `input::mouse::wheel_target(WheelContext) -> WheelTarget` (`Report` / `CursorKeys` / `Viewport`) decides what a wheel movement over a pane does; pure
@@ -370,7 +377,7 @@ themes_dir() -> PathBuf                     // ~/.config/mmterm/themes/
 
 Color sources in the renderer:
 - Active tab accent (line under the tab, bar in the sidebar, tab number): `theme.badge`
-- Tab bar / sidebar backgrounds and dim text: `TabColors` mixes of `theme.background` and `theme.foreground`
+- Tab bar / sidebar / status bar backgrounds and their plain text: `TabColors` mixes of `theme.background` and `theme.foreground` (status bar title and right text `name`, search query `name_active`)
 - Tab bar / status bar separator: `theme.separator`
 - Mode badges (NORMAL/INSERT/VISUAL/SEARCH): `theme.palette[4/2/5/3]`
 - Scrollbar thumb (scrolled / live): `theme.palette[4]` / `theme.scrollbar`
