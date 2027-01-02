@@ -283,3 +283,68 @@ fn shell_starts_as_a_login_shell_on_macos() {
     }
     panic!("no answer from the shell; output so far: {seen:?}");
 }
+
+// ── spawn_command (`-e`) ─────────────────────────────────────────────────────
+
+fn argv(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+/// Collects the PTY output until the program exits and the channel closes.
+fn output_until_exit(rx: &crossbeam_channel::Receiver<Vec<u8>>) -> String {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seen = String::new();
+    while Instant::now() < deadline {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(chunk) => seen.push_str(&String::from_utf8_lossy(&chunk)),
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+        }
+    }
+    seen
+}
+
+#[test]
+fn spawn_command_without_a_program_fails() {
+    let (tx, _rx) = unbounded::<Vec<u8>>();
+    assert!(PtySession::spawn_command(80, 24, tx, &[], None, Box::new(|| {})).is_err());
+}
+
+#[test]
+fn spawn_command_with_a_missing_program_fails() {
+    let (tx, _rx) = unbounded::<Vec<u8>>();
+    let cmd = argv(&["/no/such/dir/mmterm-missing-program"]);
+    assert!(PtySession::spawn_command(80, 24, tx, &cmd, None, Box::new(|| {})).is_err());
+}
+
+/// The program gets its arguments as given, and its exit ends the PTY output
+/// — which is what closes the pane.
+#[test]
+fn spawn_command_runs_the_program_with_its_arguments_until_it_exits() {
+    let (tx, rx) = unbounded::<Vec<u8>>();
+    let cmd = argv(&[
+        "/bin/sh",
+        "-c",
+        "printf '%s-%s' \"$1\" \"$2\"",
+        "sh",
+        "a b",
+        "c",
+    ]);
+    let _session =
+        PtySession::spawn_command(80, 24, tx, &cmd, None, Box::new(|| {})).expect("spawn failed");
+    let seen = output_until_exit(&rx);
+    assert!(seen.contains("a b-c"), "output: {seen:?}");
+}
+
+#[test]
+fn spawn_command_starts_in_the_given_directory() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let cwd = std::fs::canonicalize(dir.path()).expect("canonicalize");
+    std::fs::write(cwd.join("mmterm-cwd-marker"), "").expect("write marker");
+    let (tx, rx) = unbounded::<Vec<u8>>();
+    let cmd = argv(&["/bin/sh", "-c", "ls"]);
+    let _session = PtySession::spawn_command(80, 24, tx, &cmd, Some(&cwd), Box::new(|| {}))
+        .expect("spawn failed");
+    let seen = output_until_exit(&rx);
+    assert!(seen.contains("mmterm-cwd-marker"), "output: {seen:?}");
+}

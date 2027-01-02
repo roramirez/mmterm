@@ -7,6 +7,9 @@ fn all_errors() -> Vec<FatalError> {
         FatalError::surface("unsupported platform"),
         FatalError::NoShell,
         FatalError::run("exit failure"),
+        FatalError::usage("`-e` needs a command to run"),
+        FatalError::working_directory(std::path::Path::new("/nope"), "no such directory"),
+        FatalError::Command("nope".to_string()),
     ]
 }
 
@@ -79,4 +82,44 @@ fn constructors_accept_any_display_cause() {
 fn different_steps_are_different_errors() {
     assert_ne!(FatalError::window("x"), FatalError::surface("x"));
     assert_ne!(FatalError::event_loop("x"), FatalError::run("x"));
+}
+
+#[test]
+fn usage_error_points_at_help() {
+    assert_eq!(
+        FatalError::usage("`-e` needs a command to run").to_string(),
+        "`-e` needs a command to run — see `mmterm --help`"
+    );
+}
+
+#[test]
+fn working_directory_error_names_the_directory_and_the_cause() {
+    let err = FatalError::working_directory(std::path::Path::new("/no/such"), "no such directory");
+    assert_eq!(
+        err.to_string(),
+        "cannot use working directory `/no/such`: no such directory"
+    );
+}
+
+#[test]
+fn command_error_names_the_program() {
+    let msg = FatalError::Command("nope".to_string()).to_string();
+    assert!(msg.contains("`nope`"), "{msg}");
+    assert!(msg.contains("`-e`"), "{msg}");
+}
+
+#[test]
+fn no_pane_error_blames_the_command_when_one_was_given() {
+    assert_eq!(
+        no_pane_error(Some("htop")),
+        FatalError::Command("htop".to_string())
+    );
+    assert_eq!(no_pane_error(None), FatalError::NoShell);
+}
+
+#[test]
+fn every_error_is_a_single_line() {
+    for err in all_errors() {
+        assert!(!stderr_line(&err).contains('\n'), "{err:?}");
+    }
 }

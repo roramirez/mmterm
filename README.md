@@ -133,6 +133,18 @@ Print help:
 mmterm --help
 ```
 
+Start in a directory, or run a program instead of the shell:
+
+```sh
+mmterm --working-directory ~/code/project    # first pane starts there
+mmterm -e htop                               # first pane runs htop; it closes when htop exits
+mmterm --working-directory /var/log -e tail -f system.log
+```
+
+`-e` must come last: everything after it is the command and its arguments.
+A launch with either option is a one-off — the saved session is not restored
+and not overwritten (see `doc/SPEC.md`, *Launch options*).
+
 Enable logging:
 
 ```sh

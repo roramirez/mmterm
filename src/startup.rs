@@ -24,6 +24,12 @@ pub(crate) enum FatalError {
     NoShell,
     /// The event loop stopped with an error while running.
     Run(String),
+    /// The command line cannot be acted on (an option without its value).
+    Usage(String),
+    /// `--working-directory` names something a pane cannot start in.
+    WorkingDirectory { dir: String, cause: String },
+    /// The program given to `-e` could not be started.
+    Command(String),
 }
 
 impl FatalError {
@@ -43,6 +49,17 @@ impl FatalError {
         Self::Run(cause.to_string())
     }
 
+    pub(crate) fn usage(cause: impl fmt::Display) -> Self {
+        Self::Usage(cause.to_string())
+    }
+
+    pub(crate) fn working_directory(dir: &std::path::Path, cause: impl fmt::Display) -> Self {
+        Self::WorkingDirectory {
+            dir: dir.display().to_string(),
+            cause: cause.to_string(),
+        }
+    }
+
     /// Process exit status for this error; never zero.
     pub(crate) fn exit_code(&self) -> u8 {
         EXIT_FAILURE
@@ -60,7 +77,24 @@ impl fmt::Display for FatalError {
                 "no shell could be spawned — check your `shell` setting or $SHELL"
             ),
             Self::Run(cause) => write!(f, "the event loop failed: {cause}"),
+            Self::Usage(cause) => write!(f, "{cause} — see `mmterm --help`"),
+            Self::WorkingDirectory { dir, cause } => {
+                write!(f, "cannot use working directory `{dir}`: {cause}")
+            }
+            Self::Command(program) => write!(
+                f,
+                "could not run `{program}` — check the command given to `-e`"
+            ),
         }
+    }
+}
+
+/// Why startup ended with no pane: the `-e` program when one was asked for,
+/// the shell otherwise.
+pub(crate) fn no_pane_error(program: Option<&str>) -> FatalError {
+    match program {
+        Some(program) => FatalError::Command(program.to_string()),
+        None => FatalError::NoShell,
     }
 }
 

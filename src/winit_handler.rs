@@ -52,7 +52,7 @@ impl ApplicationHandler for App {
         // Load the session once up front so the saved window geometry can be
         // applied to the attributes before the window is mapped (avoids a
         // visible post-map resize); the same value seeds tab restore below.
-        let saved = if self.state.config.general.restore_session {
+        let saved = if self.state.persists_session() {
             session::load_from(&session_path)
         } else {
             None
@@ -117,6 +117,9 @@ impl ApplicationHandler for App {
         let did_restore = saved
             .map(|s| self.restore_session(s, size.width, size.height))
             .unwrap_or(false);
+        // The first pane takes `self.launch`; keep the program's name for the
+        // error below.
+        let launch_program = self.launch.command.first().cloned();
         if !did_restore {
             self.new_tab(size.width, size.height);
         }
@@ -125,7 +128,11 @@ impl ApplicationHandler for App {
         // terminal to show and every per-frame handler would index an empty
         // `tabs`. Exit cleanly with a clear error instead of running broken.
         if self.state.tabs.is_empty() {
-            return self.fail_startup(FatalError::NoShell, event_loop);
+            let err = crate::startup::no_pane_error(launch_program.as_deref());
+            return self.fail_startup(err, event_loop);
+        }
+        if self.state.one_off {
+            self.apply_scope_theme();
         }
 
         self.surface = Some(surface);

@@ -30,7 +30,7 @@ fn make_app(cfg: Config) -> Option<App> {
     let el = make_event_loop()?;
     let proxy = el.create_proxy();
     std::mem::forget(el);
-    Some(App::new(cfg, proxy, None, None))
+    Some(App::new(cfg, proxy, None, None, Default::default()))
 }
 
 fn metrics() -> FontMetrics {

@@ -355,7 +355,8 @@ impl App {
         if tabs_moved {
             self.relayout_tabs();
         }
-        if self.scope.is_some() {
+        // A one-off launch must not replace the scope's saved tabs with its own.
+        if self.scope.is_some() && !self.state.one_off {
             let s = self.build_saved_session();
             let path = self.session_path();
             if let Err(e) = session::save_to(&path, &s) {

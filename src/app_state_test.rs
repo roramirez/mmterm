@@ -323,6 +323,40 @@ fn dispatch_quit_with_restore_session_enters_quit_save_mode() {
 }
 
 #[test]
+fn one_off_launch_does_not_persist_the_session() {
+    let mut s = make_state_with_tabs(1);
+    assert!(s.persists_session());
+    s.one_off = true;
+    assert!(s.config.general.restore_session);
+    assert!(!s.persists_session());
+}
+
+#[test]
+fn restore_session_off_does_not_persist_the_session() {
+    let s = make_state_no_restore();
+    assert!(!s.one_off);
+    assert!(!s.persists_session());
+}
+
+#[test]
+fn quit_in_a_one_off_launch_never_offers_to_save_the_session() {
+    let mut s = make_state_with_tabs(1);
+    s.one_off = true;
+    let effects = s.dispatch_action(Action::Quit);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    assert!(!matches!(s.mode(), crate::input::InputMode::QuitSave));
+}
+
+#[test]
+fn closing_the_last_tab_of_a_one_off_launch_quits_without_the_save_dialog() {
+    let mut s = make_state_with_tabs(1);
+    s.one_off = true;
+    let effects = s.dispatch_action(Action::CloseTab);
+    assert!(effects.iter().any(|e| matches!(e, AppEffect::Quit)));
+    assert!(!matches!(s.mode(), crate::input::InputMode::QuitSave));
+}
+
+#[test]
 fn dispatch_quit_no_save_returns_quit_effect() {
     let mut s = make_state_with_tabs(1);
     let effects = s.dispatch_action(Action::QuitNoSave);

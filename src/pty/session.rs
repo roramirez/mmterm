@@ -147,6 +147,39 @@ impl PtySession {
         cwd: Option<&PathBuf>,
         wakeup: Box<dyn Fn() + Send + 'static>,
     ) -> anyhow::Result<Self> {
+        let mut cmd = CommandBuilder::new(shell);
+        if let Some(flag) = login_flag(shell, starts_login_shells()) {
+            cmd.arg(flag);
+        }
+        Self::spawn_builder(cols, rows, output_tx, cmd, cwd, wakeup)
+    }
+
+    /// Runs `argv` (program, then its arguments) in the PTY instead of a shell.
+    /// The program is started as given: no login flag is added, and no shell
+    /// interprets the arguments.
+    pub fn spawn_command(
+        cols: u16,
+        rows: u16,
+        output_tx: Sender<Vec<u8>>,
+        argv: &[String],
+        cwd: Option<&PathBuf>,
+        wakeup: Box<dyn Fn() + Send + 'static>,
+    ) -> anyhow::Result<Self> {
+        if argv.is_empty() {
+            anyhow::bail!("no command to run");
+        }
+        let cmd = CommandBuilder::from_argv(argv.iter().map(std::ffi::OsString::from).collect());
+        Self::spawn_builder(cols, rows, output_tx, cmd, cwd, wakeup)
+    }
+
+    fn spawn_builder(
+        cols: u16,
+        rows: u16,
+        output_tx: Sender<Vec<u8>>,
+        mut cmd: CommandBuilder,
+        cwd: Option<&PathBuf>,
+        wakeup: Box<dyn Fn() + Send + 'static>,
+    ) -> anyhow::Result<Self> {
         let pty_system = NativePtySystem::default();
         let pair = pty_system.openpty(PtySize {
             rows,
@@ -157,10 +190,6 @@ impl PtySession {
 
         let portable_pty::PtyPair { master, slave } = pair;
 
-        let mut cmd = CommandBuilder::new(shell);
-        if let Some(flag) = login_flag(shell, starts_login_shells()) {
-            cmd.arg(flag);
-        }
         cmd.env("TERM", "xterm-256color");
         if let Some(dir) = cwd {
             cmd.cwd(dir);

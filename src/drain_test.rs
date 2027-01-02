@@ -286,6 +286,7 @@ fn make_app() -> Option<crate::App> {
         proxy,
         None,
         None,
+        Default::default(),
     ))
 }
 

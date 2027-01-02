@@ -587,6 +587,64 @@ is executed: no newline is sent.
   palette / screenshot prompt is open.
 - `window.paste_confirm_lines` does not apply to a dropped path.
 
+### Launch options
+
+Two command-line options decide what the **first pane** of a launch runs.
+
+`--working-directory <dir>` (also `--working-directory=<dir>`) starts the
+first pane in `<dir>`.
+
+- A relative path is taken from the directory mmterm was started in; the
+  path is made absolute (symlinks resolved) before the pane starts. `~` is
+  not expanded by mmterm — the shell that runs `mmterm` does that.
+- A directory that does not exist, is not a directory or cannot be read is a
+  startup failure: one line on stderr
+  (``cannot use working directory `<dir>`: no such directory``), exit status
+  `1`, no window.
+- A missing or empty value (`--working-directory` as the last argument,
+  `--working-directory=`, or `--working-directory -e …`) is also a startup
+  failure. A directory literally named `-e` needs the `=` form.
+- Given more than once, the last one wins.
+
+`-e <command> [args...]` runs `<command>` in the first pane instead of the
+shell.
+
+- `-e` ends mmterm's own options: **every** argument after it is the command
+  and its arguments, even one that looks like an mmterm option
+  (`mmterm -e ls --help` runs `ls --help`; `mmterm -e ssh -s x host` does not
+  select a scope). Put mmterm's options before `-e`.
+- The program is looked up in `PATH` and started directly with the arguments
+  as given — no shell interprets them and no login flag is added. For shell
+  syntax use `mmterm -e sh -c '<line>'`.
+- When the program exits the pane closes, exactly as when a shell exits: the
+  window closes if it was the only pane, otherwise the remaining panes and
+  tabs stay.
+- `-e` with nothing after it is a startup failure. So is a program that
+  cannot be started (``could not run `<program>` — check the command given to
+  `-e```): exit status `1`.
+
+Both options apply to the first pane only. Tabs and splits opened afterwards
+run the configured shell; they inherit the working directory of the pane they
+are opened from, as always.
+
+#### Launch options and the saved session
+
+A launch with `--working-directory` or `-e` is a **one-off**: it asked for a
+specific first pane, so the saved session is left alone.
+
+- The saved session is **not restored** — the window opens with the one tab
+  and pane that was asked for, at the configured window size.
+- The saved session is **not written**: quitting never shows the
+  "Save session before quitting?" dialog (`Ctrl+Q` behaves as it does with
+  `restore_session = false`), and a termination signal does not save.
+- With `--scope <name>` the same holds for that scope's session file: it is
+  neither restored nor written. The scope's saved theme is still applied, so
+  the window looks like the scope. A theme changed in the config panel during
+  such a launch lasts for that window only (it is written neither to the
+  scope nor to the global `config.toml`).
+- `restore_session` in `config.toml` is not changed; the next plain launch
+  restores the session as usual.
+
 ### Debug Logging
 
 `mmterm --debug` activates `DEBUG`-level logging and writes all output to
@@ -599,7 +657,8 @@ writing a file.
 ### Startup Failures
 
 When mmterm cannot start — the event loop, the window or its drawing surface
-cannot be created, or no shell can be spawned — it reports one line on stderr
+cannot be created, no shell can be spawned, or a launch option cannot be
+honoured (see *Launch options*) — it reports one line on stderr
 (`[ERROR] could not create the window: <cause>; exiting`, or
 `mmterm: could not create the window: <cause>` when `RUST_LOG=off` silences
 the logger), writes it to the `--debug` log file, and exits with status `1`. It does not panic. `startup::FatalError` (in
