@@ -24,6 +24,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - re-apply the active theme to all tabs whenever its file is saved, so a custom theme can be tuned live from an editor
 
 ### Changed
+- move the macOS menu bar to objc2 0.6 (objc2-foundation and objc2-app-kit 0.3)
 - a theme file with a malformed color (anything but `#rrggbb`) is rejected with a message naming the field, instead of silently rendering that color as black
 - open a new tab right after the active one instead of at the end of the bar
 - name a tab after the folder of its working directory (`~` for home) when it has no name and the running program set no title; it used to show only its number
