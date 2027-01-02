@@ -216,18 +216,37 @@ impl App {
         // log_file.lock() must not be held while grid.read() is held:
         // the parser thread acquires log_file.lock first, then grid.write;
         // holding grid.read + waiting for log_file can stall both threads.
-        let (cwd_raw, pane_osc_title_raw, shell_state, last_exit_code) = self.state.tabs
+        let (cwd_full, pane_osc_title_raw, shell_state, last_exit_code) = self.state.tabs
             [self.state.active_tab]
             .panes
             .get(&active_id)
             .and_then(|e| {
                 e.pane.grid_read().map(|g| {
-                    let cwd = g.cwd.clone().map(|p| statusbar::shorten_home(&p, &home));
                     let osc_title = g.osc_title.clone();
-                    (cwd, osc_title, g.shell_state, g.last_exit_code)
+                    (g.cwd.clone(), osc_title, g.shell_state, g.last_exit_code)
                 })
             })
             .unwrap_or((None, None, crate::terminal::grid::ShellState::Unknown, None));
+        let cwd_raw = cwd_full
+            .as_deref()
+            .map(|p| statusbar::shorten_home(p, &home));
+        // `%git`: the branch is cached, so the disk (and the shell's cwd, when
+        // the pane reported none) is only read when the cache entry expires.
+        let git_branch = if self.state.config.status_bar.right.contains("%git") {
+            let tab = &self.state.tabs[self.state.active_tab];
+            self.state
+                .git_branch
+                .get((active_id, cwd_full.clone()), Instant::now(), || {
+                    let dir = cwd_full
+                        .as_deref()
+                        .map(std::path::PathBuf::from)
+                        .or_else(|| tab.panes.get(&active_id).and_then(|e| e.pty.cwd()))?;
+                    crate::ui::git_branch::branch_of(&dir)
+                })
+                .map(str::to_string)
+        } else {
+            None
+        };
         // Shell integration UI is gated: when disabled, suppress the indicators.
         let (shell_state, last_exit_code) = if self.state.config.general.shell_integration {
             (shell_state, last_exit_code)
@@ -272,17 +291,27 @@ impl App {
             let views = views::collect_pane_views(&self.state, &guards, w, h, tab_h, status_h);
 
             let draw_separators: &[[u32; 4]] = if zoomed { &[] } else { &separators };
+            let right_template = &self.state.config.status_bar.right;
             let right_text = statusbar::resolve(
-                &self.state.config.status_bar.right,
-                cwd_raw.as_deref(),
+                right_template,
+                &statusbar::StatusVars {
+                    cwd: cwd_raw.as_deref(),
+                    git: git_branch.as_deref(),
+                    host: statusbar::hostname(),
+                    cmd: pane_osc_title_raw.as_deref(),
+                },
                 &Local::now(),
             );
             let bell_flash_intensity =
                 bell_flash_intensity(self.state.tabs[self.state.active_tab].bell_flash_start);
             let pane_title_raw = pane_osc_title_raw.as_deref();
             let pwd_in_right = self.state.config.status_bar.right.contains("%pwd");
-            let pane_title =
-                statusbar::pane_title_for_display(pane_title_raw, pwd_in_right, cwd_raw.as_deref());
+            // `%cmd` already shows the title on the right: not twice.
+            let pane_title = if right_template.contains("%cmd") {
+                None
+            } else {
+                statusbar::pane_title_for_display(pane_title_raw, pwd_in_right, cwd_raw.as_deref())
+            };
             let update_badge = if let Some(v) = self.state.update_applied {
                 Some(crate::renderer::UpdateBadge::Applied(v.to_string()))
             } else {

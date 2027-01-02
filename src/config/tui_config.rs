@@ -269,7 +269,7 @@ impl ConfigPanel {
         // ── Status Bar ──────────────────────────────────────────────────────
         fields.push(Field {
             label: "Status Bar Right",
-            hint: "format string: %pwd  %date{%H:%M:%S}",
+            hint: "format string: %pwd %git %host %cmd %time %date{%H:%M:%S}",
             value: cfg.status_bar.right.clone(),
             kind: FieldKind::OptText,
             section: Some("Status Bar"),

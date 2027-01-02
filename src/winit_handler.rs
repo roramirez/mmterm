@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::input::keybindings::Action;
 use crate::startup::FatalError;
+use crate::ui::statusbar;
 use crate::{StartupWindowMode, TabState, session};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, WindowEvent};
@@ -24,6 +25,11 @@ pub(crate) fn next_bell_wakeup(tabs: &[TabState], default: Instant) -> Instant {
         }
     }
     next
+}
+
+/// The sooner of a scheduled wakeup and an optional second one.
+pub(crate) fn earliest(next: Instant, other: Option<Instant>) -> Instant {
+    other.map_or(next, |t| t.min(next))
 }
 
 impl App {
@@ -211,15 +217,22 @@ impl ApplicationHandler for App {
         // and any pending bell-flash expiry wakeup.
         let blink_dur = Duration::from_millis(self.state.config.window.cursor_blink_ms as u64);
         let elapsed = self.state.blink_last.elapsed();
-        if elapsed >= blink_dur {
+        // A status bar that shows the clock is redrawn when the minute changes,
+        // however long the blink interval is.
+        let (minute_changed, clock_next) = self.state.clock_tick.poll(
+            statusbar::uses_clock(&self.state.config.status_bar.right),
+            Instant::now(),
+            || statusbar::until_next_minute(&chrono::Local::now()),
+        );
+        let next = if elapsed >= blink_dur {
             self.request_redraw();
-            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + blink_dur));
+            Instant::now() + blink_dur
         } else {
-            let default_next = Instant::now() + (blink_dur - elapsed);
-            event_loop.set_control_flow(ControlFlow::WaitUntil(next_bell_wakeup(
-                &self.state.tabs,
-                default_next,
-            )));
-        }
+            if minute_changed {
+                self.request_redraw();
+            }
+            next_bell_wakeup(&self.state.tabs, Instant::now() + (blink_dur - elapsed))
+        };
+        event_loop.set_control_flow(ControlFlow::WaitUntil(earliest(next, clock_next)));
     }
 }
