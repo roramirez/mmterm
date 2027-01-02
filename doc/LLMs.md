@@ -32,6 +32,9 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/theme/custom.rs` | `create_theme` (`--new-theme`), `ThemeWatch` — mtime watch of the theme file on screen |
 | `src/theme_ops.rs` | `impl App` — `show_theme`, `reload_theme_if_changed`, `reseed_pane_palettes` |
 | `src/terminal/grid_theme.rs` | `impl Grid` — `retheme`: re-color cells, scrollback and saved screen on theme change |
+| `src/input/hints.rs` | keyboard hints, pure: `visible_rows`, `find_hints` (URLs, paths, hashes), `labels`, `hint_key`, `hint_command` |
+| `src/hint_ops.rs` | `impl AppState` — `do_open_hints`, `enter_hints`, `apply_hint_key`, `cancel_hints`, `status_notice_at` |
+| `src/renderer/hints.rs` | `impl Renderer` — `draw_hints`: the labels over the active pane |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
@@ -85,6 +88,17 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `draw_pane` uses binary-search (`partition_point`) to find the row's match range, then linear scan per cell
 - Match highlight: yellow bg `#f9e2af`; current match: orange bg `#fe640d`; both use dark fg `#11111d`
 - Status bar shows `/query  [current/total]` when in Search mode
+
+## Keyboard Hints (implemented)
+
+- `InputMode::Hints { hints: Vec<Hint>, typed: String, return_normal: bool }` — `Hint { row, col, text, kind: HintKind (Url / Path / Hash), label }`, viewport-relative
+- entered by `Action::HintsOpen` (`Ctrl+Shift+H`, `f` in Normal, palette, macOS Edit menu) → `AppState::do_open_hints` (`src/hint_ops.rs`): only from Insert / Normal / Visual; reads `hints::visible_rows(&grid, scroll_offset)`, then `enter_hints(find_hints(&rows), now)`
+- no matches → the mode is not entered and `AppState.status_notice` (`(text, expiry)`) is set; `redraw()` passes `status_notice_at(now)` in place of the hovered URL, so it shows in the centre of the status bar; any key press clears it
+- `hints::find_hints` is pure: per row, links on cells (`Cell.url`: OSC 8 and detected URLs) → `url_span_at` over the text → paths → hashes; an overlapping later match is dropped; `RowText` maps character index → cell column (wide characters)
+- `hints::labels(n)`: prefix-free one/two-letter labels from `HINT_ALPHABET`, capped at its square
+- keys never reach `handle_key`: `try_dispatch_mode_key` (`src/app_event.rs`) calls `AppState::apply_hint_key(key, chord)`, which maps `hints::hint_key` (`Ignore` / `Cancel` / `Pending` / `Chosen { index, copy }`) to `AppEffect::OpenUrl` / `AppEffect::CopyText` (run in `apply_effects`)
+- rendering: `draw_pane` calls `Renderer::draw_hints` for the active pane when the mode is `Hints`; `visible_labels` filters by the typed prefix
+- `cancel_hints` / `cancel_hints_in_tab` leave the mode (to Normal when `return_normal`); called on wheel scroll and from `drain_effects` on `ScrollbackChanged` / `Resized` of the tab's active pane
 
 ## Tab Bar Mouse (implemented)
 
@@ -251,7 +265,7 @@ pub enum Action {
     VisualWordForward, VisualWordBackward, VisualWordEnd,
     VisualYankLine,
     VisualBoundaryUp(usize), VisualBoundaryDown(usize),
-    ZoomPane,
+    ZoomPane, HintsOpen,
     Quit, QuitSaveSession, QuitNoSave, None,
 }
 ```
@@ -373,6 +387,7 @@ Color sources in the renderer:
 - Tab bar / sidebar backgrounds and dim text: `TabColors` mixes of `theme.background` and `theme.foreground`
 - Tab bar / status bar separator: `theme.separator`
 - Mode badges (NORMAL/INSERT/VISUAL/SEARCH): `theme.palette[4/2/5/3]`
+- Hint labels: `theme.palette[3]` (letters to type), `theme.palette[8]` (letters typed), dark text; `HINTS` badge `theme.palette[3]`
 - Scrollbar thumb (scrolled / live): `theme.palette[4]` / `theme.scrollbar`
 - Hyperlink underline: `theme.palette[4]`
 - Tab markers (`ui::tabs::TabMark`, inactive tabs only): activity dot and failed-command line `theme.palette[1]`, bell dot `theme.palette[3]`; REC badge `theme.palette[1]`

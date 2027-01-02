@@ -27,6 +27,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **Color emoji** — rendered via FreeType CBDT/CBLC
 - **Visual bell** — BEL (0x07) shows a `●` dot next to the mode badge in the status bar for 150 ms; a 500 ms cooldown prevents spam from tab-completion; an optional screen flash is available via `visual_bell = true` in `[general]`
 - **Session persistence** — tabs, splits, and per-pane CWDs are saved on quit and restored on next launch; a centered dialog asks `[s] Save and quit / [q] Quit / [Esc] Cancel`; toggle with `restore_session` in `[general]`; named scopes (`--scope <name>`) keep isolated session files and each retain their own theme; a session file can list a startup command per pane (`pane_commands`, see `doc/SPEC.md` — read a session file before using one that is not yours, it can run commands)
+- **Keyboard hints** — `Ctrl+Shift+H` (or `f` in Normal mode) labels every URL, file path and commit hash on screen; type a label to open the URL or copy the text, with `Shift` to always copy
 - **Command palette** — `Ctrl+Shift+P` fuzzy-filter and run any action by name; shows the keyboard shortcut for each entry; open tabs are listed too, so typing a tab's name or `tab 3` jumps to it
 - **TUI config editor** — edit settings in-process with `Ctrl+,`
 - **Zero-config startup** — bundled JetBrains Mono fallback font (regular, bold, italic)
@@ -251,6 +252,7 @@ They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC 
 | `Ctrl+Enter` | Toggle borderless fullscreen |
 | `Ctrl+,` | Open config panel |
 | `Ctrl+Shift+P` | Open command palette |
+| `Ctrl+Shift+H` | Show hints for the URLs, file paths and commit hashes on screen |
 | `Ctrl+T` | New tab |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next tab |
 | `Ctrl+Tab` | Last used tab (press again to come back) |
@@ -331,6 +333,17 @@ visual_bell = true   # default: false
 | `n` / `N` | Next / previous match (Normal mode) |
 | `Escape` | Exit search |
 
+### Hints (`Ctrl+Shift+H`, or `f` in Normal mode)
+
+Every URL (plain `http(s)://` text and OSC 8 links), file path and commit hash (7–40 hex digits) on the visible rows of the active pane gets a label: one letter (`a`, `s`, `d`, `f` …), or two letters when there are more matches than letters. The status bar shows `HINTS`; when there is nothing to label it shows `no hints on screen` and the mode is not entered.
+
+| Binding | Action |
+|---|---|
+| label letters | URL: open it. Path or hash: copy it to the clipboard |
+| label letters with `Shift` | Copy the match, whatever it is |
+| `Backspace` | Take back the first letter of a two-letter label |
+| `Escape` / any other key | Cancel |
+
 ### Normal Mode
 
 | Binding | Action |
@@ -341,6 +354,7 @@ visual_bell = true   # default: false
 | `j` / `k` | Scroll down / up |
 | `/` | Open search |
 | `n` / `N` | Next / previous search match |
+| `f` | Show hints |
 
 ### Visual Mode
 

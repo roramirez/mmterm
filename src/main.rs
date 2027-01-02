@@ -6,6 +6,7 @@ mod dpi;
 mod drain;
 mod font;
 mod geometry;
+mod hint_ops;
 mod history;
 mod input;
 mod input_ops;

@@ -312,7 +312,9 @@ impl App {
                 last_exit_code,
                 &self.state.theme,
                 update_badge.as_ref(),
-                self.state.hovered_url.as_deref(),
+                self.state
+                    .status_notice_at(Instant::now())
+                    .or(self.state.hovered_url.as_deref()),
                 self.state.config.window.opacity,
             );
 

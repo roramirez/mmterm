@@ -65,6 +65,7 @@ pub(super) fn mode_style(
         InputMode::RenameTab { .. } => ("RENAME", color_u32(theme.palette[3])),
         InputMode::Search { .. } => ("SEARCH", color_u32(theme.palette[3])),
         InputMode::CommandPalette { .. } => ("PALETTE", color_u32(theme.palette[6])),
+        InputMode::Hints { .. } => ("HINTS", color_u32(theme.palette[3])),
         InputMode::QuitSave => ("INSERT", color_u32(theme.palette[2])),
         InputMode::Screenshot { .. } => ("SHOT", color_u32(theme.palette[3])),
         InputMode::ScreenshotName { .. } => ("SHOT", color_u32(theme.palette[3])),

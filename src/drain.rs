@@ -270,6 +270,20 @@ pub fn spawn_parser_thread(args: ParserThreadArgs) -> thread::JoinHandle<()> {
 // ── Main-thread drain ─────────────────────────────────────────────────────────
 
 impl App {
+    /// Hint labels sit on the rows a pane showed when they were found; once
+    /// its content scrolls or the pane is resized they point at the wrong
+    /// cells, so the mode ends.
+    fn cancel_stale_hints(&mut self, tab_idx: usize, pane_id: usize) {
+        if self
+            .state
+            .tabs
+            .get(tab_idx)
+            .is_some_and(|t| t.active == pane_id)
+        {
+            self.state.cancel_hints_in_tab(tab_idx);
+        }
+    }
+
     /// Consume side-effects from all pane parser threads.
     /// Returns (tab_idx, pane_id) pairs for panes whose PTY disconnected.
     pub(super) fn drain_effects(&mut self) -> Vec<(usize, usize)> {
@@ -317,6 +331,7 @@ impl App {
                             }
                         }
                         ParseEffect::ScrollbackChanged { old, new } => {
+                            self.cancel_stale_hints(tab_idx, pane_id);
                             if let Some(e) = self.state.tabs[tab_idx].panes.get_mut(&pane_id)
                                 && e.pane.scroll_offset > 0
                             {
@@ -335,6 +350,7 @@ impl App {
                             }
                         }
                         ParseEffect::Resized { delta, new_sb } => {
+                            self.cancel_stale_hints(tab_idx, pane_id);
                             if let Some(e) = self.state.tabs[tab_idx].panes.get_mut(&pane_id)
                                 && e.pane.scroll_offset > 0
                             {

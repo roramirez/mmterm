@@ -165,6 +165,17 @@ fn mode_style_returns_badge_for_each_mode() {
         &theme,
     );
     assert_eq!(label, "SEARCH");
+    let (label, color) = mode_style(
+        &InputMode::Hints {
+            hints: vec![],
+            typed: String::new(),
+            return_normal: false,
+        },
+        false,
+        &theme,
+    );
+    assert_eq!(label, "HINTS");
+    assert_eq!(color, color_u32(theme.palette[3]));
 }
 
 #[test]

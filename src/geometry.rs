@@ -33,7 +33,9 @@ pub fn pixel_to_cell(
     ))
 }
 
-fn scrollback_cell(
+/// The cell shown at viewport position `(col, row)` when the pane is scrolled
+/// back by `scroll_offset` lines (0 = live view).
+pub(crate) fn scrollback_cell(
     grid: &crate::terminal::grid::Grid,
     scroll_offset: usize,
     col: usize,

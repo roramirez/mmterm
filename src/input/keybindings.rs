@@ -56,6 +56,8 @@ pub enum Action {
     ToggleLog,
     TogglePassthrough,
     OpenCommandPalette,
+    /// Label the URLs, paths and hashes on screen (keyboard hints).
+    HintsOpen,
     ResizePaneRight,
     ResizePaneLeft,
     ResizePaneDown,
@@ -272,7 +274,11 @@ pub(crate) fn handle_key_inner(
     }
     match mode {
         InputMode::Insert => handle_insert(key, ctrl, shift, alt, application_cursor_keys),
-        InputMode::Normal => handle_normal(key, grid_rows),
+        InputMode::Normal => match handle_normal(key, grid_rows) {
+            // `f` is a plain key: Ctrl+F and Alt+F are not the hints shortcut.
+            Action::HintsOpen if ctrl || alt => Action::None,
+            action => action,
+        },
         InputMode::Visual {
             start_col,
             start_row,
@@ -292,6 +298,8 @@ pub(crate) fn handle_key_inner(
         InputMode::RenameTab { .. } => Action::None,
         InputMode::Search { .. } => Action::None,
         InputMode::CommandPalette { .. } => Action::None,
+        // Every key is resolved against the labels in `AppState::apply_hint_key`.
+        InputMode::Hints { .. } => Action::None,
         InputMode::ScreenshotName { .. } => Action::None,
         InputMode::QuitSave => handle_quit_save(key),
         InputMode::Screenshot { .. } => handle_screenshot(key, shift),
@@ -308,6 +316,7 @@ fn ctrl_shift_char_action(s: &str) -> Option<Action> {
         "k" => Some(Action::ClearScrollback),
         "l" => Some(Action::ToggleLog),
         "p" => Some(Action::OpenCommandPalette),
+        "h" => Some(Action::HintsOpen),
         _ => None,
     }
 }
@@ -616,6 +625,7 @@ fn handle_normal(key: &Key, grid_rows: usize) -> Action {
             "V" => Action::VisualLineAnchor,
             "q" => Action::ClosePane,
             "/" => Action::SearchOpen,
+            "f" => Action::HintsOpen,
             "n" => Action::SearchNext,
             "N" => Action::SearchPrev,
             "j" => Action::ScrollDown(3),

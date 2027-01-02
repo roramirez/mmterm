@@ -76,10 +76,17 @@ pub enum AppEffect {
     ToggleLog,
     SendToPty(Vec<u8>),
     Paste,
-    ResizePane { split_h: bool, delta: f32 },
+    ResizePane {
+        split_h: bool,
+        delta: f32,
+    },
     RotatePanes(bool),
     SaveSessionAndQuit,
     ScreenshotOpen,
+    /// Open a URL with the system opener (a chosen hint).
+    OpenUrl(String),
+    /// Put text on the clipboard (a chosen hint).
+    CopyText(String),
 }
 
 // ── AppState ─────────────────────────────────────────────────────────────────
@@ -119,6 +126,9 @@ pub struct AppState {
     /// When true, scrollback search matching ignores case (toggled with Alt+C).
     pub search_case_insensitive: bool,
     pub hovered_url: Option<String>,
+    /// A short message for the status bar and when it expires. Also dropped
+    /// by the next key press.
+    pub status_notice: Option<(String, Instant)>,
     pub swallow_next_tab: bool,
     pub theme: ResolvedTheme,
     pub drag_separator: Option<SeparatorHandle>,
@@ -182,6 +192,7 @@ impl AppState {
             search_before_history: String::new(),
             search_case_insensitive: false,
             hovered_url: None,
+            status_notice: None,
             swallow_next_tab: false,
             theme,
             config,
@@ -358,7 +369,7 @@ impl AppState {
 
     // ── Active pane accessors ────────────────────────────────────────────────
 
-    fn active_entry(&self) -> Option<&PaneEntry> {
+    pub(crate) fn active_entry(&self) -> Option<&PaneEntry> {
         if self.tabs.is_empty() {
             return None;
         }
@@ -913,6 +924,7 @@ impl AppState {
                 };
                 vec![AppEffect::Redraw]
             }
+            Action::HintsOpen => self.do_open_hints(),
             Action::OpenConfig => {
                 self.open_config_panel();
                 vec![AppEffect::Redraw]
@@ -1193,6 +1205,7 @@ impl AppState {
                 InputMode::RenameTab { .. }
                     | InputMode::Search { .. }
                     | InputMode::CommandPalette { .. }
+                    | InputMode::Hints { .. }
                     | InputMode::ScreenshotName { .. }
                     | InputMode::Screenshot { .. }
                     | InputMode::QuitSave

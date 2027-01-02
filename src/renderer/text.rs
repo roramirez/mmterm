@@ -327,6 +327,12 @@ impl Renderer {
             );
         }
 
+        if pane.is_active
+            && let InputMode::Hints { hints, typed, .. } = mode
+        {
+            self.draw_hints(buf, buf_width, pane, m, hints, typed, theme);
+        }
+
         draw_scrollbar(
             buf,
             buf_width,
@@ -352,7 +358,7 @@ impl Renderer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_glyph(
+    pub(super) fn draw_glyph(
         &mut self,
         buf: &mut [u32],
         buf_width: u32,
