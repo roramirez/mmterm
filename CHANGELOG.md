@@ -32,6 +32,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - shorten tab names longer than 24 columns with an ellipsis, so one long title no longer pushes the other tabs off the bar; wide characters (CJK, emoji) in tab names and other bar text now take two cells instead of overlapping the next character
 
 ### Fixed
+- exit with a one-line error on stderr and a non-zero status, instead of a panic backtrace, when the window, its drawing surface or the event loop cannot be created; a failed frame or an unavailable clipboard is logged instead of aborting
 - changing the theme now re-colors the text already on screen and in scrollback in every tab and pane, instead of only text printed afterwards
 - cancelling the config panel restores the saved theme instead of keeping the one being previewed
 - collapse a config panel section with Space from any of its fields, not only from the first one
