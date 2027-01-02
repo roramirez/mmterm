@@ -91,12 +91,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSView",
     "NSWindow",
 ] }
-# proc_pidinfo: read a pane's working directory (macOS has no /proc)
-libc = "0.2"
 
 # Unix signal handling for auto-saving the session on unattended termination
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.4"
+# tcgetpgrp: find the program in the foreground of a pane; on macOS also
+# proc_pidinfo, to read a pane's working directory (macOS has no /proc)
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

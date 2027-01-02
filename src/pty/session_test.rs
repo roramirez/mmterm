@@ -1,7 +1,10 @@
 use crossbeam_channel::unbounded;
 use std::time::{Duration, Instant};
 
-use super::{PtySession, ReadOutcome, classify_read, login_flag, path_from_c_buffer};
+use super::{
+    PtySession, ReadOutcome, classify_read, foreground_other_than_shell, login_flag,
+    name_from_c_buffer, path_from_c_buffer, process_name,
+};
 
 /// Regression: the reader loop must distinguish a clean EOF (`Ok(0)`) from a
 /// genuine I/O error (`Err(_)`). The previous `Ok(0) | Err(_) => break` arm
@@ -282,4 +285,66 @@ fn shell_starts_as_a_login_shell_on_macos() {
         assert!(!seen.contains("not-login"), "shell is not a login shell");
     }
     panic!("no answer from the shell; output so far: {seen:?}");
+}
+
+// ── foreground program ────────────────────────────────────────────────────────
+
+#[test]
+fn shell_in_the_foreground_is_not_a_running_program() {
+    assert_eq!(foreground_other_than_shell(Some(4242), Some(4242)), None);
+}
+
+#[test]
+fn another_process_group_in_the_foreground_is_a_running_program() {
+    assert_eq!(
+        foreground_other_than_shell(Some(4242), Some(4300)),
+        Some(4300)
+    );
+}
+
+#[test]
+fn unknown_foreground_or_shell_never_reports_a_running_program() {
+    assert_eq!(foreground_other_than_shell(Some(4242), None), None);
+    assert_eq!(foreground_other_than_shell(None, Some(4300)), None);
+    assert_eq!(foreground_other_than_shell(None, None), None);
+    // tcgetpgrp reports failure as -1, and 0 is not a process group.
+    assert_eq!(foreground_other_than_shell(Some(4242), Some(-1)), None);
+    assert_eq!(foreground_other_than_shell(Some(4242), Some(0)), None);
+    // A pid that does not fit the platform's pid type cannot be compared.
+    assert_eq!(foreground_other_than_shell(Some(u32::MAX), Some(7)), None);
+}
+
+#[test]
+fn name_from_c_buffer_stops_at_nul_or_newline() {
+    assert_eq!(name_from_c_buffer(b"vim\0garbage"), Some("vim".to_string()));
+    assert_eq!(name_from_c_buffer(b"cargo\n"), Some("cargo".to_string()));
+    assert_eq!(name_from_c_buffer(b"top"), Some("top".to_string()));
+}
+
+#[test]
+fn name_from_c_buffer_rejects_an_empty_name() {
+    assert_eq!(name_from_c_buffer(b""), None);
+    assert_eq!(name_from_c_buffer(b"\0vim"), None);
+    assert_eq!(name_from_c_buffer(b"  \n"), None);
+}
+
+#[test]
+fn name_from_c_buffer_drops_control_characters() {
+    assert_eq!(
+        name_from_c_buffer(b"my\x1b[31mprog\x07"),
+        Some("my[31mprog".to_string())
+    );
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn process_name_reports_a_name_for_a_live_process() {
+    let pid = libc::pid_t::try_from(std::process::id()).expect("pid fits pid_t");
+    let name = process_name(pid).expect("the test process has a name");
+    assert!(!name.is_empty());
+}
+
+#[test]
+fn process_name_is_none_for_a_process_that_does_not_exist() {
+    assert_eq!(process_name(libc::pid_t::MAX), None);
 }

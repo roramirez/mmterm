@@ -60,21 +60,43 @@ pub(super) fn draw_overlays(
         );
     }
     if state.quit_pending {
-        renderer.draw_quit_confirm(pixels, w, h, &state.theme);
+        renderer.draw_quit_confirm(pixels, w, h, state.confirm_running.as_ref(), &state.theme);
     }
     if state.close_tab_pending {
         let pane_count = state
             .tabs
             .get(state.active_tab)
             .map_or(0, |t| t.panes.len());
-        renderer.draw_close_tab_confirm(pixels, w, h, pane_count, &state.theme);
+        renderer.draw_close_tab_confirm(
+            pixels,
+            w,
+            h,
+            pane_count,
+            state.confirm_running.as_ref(),
+            &state.theme,
+        );
+    }
+    if state.close_pane_pending.is_some() {
+        renderer.draw_close_pane_confirm(
+            pixels,
+            w,
+            h,
+            state.confirm_running.as_ref(),
+            &state.theme,
+        );
     }
     if let Some(text) = &state.pending_paste {
         let lines = text.matches('\n').count() + 1;
         renderer.draw_paste_confirm(pixels, w, h, lines, &state.theme);
     }
     if matches!(state.mode(), InputMode::QuitSave) {
-        renderer.draw_save_session_confirm(pixels, w, h, &state.theme);
+        renderer.draw_save_session_confirm(
+            pixels,
+            w,
+            h,
+            state.confirm_running.as_ref(),
+            &state.theme,
+        );
     }
     if let &InputMode::Screenshot {
         cx,

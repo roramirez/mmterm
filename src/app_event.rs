@@ -621,6 +621,13 @@ impl App {
             self.request_redraw();
             return true;
         }
+        if self.state.close_pane_pending.is_some() {
+            let focus_before = self.focused_pane();
+            let effects = self.state.resolve_close_pane_confirm(&event.logical_key);
+            self.apply_effects(effects, focus_before, event_loop);
+            self.request_redraw();
+            return true;
+        }
         if let Some(text) = self.state.pending_paste.take() {
             let confirmed = matches!(
                 event.logical_key,

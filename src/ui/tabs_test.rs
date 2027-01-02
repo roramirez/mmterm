@@ -118,24 +118,24 @@ fn next_pane_active_not_in_leaves_returns_active() {
 
 #[test]
 fn single_tab_single_pane_no_confirm() {
-    assert!(!needs_quit_confirm(1, 1));
+    assert!(!needs_quit_confirm(1, 1, false));
 }
 
 #[test]
 fn multiple_tabs_needs_confirm() {
-    assert!(needs_quit_confirm(2, 1));
-    assert!(needs_quit_confirm(5, 1));
+    assert!(needs_quit_confirm(2, 1, false));
+    assert!(needs_quit_confirm(5, 1, false));
 }
 
 #[test]
 fn single_tab_multiple_panes_needs_confirm() {
-    assert!(needs_quit_confirm(1, 2));
-    assert!(needs_quit_confirm(1, 4));
+    assert!(needs_quit_confirm(1, 2, false));
+    assert!(needs_quit_confirm(1, 4, false));
 }
 
 #[test]
 fn multiple_tabs_multiple_panes_needs_confirm() {
-    assert!(needs_quit_confirm(3, 3));
+    assert!(needs_quit_confirm(3, 3, false));
 }
 
 // ── tab_label ─────────────────────────────────────────────────────────────────
@@ -269,34 +269,119 @@ fn window_active_overwide_in_strip_still_visible() {
 
 #[test]
 fn close_last_tab_goes_through_quit_flow() {
-    assert_eq!(close_tab_decision(1, 1), CloseTabDecision::Quit);
+    assert_eq!(close_tab_decision(1, 1, false), CloseTabDecision::Quit);
     // Even with several panes: the quit flow owns that confirmation.
-    assert_eq!(close_tab_decision(1, 3), CloseTabDecision::Quit);
+    assert_eq!(close_tab_decision(1, 3, false), CloseTabDecision::Quit);
 }
 
 #[test]
 fn close_multi_pane_tab_asks_first() {
-    assert_eq!(close_tab_decision(2, 2), CloseTabDecision::Confirm);
-    assert_eq!(close_tab_decision(5, 4), CloseTabDecision::Confirm);
+    assert_eq!(close_tab_decision(2, 2, false), CloseTabDecision::Confirm);
+    assert_eq!(close_tab_decision(5, 4, false), CloseTabDecision::Confirm);
 }
 
 #[test]
 fn close_single_pane_tab_among_several_closes_directly() {
-    assert_eq!(close_tab_decision(2, 1), CloseTabDecision::Close);
-    assert_eq!(close_tab_decision(2, 0), CloseTabDecision::Close);
+    assert_eq!(close_tab_decision(2, 1, false), CloseTabDecision::Close);
+    assert_eq!(close_tab_decision(2, 0, false), CloseTabDecision::Close);
 }
 
 #[test]
 fn close_tab_with_no_tabs_never_quits_or_asks() {
-    assert_eq!(close_tab_decision(0, 0), CloseTabDecision::Close);
+    assert_eq!(close_tab_decision(0, 0, false), CloseTabDecision::Close);
+}
+
+#[test]
+fn close_busy_single_pane_tab_asks_first() {
+    assert_eq!(close_tab_decision(2, 1, true), CloseTabDecision::Confirm);
+    assert_eq!(close_tab_decision(2, 3, true), CloseTabDecision::Confirm);
+}
+
+#[test]
+fn close_busy_last_tab_still_goes_through_quit_flow() {
+    assert_eq!(close_tab_decision(1, 1, true), CloseTabDecision::Quit);
+    assert_eq!(close_tab_decision(1, 2, true), CloseTabDecision::Quit);
 }
 
 #[test]
 fn close_pane_quits_only_for_the_last_pane_of_the_last_tab() {
-    assert!(close_pane_quits(1, 1));
-    assert!(!close_pane_quits(1, 2));
-    assert!(!close_pane_quits(2, 1));
-    assert!(!close_pane_quits(0, 0));
+    assert_eq!(close_pane_decision(1, 1, false), ClosePaneDecision::Quit);
+    assert_eq!(close_pane_decision(1, 1, true), ClosePaneDecision::Quit);
+    assert_eq!(close_pane_decision(1, 2, false), ClosePaneDecision::Close);
+    assert_eq!(close_pane_decision(2, 1, false), ClosePaneDecision::Close);
+    assert_eq!(close_pane_decision(0, 0, false), ClosePaneDecision::Close);
+}
+
+#[test]
+fn close_busy_pane_asks_first() {
+    assert_eq!(close_pane_decision(1, 2, true), ClosePaneDecision::Confirm);
+    assert_eq!(close_pane_decision(2, 1, true), ClosePaneDecision::Confirm);
+    assert_eq!(close_pane_decision(3, 4, true), ClosePaneDecision::Confirm);
+}
+
+#[test]
+fn quit_with_a_running_program_needs_confirm_even_for_one_pane() {
+    assert!(needs_quit_confirm(1, 1, true));
+    assert!(needs_quit_confirm(2, 3, true));
+}
+
+// ── RunningPrograms ───────────────────────────────────────────────────────────
+
+#[test]
+fn running_programs_is_none_when_no_pane_is_busy() {
+    assert_eq!(RunningPrograms::from_panes(Vec::new()), None);
+}
+
+#[test]
+fn running_programs_counts_busy_panes_and_keeps_the_first_known_name() {
+    let running = RunningPrograms::from_panes(vec![
+        None,
+        Some("vim".to_string()),
+        Some("cargo".to_string()),
+    ]);
+    assert_eq!(
+        running,
+        Some(RunningPrograms {
+            count: 3,
+            name: Some("vim".to_string()),
+        })
+    );
+}
+
+#[test]
+fn running_programs_describe_names_the_program() {
+    let one = RunningPrograms {
+        count: 1,
+        name: Some("vim".to_string()),
+    };
+    assert_eq!(one.describe(), "vim is still running.");
+    let two = RunningPrograms {
+        count: 2,
+        name: Some("vim".to_string()),
+    };
+    assert_eq!(two.describe(), "vim and 1 other program are still running.");
+    let four = RunningPrograms {
+        count: 4,
+        name: Some("vim".to_string()),
+    };
+    assert_eq!(
+        four.describe(),
+        "vim and 3 other programs are still running."
+    );
+}
+
+#[test]
+fn running_programs_describe_is_generic_without_a_name() {
+    let one = RunningPrograms {
+        count: 1,
+        name: None,
+    };
+    assert_eq!(one.describe(), "A program is still running.");
+    let three = RunningPrograms {
+        count: 3,
+        name: None,
+    };
+    assert_eq!(three.describe(), "3 programs are still running.");
 }
 
 // ── active_after_remove ───────────────────────────────────────────────────────

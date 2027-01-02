@@ -27,6 +27,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **Color emoji** — rendered via FreeType CBDT/CBLC
 - **Visual bell** — BEL (0x07) shows a `●` dot next to the mode badge in the status bar for 150 ms; a 500 ms cooldown prevents spam from tab-completion; an optional screen flash is available via `visual_bell = true` in `[general]`
 - **Session persistence** — tabs, splits, and per-pane CWDs are saved on quit and restored on next launch; a centered dialog asks `[s] Save and quit / [q] Quit / [Esc] Cancel`; toggle with `restore_session` in `[general]`; named scopes (`--scope <name>`) keep isolated session files and each retain their own theme; a session file can list a startup command per pane (`pane_commands`, see `doc/SPEC.md` — read a session file before using one that is not yours, it can run commands)
+- **Close confirmation for running programs** — closing a pane or a tab, or quitting, asks first when a program other than the shell (an editor, a build, a remote session) is running in a pane that would go away, and names it; turn it off with `confirm_close_running = false` in `[general]`
 - **Command palette** — `Ctrl+Shift+P` fuzzy-filter and run any action by name; shows the keyboard shortcut for each entry; open tabs are listed too, so typing a tab's name or `tab 3` jumps to it
 - **TUI config editor** — edit settings in-process with `Ctrl+,`
 - **Zero-config startup** — bundled JetBrains Mono fallback font (regular, bold, italic)
@@ -170,6 +171,9 @@ cursor_style    = "block"   # default cursor shape: block | beam | underline
 paste_confirm_lines = 0   # confirm before pasting clipboard text with N+ lines (0 = off)
 tab_position = "top"      # where the tabs go: top (bar) | left (sidebar, experimental)
 
+[general]
+confirm_close_running = true   # ask before closing a pane or tab, or quitting, while a program runs in it
+
 [shell]
 # program = "/bin/zsh"   # defaults to $SHELL; started as a login shell on macOS
 
@@ -247,7 +251,7 @@ They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC 
 
 | Binding | Action |
 |---|---|
-| `Ctrl+Q` | Quit — when `restore_session = true` shows save-session dialog; otherwise confirmation overlay when multiple tabs/panes are open |
+| `Ctrl+Q` | Quit — when `restore_session = true` shows save-session dialog; otherwise confirmation overlay when multiple tabs/panes are open or a program is running in a pane |
 | `Ctrl+Enter` | Toggle borderless fullscreen |
 | `Ctrl+,` | Open config panel |
 | `Ctrl+Shift+P` | Open command palette |
@@ -255,7 +259,7 @@ They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC 
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next tab |
 | `Ctrl+Tab` | Last used tab (press again to come back) |
 | `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` | Move tab left / right |
-| `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes; on the last tab it behaves like `Ctrl+Q` |
+| `Ctrl+Shift+W` | Close tab — asks first when the tab holds several panes or a program is running in it; on the last tab it behaves like `Ctrl+Q` |
 | `Ctrl+Shift+R` | Rename tab — `Enter` saves, `Esc` cancels, `Ctrl+V` pastes |
 | `Alt+1`..`Alt+9` (`Cmd+1`..`Cmd+9` on macOS) | Jump to tab by position |
 | `Ctrl++` / `Ctrl+=` | Increase font size (current tab) |
@@ -280,7 +284,7 @@ They are sent as the usual line-editor keys (`Ctrl-A`, `Ctrl-E`, `Ctrl-U`, `ESC 
 | `Ctrl+W a` | Auto-split (along longest dimension) |
 | `Ctrl+W h/j/k/l` | Focus left / down / up / right |
 | `Ctrl+W w` | Cycle focus |
-| `Ctrl+W q` | Close pane — on the last pane of the last tab it behaves like `Ctrl+Q` |
+| `Ctrl+W q` | Close pane — asks first when a program is running in it; on the last pane of the last tab it behaves like `Ctrl+Q` |
 | `Ctrl+W z` | Toggle pane zoom |
 | `Ctrl+W p` | Enter screenshot mode |
 | `Ctrl+Shift+←/→` | Grow/shrink active pane horizontally |

@@ -33,10 +33,11 @@ const F_AUTO_UPDATE_CHECK: usize = 37;
 const F_AUTO_UPDATE_INSTALL: usize = 38;
 const F_SHELL_INTEGRATION: usize = 39;
 const F_DESKTOP_NOTIFICATIONS: usize = 40;
-const F_OPACITY: usize = 41;
-const F_CURSOR_STYLE: usize = 42;
-const F_PASTE_CONFIRM: usize = 43;
-const F_TAB_POSITION: usize = 44;
+const F_CONFIRM_CLOSE_RUNNING: usize = 41;
+const F_OPACITY: usize = 42;
+const F_CURSOR_STYLE: usize = 43;
+const F_PASTE_CONFIRM: usize = 44;
+const F_TAB_POSITION: usize = 45;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -302,6 +303,13 @@ impl ConfigPanel {
             label: "Desktop Notifications",
             hint: "OSC 777: show desktop notifications requested by programs",
             value: cfg.general.desktop_notifications.to_string(),
+            kind: FieldKind::Bool,
+            section: None,
+        });
+        fields.push(Field {
+            label: "Confirm Close Running",
+            hint: "ask before closing a pane or tab, or quitting, while a program runs in it",
+            value: cfg.general.confirm_close_running.to_string(),
             kind: FieldKind::Bool,
             section: None,
         });
@@ -732,6 +740,10 @@ impl ConfigPanel {
             .parse::<bool>()
             .map_err(|_| "Invalid desktop_notifications — use true or false")?;
 
+        let confirm_close_running = get(F_CONFIRM_CLOSE_RUNNING)
+            .parse::<bool>()
+            .map_err(|_| "Invalid confirm_close_running — use true or false")?;
+
         let cursor_style = get(F_CURSOR_STYLE);
         let tab_position = get(F_TAB_POSITION);
 
@@ -771,6 +783,7 @@ impl ConfigPanel {
                 auto_update_install,
                 shell_integration,
                 desktop_notifications,
+                confirm_close_running,
             },
         })
     }

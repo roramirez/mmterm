@@ -96,6 +96,12 @@ pub struct AppState {
     pub quit_pending: bool,
     /// The "close this tab and its panes?" dialog is open for the active tab.
     pub close_tab_pending: bool,
+    /// The "close this pane?" dialog is open for this pane id (a program is
+    /// running in it).
+    pub close_pane_pending: Option<usize>,
+    /// The programs running in the panes the open quit / close dialog would
+    /// take down; the dialog names them. Set whenever such a dialog opens.
+    pub confirm_running: Option<crate::ui::tabs::RunningPrograms>,
     /// When the wheel over the tab bar last switched tabs (rate limit).
     pub tab_wheel_last: Option<Instant>,
     /// Raw clipboard text awaiting a multi-line paste confirmation.
@@ -168,6 +174,8 @@ impl AppState {
             ctrl_w_pending: false,
             quit_pending: false,
             close_tab_pending: false,
+            close_pane_pending: None,
+            confirm_running: None,
             tab_wheel_last: None,
             pending_paste: None,
             config_panel: None,
@@ -1122,16 +1130,49 @@ impl AppState {
         vec![AppEffect::Redraw]
     }
 
+    /// The programs other than the shell running in the panes of `tabs`
+    /// (optionally only pane `only` of each), or `None` when every one is idle
+    /// at its shell or `general.confirm_close_running` is off.
+    fn running_programs(
+        &self,
+        tabs: std::ops::Range<usize>,
+        only: Option<usize>,
+    ) -> Option<crate::ui::tabs::RunningPrograms> {
+        if !self.config.general.confirm_close_running {
+            return None;
+        }
+        let tabs = self.tabs.get(tabs)?;
+        crate::ui::tabs::RunningPrograms::from_panes(
+            tabs.iter()
+                .flat_map(|t| t.panes.iter())
+                .filter(|(id, _)| only.is_none_or(|pane| pane == **id))
+                .filter_map(|(_, entry)| entry.pty.foreground_program())
+                .map(|program| program.name),
+        )
+    }
+
     fn do_quit(&mut self) -> Vec<AppEffect> {
-        // Quit supersedes an open close-tab dialog (it can arrive from the
-        // menu bar while that dialog is up); never show both at once.
+        let running = self.running_programs(0..self.tabs.len(), None);
+        self.quit_with(running)
+    }
+
+    /// The quit flow, given the programs still `running` in any pane.
+    pub(crate) fn quit_with(
+        &mut self,
+        running: Option<crate::ui::tabs::RunningPrograms>,
+    ) -> Vec<AppEffect> {
+        // Quit supersedes an open close dialog (it can arrive from the menu
+        // bar while that dialog is up); never show both at once.
         self.close_tab_pending = false;
+        self.close_pane_pending = None;
+        let busy = running.is_some();
+        self.confirm_running = running;
         if self.config.general.restore_session {
             self.tab_mut().mode = crate::input::InputMode::QuitSave;
             return vec![AppEffect::Redraw];
         }
         let total_panes = self.tabs.iter().map(|t| t.panes.len()).sum::<usize>();
-        if crate::ui::tabs::needs_quit_confirm(self.tabs.len(), total_panes) {
+        if crate::ui::tabs::needs_quit_confirm(self.tabs.len(), total_panes, busy) {
             self.quit_pending = true;
             vec![AppEffect::QuitPending]
         } else {
@@ -1144,13 +1185,30 @@ impl AppState {
     }
 
     /// Close the active tab. The last tab goes through the quit flow (so the
-    /// session can be saved), and a tab with several panes asks first.
+    /// session can be saved), and a tab with several panes, or with a program
+    /// running in it, asks first.
     fn do_close_tab(&mut self) -> Vec<AppEffect> {
+        let running = self.running_programs(self.active_tab..self.active_tab + 1, None);
+        self.close_tab_with(running)
+    }
+
+    /// The close-tab flow, given the programs still `running` in the tab.
+    pub(crate) fn close_tab_with(
+        &mut self,
+        running: Option<crate::ui::tabs::RunningPrograms>,
+    ) -> Vec<AppEffect> {
         use crate::ui::tabs::CloseTabDecision;
-        match crate::ui::tabs::close_tab_decision(self.tabs.len(), self.active_pane_count()) {
-            CloseTabDecision::Quit => self.do_quit(),
+        match crate::ui::tabs::close_tab_decision(
+            self.tabs.len(),
+            self.active_pane_count(),
+            running.is_some(),
+        ) {
+            // The only tab: its panes are all the panes there are.
+            CloseTabDecision::Quit => self.quit_with(running),
             CloseTabDecision::Confirm => {
+                self.close_pane_pending = None;
                 self.close_tab_pending = true;
+                self.confirm_running = running;
                 vec![AppEffect::Redraw]
             }
             CloseTabDecision::Close => vec![AppEffect::CloseTab],
@@ -1158,12 +1216,36 @@ impl AppState {
     }
 
     /// Close the active pane. Closing the only pane of the only tab would quit
-    /// the app, so it goes through the quit flow instead.
+    /// the app, so it goes through the quit flow instead, and a pane with a
+    /// program running in it asks first.
     fn do_close_pane(&mut self) -> Vec<AppEffect> {
-        if crate::ui::tabs::close_pane_quits(self.tabs.len(), self.active_pane_count()) {
-            self.do_quit()
-        } else {
-            vec![AppEffect::ClosePane]
+        let active = self.tabs.get(self.active_tab).map(|t| t.active);
+        let running = active.and_then(|pane| {
+            self.running_programs(self.active_tab..self.active_tab + 1, Some(pane))
+        });
+        self.close_pane_with(running)
+    }
+
+    /// The close-pane flow, given the program still `running` in the pane.
+    pub(crate) fn close_pane_with(
+        &mut self,
+        running: Option<crate::ui::tabs::RunningPrograms>,
+    ) -> Vec<AppEffect> {
+        use crate::ui::tabs::ClosePaneDecision;
+        match crate::ui::tabs::close_pane_decision(
+            self.tabs.len(),
+            self.active_pane_count(),
+            running.is_some(),
+        ) {
+            // The only pane of the only tab: it is all the panes there are.
+            ClosePaneDecision::Quit => self.quit_with(running),
+            ClosePaneDecision::Confirm => {
+                self.close_tab_pending = false;
+                self.close_pane_pending = self.tabs.get(self.active_tab).map(|t| t.active);
+                self.confirm_running = running;
+                vec![AppEffect::Redraw]
+            }
+            ClosePaneDecision::Close => vec![AppEffect::ClosePane],
         }
     }
 
@@ -1181,11 +1263,27 @@ impl AppState {
         }
     }
 
+    /// Answer the close-pane dialog with a key press: `y` closes the pane, any
+    /// other key cancels. The pane is closed only while it is still the active
+    /// one: the dialog asked about that pane and no other.
+    pub(crate) fn resolve_close_pane_confirm(&mut self, key: &Key) -> Vec<AppEffect> {
+        let Some(pane) = self.close_pane_pending.take() else {
+            return vec![];
+        };
+        let still_active = self.tabs.get(self.active_tab).map(|t| t.active) == Some(pane);
+        if still_active && matches!(key, Key::Character(s) if s.eq_ignore_ascii_case("y")) {
+            vec![AppEffect::ClosePane]
+        } else {
+            vec![AppEffect::Redraw]
+        }
+    }
+
     /// Whether the tab bar should ignore the mouse: a dialog, the config
     /// panel or a text prompt is open and owns the input.
     pub(crate) fn tab_bar_mouse_blocked(&self) -> bool {
         self.quit_pending
             || self.close_tab_pending
+            || self.close_pane_pending.is_some()
             || self.pending_paste.is_some()
             || self.config_panel.is_some()
             || matches!(

@@ -117,10 +117,50 @@ pub fn next_pane_in_layout(leaves: &[usize], active: usize) -> usize {
     }
 }
 
+/// The programs other than the shell running in the panes a close or quit
+/// would take down, as shown in the confirmation dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningPrograms {
+    /// How many of the affected panes have a program in the foreground.
+    pub count: usize,
+    /// Name of the first one whose name is known.
+    pub name: Option<String>,
+}
+
+impl RunningPrograms {
+    /// Summarize the foreground programs of the affected panes: one item per
+    /// busy pane, `None` for a program whose name is unknown. `None` when no
+    /// pane is busy.
+    pub fn from_panes(programs: impl IntoIterator<Item = Option<String>>) -> Option<Self> {
+        let mut count = 0;
+        let mut name = None;
+        for program in programs {
+            count += 1;
+            if name.is_none() {
+                name = program;
+            }
+        }
+        (count > 0).then_some(Self { count, name })
+    }
+
+    /// The dialog line saying what is still running.
+    pub fn describe(&self) -> String {
+        let others = self.count.saturating_sub(1);
+        match (&self.name, others) {
+            (Some(name), 0) => format!("{name} is still running."),
+            (Some(name), 1) => format!("{name} and 1 other program are still running."),
+            (Some(name), n) => format!("{name} and {n} other programs are still running."),
+            (None, 0) => "A program is still running.".to_string(),
+            (None, _) => format!("{} programs are still running.", self.count),
+        }
+    }
+}
+
 /// Returns `true` when quitting requires user confirmation.
-/// Confirmation is needed whenever more than one tab or pane is open.
-pub fn needs_quit_confirm(tab_count: usize, total_pane_count: usize) -> bool {
-    tab_count > 1 || total_pane_count > 1
+/// Confirmation is needed whenever more than one tab or pane is open, or a
+/// program other than the shell is running in some pane (`busy`).
+pub fn needs_quit_confirm(tab_count: usize, total_pane_count: usize, busy: bool) -> bool {
+    tab_count > 1 || total_pane_count > 1 || busy
 }
 
 /// What closing the active tab should do.
@@ -128,28 +168,48 @@ pub fn needs_quit_confirm(tab_count: usize, total_pane_count: usize) -> bool {
 pub enum CloseTabDecision {
     /// It is the only tab: closing it quits the app, so go through the quit flow.
     Quit,
-    /// The tab holds several panes: ask before closing them all.
+    /// The tab holds several panes, or a program is running in it: ask first.
     Confirm,
-    /// A single-pane tab among several: close it right away.
+    /// A single-pane tab among several, idle at its shell: close it right away.
     Close,
 }
 
-/// Decides how to close the active tab, given the number of open tabs and the
-/// number of panes in the active one.
-pub fn close_tab_decision(tab_count: usize, pane_count: usize) -> CloseTabDecision {
+/// Decides how to close the active tab, given the number of open tabs, the
+/// number of panes in the active one and whether a program other than the
+/// shell is running in any of them (`busy`).
+pub fn close_tab_decision(tab_count: usize, pane_count: usize, busy: bool) -> CloseTabDecision {
     if tab_count == 1 {
         CloseTabDecision::Quit
-    } else if pane_count > 1 {
+    } else if pane_count > 1 || busy {
         CloseTabDecision::Confirm
     } else {
         CloseTabDecision::Close
     }
 }
 
-/// Returns `true` when closing the active pane would quit the app: it is the
-/// only pane of the only tab.
-pub fn close_pane_quits(tab_count: usize, pane_count: usize) -> bool {
-    tab_count == 1 && pane_count <= 1
+/// What closing the active pane should do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClosePaneDecision {
+    /// It is the only pane of the only tab: closing it quits the app, so go
+    /// through the quit flow.
+    Quit,
+    /// A program is running in the pane: ask first.
+    Confirm,
+    /// The pane is idle at its shell: close it right away.
+    Close,
+}
+
+/// Decides how to close the active pane, given the number of open tabs, the
+/// number of panes in the active one and whether a program other than the
+/// shell is running in the pane (`busy`).
+pub fn close_pane_decision(tab_count: usize, pane_count: usize, busy: bool) -> ClosePaneDecision {
+    if tab_count == 1 && pane_count <= 1 {
+        ClosePaneDecision::Quit
+    } else if busy {
+        ClosePaneDecision::Confirm
+    } else {
+        ClosePaneDecision::Close
+    }
 }
 
 /// Widest a tab's name may be drawn, in terminal columns. Longer names are cut

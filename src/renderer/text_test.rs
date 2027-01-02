@@ -658,7 +658,7 @@ fn draw_quit_confirm_renders_without_panic() {
     let mut r = make_renderer();
     let mut buf = vec![0u32; 800 * 600];
     let theme = default_theme();
-    r.draw_quit_confirm(&mut buf, 800, 600, &theme);
+    r.draw_quit_confirm(&mut buf, 800, 600, None, &theme);
     assert!(buf.iter().any(|&p| p != 0));
 }
 
@@ -667,7 +667,7 @@ fn draw_quit_confirm_dims_background() {
     let mut r = make_renderer();
     let theme = default_theme();
     let mut buf = vec![0xff_80_80_80u32; 800 * 600];
-    r.draw_quit_confirm(&mut buf, 800, 600, &theme);
+    r.draw_quit_confirm(&mut buf, 800, 600, None, &theme);
     // At least one pixel outside the box should be dimmer than the original.
     assert!(buf.iter().any(|&p| ((p >> 16) & 0xFF) < 0x80));
 }

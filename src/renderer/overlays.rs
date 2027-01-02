@@ -1,6 +1,7 @@
 use crate::config::tui_config::ConfigPanel;
 use crate::theme::ResolvedTheme;
 use crate::ui::layout::STATUS_BAR_H;
+use crate::ui::tabs::RunningPrograms;
 
 use super::text::{Renderer, blend, color_u32, dim_buffer, draw_rect_border, fill_rect};
 
@@ -100,7 +101,20 @@ fn hint_text_y(top: u32, bottom: u32, line_h: u32, bh: u32) -> u32 {
 
 /// First line of the close-tab dialog for a tab holding `pane_count` panes.
 fn close_tab_confirm_title(pane_count: usize) -> String {
-    format!("Close tab? Its {pane_count} panes will close.")
+    if pane_count > 1 {
+        format!("Close tab? Its {pane_count} panes will close.")
+    } else {
+        "Close tab?".to_string()
+    }
+}
+
+/// The lines of a quit / close dialog: the question, what is still running in
+/// the panes it would take down (when something is), and the key hints.
+fn confirm_lines(title: &str, running: Option<&RunningPrograms>, controls: &str) -> Vec<String> {
+    let mut lines = vec![title.to_string()];
+    lines.extend(running.map(RunningPrograms::describe));
+    lines.push(controls.to_string());
+    lines
 }
 
 fn collapse_indicator(is_collapsed: bool) -> &'static str {
@@ -807,10 +821,28 @@ impl Renderer {
         self.draw_str(buf, bw, bh, hint_x, hint_y, hint, fp, false, c.dim);
     }
 
-    pub fn draw_quit_confirm(&mut self, buf: &mut [u32], bw: u32, bh: u32, theme: &ResolvedTheme) {
+    /// A quit / close dialog: `title`, a line naming the programs still
+    /// `running` (when there are any) and the key hints, over the dimmed frame.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_close_confirm(
+        &mut self,
+        buf: &mut [u32],
+        bw: u32,
+        bh: u32,
+        title: &str,
+        running: Option<&RunningPrograms>,
+        controls: &str,
+        border: crate::terminal::grid::Color,
+        theme: &ResolvedTheme,
+    ) {
         dim_buffer(buf);
-        let lines = ["Quit? All tabs will close.", "[y] Yes   [n / Esc] Cancel"];
-        let fg = [color_u32(theme.foreground), color_u32(theme.palette[8])];
+        let lines = confirm_lines(title, running, controls);
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        // Every line in the foreground color, the key hints dimmed.
+        let mut fg = vec![color_u32(theme.foreground); lines.len()];
+        if let Some(last) = fg.last_mut() {
+            *last = color_u32(theme.palette[8]);
+        }
         self.draw_confirm_dialog(
             buf,
             bw,
@@ -818,31 +850,73 @@ impl Renderer {
             &lines,
             &fg,
             color_u32(theme.background),
-            color_u32(theme.palette[1]),
+            color_u32(border),
         );
     }
 
-    /// Confirmation shown before closing a tab that holds several panes.
+    pub fn draw_quit_confirm(
+        &mut self,
+        buf: &mut [u32],
+        bw: u32,
+        bh: u32,
+        running: Option<&RunningPrograms>,
+        theme: &ResolvedTheme,
+    ) {
+        self.draw_close_confirm(
+            buf,
+            bw,
+            bh,
+            "Quit? All tabs will close.",
+            running,
+            "[y] Yes   [n / Esc] Cancel",
+            theme.palette[1],
+            theme,
+        );
+    }
+
+    /// Confirmation shown before closing a tab that holds several panes, or
+    /// one with a program still running in it.
     pub fn draw_close_tab_confirm(
         &mut self,
         buf: &mut [u32],
         bw: u32,
         bh: u32,
         pane_count: usize,
+        running: Option<&RunningPrograms>,
         theme: &ResolvedTheme,
     ) {
-        dim_buffer(buf);
         let title = close_tab_confirm_title(pane_count);
-        let lines = [title.as_str(), "[y] Yes   [n / Esc] Cancel"];
-        let fg = [color_u32(theme.foreground), color_u32(theme.palette[8])];
-        self.draw_confirm_dialog(
+        self.draw_close_confirm(
             buf,
             bw,
             bh,
-            &lines,
-            &fg,
-            color_u32(theme.background),
-            color_u32(theme.palette[1]),
+            &title,
+            running,
+            "[y] Yes   [n / Esc] Cancel",
+            theme.palette[1],
+            theme,
+        );
+    }
+
+    /// Confirmation shown before closing a pane with a program still running
+    /// in it.
+    pub fn draw_close_pane_confirm(
+        &mut self,
+        buf: &mut [u32],
+        bw: u32,
+        bh: u32,
+        running: Option<&RunningPrograms>,
+        theme: &ResolvedTheme,
+    ) {
+        self.draw_close_confirm(
+            buf,
+            bw,
+            bh,
+            "Close pane?",
+            running,
+            "[y] Yes   [n / Esc] Cancel",
+            theme.palette[1],
+            theme,
         );
     }
 
@@ -876,22 +950,18 @@ impl Renderer {
         buf: &mut [u32],
         bw: u32,
         bh: u32,
+        running: Option<&RunningPrograms>,
         theme: &ResolvedTheme,
     ) {
-        dim_buffer(buf);
-        let lines = [
-            "Save session before quitting?",
-            "[s] Save and quit   [q] Quit   [Esc] Cancel",
-        ];
-        let fg = [color_u32(theme.foreground), color_u32(theme.palette[8])];
-        self.draw_confirm_dialog(
+        self.draw_close_confirm(
             buf,
             bw,
             bh,
-            &lines,
-            &fg,
-            color_u32(theme.background),
-            color_u32(theme.palette[3]),
+            "Save session before quitting?",
+            running,
+            "[s] Save and quit   [q] Quit   [Esc] Cancel",
+            theme.palette[3],
+            theme,
         );
     }
 

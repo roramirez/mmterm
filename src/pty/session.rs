@@ -109,6 +109,68 @@ fn path_from_c_buffer(bytes: &[u8]) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsStr::from_bytes(&bytes[..len])))
 }
 
+/// A program other than the shell that owns the foreground of a pane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForegroundProgram {
+    /// Its process name, when the platform reports one.
+    pub name: Option<String>,
+}
+
+/// The process group in the foreground of the terminal, when it is not the
+/// shell's own. The shell leads its session, so its process group id is its
+/// pid: while it waits at the prompt the foreground group is that pid, and a
+/// job it starts runs in a group of its own. `None` when either side is
+/// unknown, so a failed lookup never reports a running program.
+fn foreground_other_than_shell(
+    shell_pid: Option<u32>,
+    foreground_pgid: Option<libc::pid_t>,
+) -> Option<libc::pid_t> {
+    let shell = libc::pid_t::try_from(shell_pid?).ok()?;
+    let foreground = foreground_pgid.filter(|&pgid| pgid > 0)?;
+    (foreground != shell).then_some(foreground)
+}
+
+/// Linux: `/proc/<pid>/comm` holds the process name followed by a newline.
+#[cfg(target_os = "linux")]
+fn process_name(pid: libc::pid_t) -> Option<String> {
+    let comm = std::fs::read(format!("/proc/{pid}/comm")).ok()?;
+    name_from_c_buffer(&comm)
+}
+
+/// macOS: `proc_name` reports the name of a process owned by the same user.
+#[cfg(target_os = "macos")]
+fn process_name(pid: libc::pid_t) -> Option<String> {
+    let mut buf = [0u8; 256];
+    let size = u32::try_from(buf.len()).ok()?;
+    // SAFETY: `buf` is a writable buffer of exactly `size` bytes, and the
+    // kernel writes at most `size` bytes into it.
+    let written = unsafe { libc::proc_name(pid, buf.as_mut_ptr().cast(), size) };
+    let len = usize::try_from(written).ok()?.min(buf.len());
+    name_from_c_buffer(&buf[..len])
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn process_name(_pid: libc::pid_t) -> Option<String> {
+    None
+}
+
+/// Decode a process name from a kernel buffer: it ends at the first NUL or
+/// newline. Control characters are dropped (the name is drawn in a dialog) and
+/// an empty name is `None`.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+fn name_from_c_buffer(bytes: &[u8]) -> Option<String> {
+    let len = bytes
+        .iter()
+        .position(|&b| b == 0 || b == b'\n')
+        .unwrap_or(bytes.len());
+    let name: String = String::from_utf8_lossy(&bytes[..len])
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 /// Shells known to accept `-l` as "start as a login shell".
 const LOGIN_FLAG_SHELLS: &[&str] = &[
     "zsh", "bash", "sh", "dash", "ksh", "mksh", "fish", "tcsh", "csh", "nu", "xonsh",
@@ -215,6 +277,16 @@ impl PtySession {
     /// Returns the CWD of the shell process, if the platform can report it.
     pub fn cwd(&self) -> Option<PathBuf> {
         process_cwd(self.child_pid?)
+    }
+
+    /// The program running in the foreground of this pane, when it is not the
+    /// shell itself: an editor, a build, a remote session. `None` while the
+    /// shell waits at its prompt, and when the foreground cannot be determined.
+    pub fn foreground_program(&self) -> Option<ForegroundProgram> {
+        let pgid = foreground_other_than_shell(self.child_pid, self.master.process_group_leader())?;
+        Some(ForegroundProgram {
+            name: process_name(pgid),
+        })
     }
 
     pub fn write_input(&mut self, data: &[u8]) -> std::io::Result<()> {
