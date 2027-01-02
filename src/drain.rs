@@ -59,8 +59,12 @@ pub enum ParseEffect {
     ClipboardWrite(String),
     ClipboardRead,
     Bell,
-    /// A command finished with this exit code (OSC 133 D).
-    CommandFinished(i32),
+    /// A command finished (OSC 133 D) with this exit code. `duration` is how
+    /// long it ran, measured from OSC 133 C; `None` when C was never seen.
+    CommandFinished {
+        code: i32,
+        duration: Option<std::time::Duration>,
+    },
     /// Scrollback length changed; main thread adjusts scroll_offset to match.
     /// `old` may be greater than `new` on alternate screen entry (clamp case).
     ScrollbackChanged {
@@ -237,8 +241,8 @@ pub fn spawn_parser_thread(args: ParserThreadArgs) -> thread::JoinHandle<()> {
             if let Some((title, body)) = notification {
                 let _ = effects_tx.send(ParseEffect::Notification { title, body });
             }
-            if let Some(code) = command_exit {
-                let _ = effects_tx.send(ParseEffect::CommandFinished(code));
+            if let Some((code, duration)) = command_exit {
+                let _ = effects_tx.send(ParseEffect::CommandFinished { code, duration });
             }
             // Signal that this pane produced output this batch. Batches only form
             // when PTY bytes arrived, so reaching here always means real output.
@@ -346,7 +350,7 @@ impl App {
                         ParseEffect::Bell => {
                             bell_tabs.insert(tab_idx);
                         }
-                        ParseEffect::CommandFinished(code) => {
+                        ParseEffect::CommandFinished { code, duration } => {
                             // Like activity: only worth flagging on a tab that
                             // is not in front. A later success clears it.
                             if tab_idx != self.state.active_tab
@@ -354,6 +358,7 @@ impl App {
                             {
                                 self.state.tabs[tab_idx].has_failed = code != 0;
                             }
+                            self.notify_command_finished(tab_idx, code, duration);
                         }
                         ParseEffect::Output => {
                             // Flag activity on inactive tabs so the tab bar shows a
@@ -432,6 +437,31 @@ impl App {
         }
         exited
     }
+
+    /// Send a desktop notification for a command that just finished in
+    /// `tab_idx`, when it ran long enough and the user is not looking at it
+    /// (see `notify::should_notify_command`).
+    fn notify_command_finished(
+        &self,
+        tab_idx: usize,
+        code: i32,
+        duration: Option<std::time::Duration>,
+    ) {
+        let general = &self.state.config.general;
+        let ctx = crate::notify::NotifyContext {
+            threshold_secs: general.notify_command_seconds,
+            shell_integration: general.shell_integration,
+            desktop_notifications: general.desktop_notifications,
+            tab_active: tab_idx == self.state.active_tab,
+            window_focused: self.state.window_focused,
+        };
+        let tab_name = self.state.tabs.get(tab_idx).and_then(|t| t.name.as_deref());
+        if let Some((title, body)) =
+            crate::notify::finished_command_notification(ctx, code, tab_idx, tab_name, duration)
+        {
+            dispatch_notification(title, body);
+        }
+    }
 }
 
 fn trigger_bell(tab: &mut TabState, now: Instant) {
@@ -443,8 +473,9 @@ fn trigger_bell(tab: &mut TabState, now: Instant) {
     }
 }
 
-/// Dispatch an OSC 777 desktop notification from a detached thread so the event
-/// loop never blocks on the external notifier process.
+/// Dispatch a desktop notification (OSC 777, or a long command that finished
+/// out of sight) from a detached thread so the event loop never blocks on the
+/// external notifier process.
 #[cfg(not(test))]
 fn dispatch_notification(title: String, body: String) {
     #[cfg(target_os = "linux")]
@@ -467,4 +498,14 @@ fn dispatch_notification(title: String, body: String) {
 }
 
 #[cfg(test)]
-fn dispatch_notification(_title: String, _body: String) {}
+thread_local! {
+    /// Notifications "sent" on this test thread, in order (title, body).
+    pub(crate) static SENT_NOTIFICATIONS: std::cell::RefCell<Vec<(String, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Test double: records the notification instead of spawning a notifier.
+#[cfg(test)]
+fn dispatch_notification(title: String, body: String) {
+    SENT_NOTIFICATIONS.with(|n| n.borrow_mut().push((title, body)));
+}

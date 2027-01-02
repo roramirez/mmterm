@@ -1424,10 +1424,41 @@ fn rep_repeats_most_recent_char_only() {
 fn osc_133_d_with_a_code_queues_it_for_the_main_thread() {
     let mut p = make_parser(80, 24);
     p.process(b"\x1b]133;D;2\x07");
-    assert_eq!(p.grid.pending_command_exit, Some(2));
+    assert_eq!(p.grid.pending_command_exit, Some((2, None)));
     // A later success replaces it: the latest result is what gets reported.
     p.process(b"\x1b]133;D;0\x07");
-    assert_eq!(p.grid.pending_command_exit, Some(0));
+    assert_eq!(p.grid.pending_command_exit, Some((0, None)));
+}
+
+#[test]
+fn osc_133_c_then_d_reports_how_long_the_command_ran() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b]133;C\x07");
+    assert!(p.grid.command_started.is_some());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    p.process(b"\x1b]133;D;3\x07");
+    let (code, duration) = p.grid.pending_command_exit.expect("exit queued");
+    assert_eq!(code, 3);
+    assert!(duration.expect("duration measured") >= std::time::Duration::from_millis(20));
+    // The start mark is consumed: a second D has no duration to report.
+    assert!(p.grid.command_started.is_none());
+    p.process(b"\x1b]133;D;0\x07");
+    assert_eq!(p.grid.pending_command_exit, Some((0, None)));
+}
+
+#[test]
+fn osc_133_a_drops_a_command_start_that_never_finished() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b]133;C\x07\x1b]133;A\x07\x1b]133;D;0\x07");
+    assert_eq!(p.grid.pending_command_exit, Some((0, None)));
+}
+
+#[test]
+fn osc_133_d_without_a_code_still_consumes_the_start_mark() {
+    let mut p = make_parser(80, 24);
+    p.process(b"\x1b]133;C\x07\x1b]133;D\x07");
+    assert_eq!(p.grid.pending_command_exit, None);
+    assert!(p.grid.command_started.is_none());
 }
 
 #[test]

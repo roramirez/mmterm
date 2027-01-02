@@ -120,6 +120,9 @@ pub struct AppState {
     pub search_case_insensitive: bool,
     pub hovered_url: Option<String>,
     pub swallow_next_tab: bool,
+    /// Whether the mmterm window has OS focus (winit `Focused` events). Starts
+    /// `true` so nothing is treated as "out of sight" before the first event.
+    pub window_focused: bool,
     pub theme: ResolvedTheme,
     pub drag_separator: Option<SeparatorHandle>,
     /// A newer version is available (drives the status-bar badge).
@@ -183,6 +186,7 @@ impl AppState {
             search_case_insensitive: false,
             hovered_url: None,
             swallow_next_tab: false,
+            window_focused: true,
             theme,
             config,
             drag_separator: None,

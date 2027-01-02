@@ -361,6 +361,22 @@ fn general_update_defaults() {
 }
 
 #[test]
+fn notify_command_seconds_is_off_by_default_and_when_missing() {
+    assert_eq!(Config::default().general.notify_command_seconds, 0);
+    let general: GeneralConfig = toml::from_str("restore_session = false").expect("parse failed");
+    assert_eq!(general.notify_command_seconds, 0);
+}
+
+#[test]
+fn notify_command_seconds_round_trips_through_toml() {
+    let mut cfg = Config::default();
+    cfg.general.notify_command_seconds = 30;
+    let s = toml::to_string(&cfg).expect("serialize failed");
+    let back: Config = toml::from_str(&s).expect("parse failed");
+    assert_eq!(back.general.notify_command_seconds, 30);
+}
+
+#[test]
 fn default_paste_confirm_lines_value() {
     assert_eq!(default_paste_confirm_lines(), 0);
 }

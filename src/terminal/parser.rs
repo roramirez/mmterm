@@ -554,19 +554,24 @@ fn osc_shell_integration(grid: &mut Grid, params: &[&[u8]]) {
     match params[1] {
         b"A" => {
             grid.last_exit_code = None;
+            grid.command_started = None;
             grid.shell_state = ShellState::PromptStart;
         }
         b"B" => grid.shell_state = ShellState::Prompt,
-        b"C" => grid.shell_state = ShellState::Running,
+        b"C" => {
+            grid.command_started = Some(std::time::Instant::now());
+            grid.shell_state = ShellState::Running;
+        }
         b"D" => {
+            let duration = grid.command_started.take().map(|t| t.elapsed());
             let code = params
                 .get(2)
                 .and_then(|p| std::str::from_utf8(p).ok())
                 .and_then(|s| s.parse::<i32>().ok());
             grid.shell_state = ShellState::Finished;
             grid.last_exit_code = code;
-            if code.is_some() {
-                grid.pending_command_exit = code;
+            if let Some(code) = code {
+                grid.pending_command_exit = Some((code, duration));
             }
         }
         _ => {}

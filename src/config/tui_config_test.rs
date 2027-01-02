@@ -10,8 +10,8 @@ fn make_panel() -> ConfigPanel {
 #[test]
 fn from_config_has_correct_field_count() {
     let panel = make_panel();
-    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style + 1 paste-confirm + 1 tab position = 45
-    assert_eq!(panel.fields.len(), 45);
+    // 9 base + 1 scrollback + 2 logging + 1 theme + 4 colors + 16 palette + 1 status_bar + 3 general + 2 updates + 2 shell/notify + 1 opacity + 1 cursor style + 1 paste-confirm + 1 tab position + 1 notify-command = 46
+    assert_eq!(panel.fields.len(), 46);
 }
 
 #[test]
@@ -341,6 +341,7 @@ fn distinct_config() -> Config {
             auto_update_install: false,
             shell_integration: true,
             desktop_notifications: true,
+            notify_command_seconds: 45,
         },
     }
 }
@@ -383,6 +384,7 @@ fn field_index_sanity() {
         F_CURSOR_STYLE,
         F_PASTE_CONFIRM,
         F_TAB_POSITION,
+        F_NOTIFY_COMMAND,
     ];
     occupied.extend((0..16).map(|i| F_PALETTE + i));
     occupied.sort_unstable();
@@ -439,6 +441,25 @@ fn build_config_roundtrip_toggles_desktop_notifications() {
     } else {
         panic!("expected Save action");
     }
+}
+
+#[test]
+fn build_config_roundtrip_sets_notify_command_seconds() {
+    let mut panel = make_panel();
+    assert_eq!(panel.fields[F_NOTIFY_COMMAND].value, "0");
+    panel.fields[F_NOTIFY_COMMAND].value = "30".to_string();
+    if let ConfigAction::Save(cfg) = panel.save() {
+        assert_eq!(cfg.general.notify_command_seconds, 30);
+    } else {
+        panic!("expected Save action");
+    }
+}
+
+#[test]
+fn build_config_rejects_a_non_numeric_notify_command_seconds() {
+    let mut panel = make_panel();
+    panel.fields[F_NOTIFY_COMMAND].value = "-1".to_string();
+    assert!(panel.build_config().is_err());
 }
 
 #[test]
@@ -746,8 +767,8 @@ fn palette_collapsed_by_default() {
 #[test]
 fn visible_indices_hides_palette_body() {
     let panel = make_panel();
-    // 45 total - 15 palette body fields = 30 visible
-    assert_eq!(panel.visible_indices().len(), 30);
+    // 46 total - 15 palette body fields = 31 visible
+    assert_eq!(panel.visible_indices().len(), 31);
 }
 
 #[test]
@@ -756,7 +777,7 @@ fn toggle_on_palette_header_expands() {
     panel.selected = F_PALETTE;
     panel.toggle_collapse();
     assert!(!panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 45);
+    assert_eq!(panel.visible_indices().len(), 46);
 }
 
 #[test]
@@ -766,7 +787,7 @@ fn toggle_twice_restores_collapsed() {
     panel.toggle_collapse();
     panel.toggle_collapse();
     assert!(panel.collapsed.contains("Palette"));
-    assert_eq!(panel.visible_indices().len(), 30);
+    assert_eq!(panel.visible_indices().len(), 31);
 }
 
 #[test]
@@ -812,10 +833,10 @@ fn move_up_skips_collapsed_palette() {
 #[test]
 fn move_down_at_last_visible_clamps() {
     let mut panel = make_panel();
-    // F_TAB_POSITION is the last field and is always visible
-    panel.selected = F_TAB_POSITION;
+    // F_NOTIFY_COMMAND is the last field and is always visible
+    panel.selected = F_NOTIFY_COMMAND;
     panel.handle_down();
-    assert_eq!(panel.selected, F_TAB_POSITION);
+    assert_eq!(panel.selected, F_NOTIFY_COMMAND);
 }
 
 #[test]
