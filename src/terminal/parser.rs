@@ -399,6 +399,7 @@ impl Perform for Performer<'_> {
         osc_color_query(self.grid, params);
         osc_shell_integration(self.grid, params);
         osc_notification(self.grid, params);
+        super::inline_image::osc_inline_image(self.grid, params);
     }
     fn hook(&mut self, _params: &Params, intermediates: &[u8], _ignore: bool, action: char) {
         // Sixel graphics: DCS P...q (final char = 'q', no intermediates)
@@ -425,8 +426,8 @@ impl Perform for Performer<'_> {
             self.sixel_decoder.take().and_then(|d| d.finish()),
         ) {
             img.col = self.sixel_col;
-            img.row = self.sixel_row;
-            self.grid.images.push(img);
+            img.row = self.sixel_row as isize;
+            self.grid.place_image(img);
             // Cursor advance is intentionally omitted: the parser has no
             // access to FontMetrics. Real sixel producers (chafa, libsixel,
             // img2sixel) always send an explicit cursor-positioning escape

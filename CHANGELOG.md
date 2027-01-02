@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- display inline images sent with `OSC 1337 ; File=…` (`inline=1`): PNG and JPEG, `width` / `height` in cells, pixels, percent or auto, `preserveAspectRatio`; the cursor moves past the image
 - drop files or folders from Finder (or a Linux file manager) onto the window to type their shell-quoted paths into the pane under the pointer
 - add `window.tab_position` (`top` or `left`) to show the tabs as a sidebar on the left, one tab per row (experimental)
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content
@@ -26,6 +27,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - re-apply the active theme to all tabs whenever its file is saved, so a custom theme can be tuned live from an editor
 
 ### Changed
+- images (sixel included) now scroll with the text instead of staying where they were drawn, and are removed once they leave the screen; a pane keeps at most 64 images (256 MiB of pixels); a full reset (`ESC c`) clears them
 - restyle the tab bar to match the tab sidebar: tabs are text on the bar, the active tab has a lifted background and an accent line under it, the tab under the pointer is highlighted, and output and bell show as a round dot right of the name
 - restyle the tab sidebar as a list: taller rows, the tab number in its own column, an accent bar and a lifted background on the active tab, a highlight under the pointer, a round dot for output and bell, and a red left edge for a failed command
 - move the macOS menu bar to objc2 0.6 (objc2-foundation and objc2-app-kit 0.3)

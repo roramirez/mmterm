@@ -1543,3 +1543,219 @@ fn alternate_scroll_survives_entering_and_leaving_the_alternate_screen() {
     p.process(b"\x1b[?1049l");
     assert!(!p.grid.alternate_scroll);
 }
+
+// --- OSC 1337 File (inline images) ---
+
+use super::super::inline_image::tests::TINY_PNG;
+
+/// `OSC 1337 ; File=<args>:<TINY_PNG>` terminated by `terminator`.
+fn inline_image_seq(args: &str, terminator: &str) -> Vec<u8> {
+    format!("\x1b]1337;File={args}:{TINY_PNG}{terminator}").into_bytes()
+}
+
+fn image_parser() -> TestParser {
+    let p = make_parser(80, 24);
+    p.grid.cell_px.set(10, 20);
+    p
+}
+
+#[test]
+fn osc_1337_inline_png_is_stored_at_its_own_size() {
+    let mut p = image_parser();
+    p.process(b"\x1b[5;10H");
+    p.process(&inline_image_seq("inline=1", "\x07"));
+    assert_eq!(p.grid.images.len(), 1);
+    let img = &p.grid.images[0];
+    assert_eq!((img.col, img.row), (9, 4), "anchored at the cursor");
+    assert_eq!((img.width, img.height), (2, 2));
+    assert_eq!(img.pixels.len(), 2 * 2 * 4);
+    assert_eq!(&img.pixels[..4], &[255, 0, 0, 255], "first pixel is red");
+    assert_eq!(img.pixels[15], 0, "last pixel is transparent");
+}
+
+#[test]
+fn osc_1337_accepts_st_terminator_and_extra_arguments() {
+    let mut p = image_parser();
+    p.process(&inline_image_seq(
+        "name=dGlueS5wbmc=;size=76;inline=1",
+        "\x1b\\",
+    ));
+    assert_eq!(p.grid.images.len(), 1);
+}
+
+#[test]
+fn osc_1337_size_in_cells_scales_the_image() {
+    let mut p = image_parser();
+    // 4 cells × 10 px wide, 3 rows × 20 px tall, stretched
+    p.process(&inline_image_seq(
+        "inline=1;width=4;height=3;preserveAspectRatio=0",
+        "\x07",
+    ));
+    let img = &p.grid.images[0];
+    assert_eq!((img.width, img.height), (40, 60));
+    assert_eq!(img.pixels.len(), 40 * 60 * 4);
+}
+
+#[test]
+fn osc_1337_size_keeps_proportions_by_default() {
+    let mut p = image_parser();
+    // box of 40×60 px; a square image fits as 40×40
+    p.process(&inline_image_seq("inline=1;width=4;height=3", "\x07"));
+    let img = &p.grid.images[0];
+    assert_eq!((img.width, img.height), (40, 40));
+}
+
+#[test]
+fn osc_1337_size_in_pixels_and_percent() {
+    let mut p = image_parser();
+    p.process(&inline_image_seq("inline=1;width=30px", "\x07"));
+    assert_eq!((p.grid.images[0].width, p.grid.images[0].height), (30, 30));
+    // 10% of 80 cols × 10 px = 80 px
+    p.process(&inline_image_seq("inline=1;width=10%", "\x07"));
+    assert_eq!((p.grid.images[1].width, p.grid.images[1].height), (80, 80));
+}
+
+#[test]
+fn osc_1337_moves_the_cursor_past_the_image() {
+    let mut p = image_parser();
+    p.process(b"\x1b[2;3H"); // row 1, col 2
+    // 50×50 px = 5 columns × 3 rows
+    p.process(&inline_image_seq("inline=1;width=50px", "\x07"));
+    assert_eq!(p.grid.cursor_row, 3);
+    assert_eq!(p.grid.cursor_col, 7);
+    // Text goes on right after the image.
+    p.process(b"\r\nok");
+    assert_eq!(p.grid.cell(0, 4).c, 'o');
+}
+
+#[test]
+fn osc_1337_image_scrolls_with_the_text_and_is_dropped_off_screen() {
+    let mut p = image_parser();
+    p.process(&inline_image_seq("inline=1;width=20px", "\x07")); // 1 row
+    p.process(b"\x1b[24;1H"); // last row
+    p.process(b"\n");
+    assert!(p.grid.images.is_empty(), "scrolled off the top");
+
+    p.process(b"\x1b[3;1H");
+    p.process(&inline_image_seq("inline=1;width=20px", "\x07"));
+    p.process(b"\x1b[24;1H\n");
+    assert_eq!(p.grid.images[0].row, 1);
+}
+
+#[test]
+fn osc_1337_at_the_bottom_scrolls_to_make_room() {
+    let mut p = image_parser();
+    p.process(b"\x1b[24;1H");
+    // 60 px tall = 3 rows on the last row
+    p.process(&inline_image_seq("inline=1;height=60px", "\x07"));
+    assert_eq!(p.grid.images[0].row, 21);
+    assert_eq!(p.grid.cursor_row, 23);
+    assert_eq!(p.grid.scrollback_len(), 2);
+}
+
+#[test]
+fn osc_1337_cleared_with_the_screen_and_the_alternate_screen() {
+    let mut p = image_parser();
+    p.process(&inline_image_seq("inline=1", "\x07"));
+    p.process(b"\x1b[2J");
+    assert!(p.grid.images.is_empty());
+    p.process(&inline_image_seq("inline=1", "\x07"));
+    p.process(b"\x1b[?1049h");
+    assert!(p.grid.images.is_empty());
+    p.process(b"\x1b[?1049l");
+    p.process(&inline_image_seq("inline=1", "\x07"));
+    p.process(b"\x1bc"); // RIS
+    assert!(p.grid.images.is_empty());
+}
+
+#[test]
+fn osc_1337_without_inline_is_ignored() {
+    let mut p = image_parser();
+    p.process(&inline_image_seq("inline=0", "\x07"));
+    p.process(&inline_image_seq("name=dGlueS5wbmc=;size=76", "\x07"));
+    p.process(&inline_image_seq("inline=2", "\x07"));
+    assert!(p.grid.images.is_empty());
+    assert_eq!((p.grid.cursor_col, p.grid.cursor_row), (0, 0));
+}
+
+#[test]
+fn osc_1337_malformed_requests_are_ignored() {
+    let mut p = image_parser();
+    let bad: [&[u8]; 9] = [
+        b"\x1b]1337\x07",
+        b"\x1b]1337;\x07",
+        b"\x1b]1337;File=\x07",
+        b"\x1b]1337;File=inline=1\x07",
+        b"\x1b]1337;File=inline=1:\x07",
+        b"\x1b]1337;File=inline=1:not base64 at all\x07",
+        b"\x1b]1337;File=inline=1:aGVsbG8gd29ybGQ=\x07",
+        b"\x1b]1337;File=inline=1:iVBORw0KGgoAAAANSUhEUgAAAAIAAAAC\x07",
+        b"\x1b]1337;SetUserVar=foo=YmFy\x07",
+    ];
+    for seq in bad {
+        p.process(seq);
+        assert!(
+            p.grid.images.is_empty(),
+            "{:?}",
+            String::from_utf8_lossy(seq)
+        );
+    }
+    assert_eq!((p.grid.cursor_col, p.grid.cursor_row), (0, 0));
+    // The parser is still in a sane state.
+    p.process(b"ok");
+    assert_eq!(p.grid.cell(0, 0).c, 'o');
+}
+
+#[test]
+fn osc_1337_payload_larger_than_one_kib_survives_the_osc_buffer() {
+    // A 64×64 PNG of noise does not compress: the OSC string is several KiB.
+    use base64::engine::general_purpose::STANDARD;
+    use image::ImageEncoder;
+    let mut state = 0x2545_f491u32;
+    let pixels: Vec<u8> = (0..64 * 64 * 4)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    let mut file = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut file)
+        .write_image(&pixels, 64, 64, image::ExtendedColorType::Rgba8)
+        .expect("encode png");
+    let payload = STANDARD.encode(&file);
+    assert!(
+        payload.len() > 8 * 1024,
+        "payload is {} bytes",
+        payload.len()
+    );
+
+    let mut p = image_parser();
+    let seq = format!("\x1b]1337;File=inline=1:{payload}\x07").into_bytes();
+    // Fed in small chunks, as the PTY delivers it.
+    for chunk in seq.chunks(1000) {
+        p.process(chunk);
+    }
+    assert_eq!(p.grid.images.len(), 1);
+    assert_eq!((p.grid.images[0].width, p.grid.images[0].height), (64, 64));
+    assert_eq!(p.grid.images[0].pixels, pixels);
+}
+
+#[test]
+fn osc_1337_more_than_sixteen_parameters_is_ignored() {
+    // The OSC parser keeps 16 parameters; a request with more loses its payload.
+    let filler = "a=b;".repeat(16);
+    let mut p = image_parser();
+    p.process(&inline_image_seq(&format!("{filler}inline=1"), "\x07"));
+    assert!(p.grid.images.is_empty());
+}
+
+#[test]
+fn sixel_images_scroll_with_the_text_too() {
+    let mut p = image_parser();
+    p.process(b"\x1b[3;1H\x1bP0;0;0q@\x1b\\");
+    assert_eq!(p.grid.images[0].row, 2);
+    p.process(b"\x1b[24;1H\n");
+    assert_eq!(p.grid.images[0].row, 1);
+}

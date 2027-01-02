@@ -1,7 +1,7 @@
 use crate::input::InputMode;
 use crate::terminal::Color;
 use crate::terminal::grid::{Cell, CursorShape, Grid};
-use crate::terminal::sixel::SixelImage;
+use crate::terminal::image::GridImage;
 use crate::theme::ResolvedTheme;
 
 // Fixed search match foreground — dark enough for contrast on yellow/orange highlights.
@@ -413,7 +413,7 @@ pub(super) fn draw_scrollbar(
 pub(super) fn blit_sixel_pixel(
     buf: &mut [u32],
     buf_width: u32,
-    img: &SixelImage,
+    img: &GridImage,
     px_i: u32,
     py: u32,
     sx: u32,

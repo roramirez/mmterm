@@ -4,7 +4,7 @@ use super::glyph::GlyphCache;
 use crate::dpi::Physical;
 use crate::input::InputMode;
 use crate::terminal::grid::{Cell, CursorShape, ShellState};
-use crate::terminal::sixel::SixelImage;
+use crate::terminal::image::GridImage;
 use crate::terminal::{Color, Grid};
 use crate::theme::ResolvedTheme;
 use crate::ui::layout::{PANE_PADDING, SIDE_TABS_W, STATUS_BAR_H, TAB_BAR_H};
@@ -1047,30 +1047,31 @@ fn draw_cursor_overlay(
     }
 }
 
+/// Pixel rows of an image that lie above the pane's top edge `pane_y` when
+/// its first row is at `img_y` (negative once it scrolled off); never more
+/// than `height`.
+pub(super) fn image_rows_above(img_y: i64, pane_y: u32, height: u32) -> u32 {
+    (pane_y as i64 - img_y).clamp(0, height as i64) as u32
+}
+
 fn draw_images(
     buf: &mut [u32],
     buf_width: u32,
     rect: [u32; 4],
-    images: &[SixelImage],
+    images: &[GridImage],
     m: &FontMetrics,
     padding: u32,
 ) {
     let [rx, ry, ..] = rect;
     for img in images {
         let img_x = rx + padding + img.col as u32 * m.cell_width;
-        let img_y = ry + padding + img.row as u32 * m.cell_height;
-        for py in 0..img.height {
+        // Signed: an image whose top rows scrolled off starts above the pane.
+        let img_y = ry as i64 + padding as i64 + img.row as i64 * m.cell_height as i64;
+        let first_py = image_rows_above(img_y, ry, img.height);
+        for py in first_py..img.height {
+            let sy = (img_y + py as i64) as u32;
             for px_i in 0..img.width {
-                blit_sixel_pixel(
-                    buf,
-                    buf_width,
-                    img,
-                    px_i,
-                    py,
-                    img_x + px_i,
-                    img_y + py,
-                    rect,
-                );
+                blit_sixel_pixel(buf, buf_width, img, px_i, py, img_x + px_i, sy, rect);
             }
         }
     }

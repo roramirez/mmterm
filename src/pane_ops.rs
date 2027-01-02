@@ -42,6 +42,7 @@ impl App {
             crate::terminal::grid::cursor_shape_from_str(&self.state.config.window.cursor_style);
         grid.default_cursor_shape = shape;
         grid.cursor_shape = shape;
+        grid.cell_px.set(metrics.cell_width, metrics.cell_height);
         let grid = Arc::new(RwLock::new(grid));
         let pane = Pane::new(grid.clone(), rect);
         // Bounded channel caps PTY output backlog at ~1 MB (256 × 4 KB chunks),
@@ -289,8 +290,13 @@ impl App {
                 // Lock hierarchy (see drain.rs): read `grid` in this scoped block
                 // and drop it before taking `pending_resize` below — the two are
                 // never held at once.
-                let Some((grid_cols, grid_rows)) = entry.pane.grid_read().map(|g| (g.cols, g.rows))
-                else {
+                // The cell size goes to the grid here too (atomic, through the
+                // read guard): the parser sizes inline images with it.
+                let (cell_w, cell_h) = (entry.metrics.cell_width, entry.metrics.cell_height);
+                let Some((grid_cols, grid_rows)) = entry.pane.grid_read().map(|g| {
+                    g.cell_px.set(cell_w, cell_h);
+                    (g.cols, g.rows)
+                }) else {
                     continue;
                 };
                 if grid_cols != cols || grid_rows != rows {
