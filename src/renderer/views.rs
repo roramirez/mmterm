@@ -86,6 +86,7 @@ pub fn collect_pane_views<'a>(
             is_active: true,
             show_cursor,
             blink_visible: state.cursor_blink,
+            text_blink_visible: state.text_blink_shown,
             search_matches: sm,
             search_current: sc,
             hovered_url: state.hovered_url.as_deref(),
@@ -115,6 +116,7 @@ pub fn collect_pane_views<'a>(
                     is_active,
                     show_cursor,
                     blink_visible: state.cursor_blink,
+                    text_blink_visible: state.text_blink_shown,
                     search_matches: sm,
                     search_current: sc,
                     hovered_url: state.hovered_url.as_deref(),
@@ -124,6 +126,14 @@ pub fn collect_pane_views<'a>(
             })
             .collect()
     }
+}
+
+/// True when a pane on screen shows at least one blinking cell — the only
+/// case in which the blink timer has to run.
+pub fn any_text_blink(views: &[PaneView]) -> bool {
+    views
+        .iter()
+        .any(|v| v.grid.has_visible_blink(v.scroll_offset))
 }
 
 pub fn build_tab_titles(state: &AppState) -> Vec<tabs::TabTitle> {

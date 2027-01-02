@@ -11,7 +11,7 @@ use crate::input::InputMode;
 use crate::input::keybindings::Action;
 use crate::renderer::FontMetrics;
 use crate::theme::ResolvedTheme;
-use crate::ui::{Layout, Pane, SeparatorHandle, SplitDir};
+use crate::ui::{Layout, Pane, SeparatorHandle, SplitDir, blink};
 use winit::keyboard::Key;
 
 // ── Screenshot helpers ───────────────────────────────────────────────────────
@@ -92,6 +92,13 @@ pub struct AppState {
     pub next_pane_id: usize,
     pub cursor_blink: bool,
     pub blink_last: Instant,
+    /// Epoch of the blinking-text phase (SGR 5 / 6); see `ui::blink`.
+    pub text_blink_epoch: Instant,
+    /// Phase of blinking text the last frame drew (true = shown).
+    pub text_blink_shown: bool,
+    /// The last frame had at least one blinking cell in a visible pane. Blink
+    /// wakeups are only scheduled while this is set.
+    pub text_blink_on_screen: bool,
     pub ctrl_w_pending: bool,
     pub quit_pending: bool,
     /// The "close this tab and its panes?" dialog is open for the active tab.
@@ -165,6 +172,9 @@ impl AppState {
             next_pane_id: 0,
             cursor_blink: true,
             blink_last: Instant::now(),
+            text_blink_epoch: Instant::now(),
+            text_blink_shown: true,
+            text_blink_on_screen: false,
             ctrl_w_pending: false,
             quit_pending: false,
             close_tab_pending: false,
@@ -189,6 +199,35 @@ impl AppState {
             available_update: None,
             update_applied: None,
         }
+    }
+
+    // ── Blinking text ────────────────────────────────────────────────────────
+
+    /// Half-period of blinking text: the cursor's, so both follow one setting.
+    pub fn text_blink_interval(&self) -> Duration {
+        Duration::from_millis(self.config.window.cursor_blink_ms as u64)
+    }
+
+    /// Whether blinking text is shown at `now`. Always true when
+    /// `window.text_blink` is off: the text is then drawn steady.
+    pub fn text_blink_visible_at(&self, now: Instant) -> bool {
+        !self.config.window.text_blink
+            || blink::phase_visible(
+                now.saturating_duration_since(self.text_blink_epoch),
+                self.text_blink_interval(),
+            )
+    }
+
+    /// What the event loop owes blinking text at `now`; `None` when nothing
+    /// on screen blinks, so an idle terminal schedules no wakeup for it.
+    pub fn text_blink_tick(&self, now: Instant) -> Option<blink::Tick> {
+        blink::tick(
+            self.config.window.text_blink,
+            self.text_blink_on_screen,
+            self.text_blink_shown,
+            now.saturating_duration_since(self.text_blink_epoch),
+            self.text_blink_interval(),
+        )
     }
 
     // ── Tab helpers ──────────────────────────────────────────────────────────

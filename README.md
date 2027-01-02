@@ -169,6 +169,7 @@ opacity         = 1.0             # < 1.0 = transparent background (needs a comp
 cursor_style    = "block"   # default cursor shape: block | beam | underline
 paste_confirm_lines = 0   # confirm before pasting clipboard text with N+ lines (0 = off)
 tab_position = "top"      # where the tabs go: top (bar) | left (sidebar, experimental)
+text_blink   = true       # blink text that asks for it (SGR 5 / 6); false draws it steady
 
 [shell]
 # program = "/bin/zsh"   # defaults to $SHELL; started as a login shell on macOS

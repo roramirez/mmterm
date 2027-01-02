@@ -37,6 +37,7 @@ const F_OPACITY: usize = 41;
 const F_CURSOR_STYLE: usize = 42;
 const F_PASTE_CONFIRM: usize = 43;
 const F_TAB_POSITION: usize = 44;
+const F_TEXT_BLINK: usize = 45;
 
 const PALETTE_LABELS: [&str; 16] = [
     "Palette 0  black",
@@ -335,6 +336,13 @@ impl ConfigPanel {
                 _ => "top".into(),
             },
             kind: FieldKind::Select(vec!["top".into(), "left".into()]),
+            section: None,
+        });
+        fields.push(Field {
+            label: "Text Blink",
+            hint: "true or false — blink text that asks for it; false draws it steady",
+            value: cfg.window.text_blink.to_string(),
+            kind: FieldKind::Bool,
             section: None,
         });
 
@@ -734,6 +742,9 @@ impl ConfigPanel {
 
         let cursor_style = get(F_CURSOR_STYLE);
         let tab_position = get(F_TAB_POSITION);
+        let text_blink = get(F_TEXT_BLINK)
+            .parse::<bool>()
+            .map_err(|_| "Invalid text_blink — use true or false")?;
 
         Ok(Config {
             font: FontConfig { family, size },
@@ -748,6 +759,7 @@ impl ConfigPanel {
                 cursor_style,
                 paste_confirm_lines,
                 tab_position,
+                text_blink,
             },
             shell: ShellConfig { program: shell },
             terminal: TerminalConfig { scrollback_lines },

@@ -31,8 +31,10 @@ pub struct PaneView<'a> {
     pub scroll_offset: usize,
     pub is_active: bool,
     pub show_cursor: bool,
-    /// When false, cells with `cell.blink` have their glyph hidden (off phase).
+    /// Cursor blink phase: when false the Visual-mode cursor is hidden.
     pub blink_visible: bool,
+    /// When false, cells with `cell.blink` have their glyph hidden (off phase).
+    pub text_blink_visible: bool,
     /// Match positions (abs_row, start_col, len) sorted by abs_row. abs_row = scrollback_len + grid_row.
     pub search_matches: &'a [(usize, usize, usize)],
     pub search_current: Option<usize>,
@@ -521,7 +523,7 @@ impl Renderer {
         theme: &ResolvedTheme,
     ) {
         fill_rect(buf, buf_width, cell_x, cell_y, draw_w, m.cell_height, bg32);
-        if should_draw_glyph(cell, pane.blink_visible) {
+        if should_draw_glyph(cell, pane.text_blink_visible) {
             self.draw_glyph(
                 buf,
                 buf_width,

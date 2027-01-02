@@ -135,6 +135,9 @@ impl App {
         // the frame entirely — the window keeps the last presented buffer and never
         // shows a partial screen. The next PTY byte (the ?2026l reset) redraws, and
         // so does the blink tick once the hold times out.
+        // Blinking text: the phase this frame shows. Recorded even when the
+        // frame is held below, so a held frame is not asked for again and again.
+        self.state.text_blink_shown = self.state.text_blink_visible_at(Instant::now());
         if self.active_grid_synchronized() {
             return;
         }
@@ -258,6 +261,7 @@ impl App {
                 .collect()
         };
 
+        let text_blink_on_screen;
         let screenshot_outcome = {
             let guards: Vec<(usize, std::sync::RwLockReadGuard<crate::terminal::Grid>)> = grid_arcs
                 .iter()
@@ -270,6 +274,7 @@ impl App {
                 })
                 .collect();
             let views = views::collect_pane_views(&self.state, &guards, w, h, tab_h, status_h);
+            text_blink_on_screen = views::any_text_blink(&views);
 
             let draw_separators: &[[u32; 4]] = if zoomed { &[] } else { &separators };
             let right_text = statusbar::resolve(
@@ -332,6 +337,8 @@ impl App {
         };
 
         // Apply screenshot result after views/guards are dropped (needs &mut self.state).
+        self.state.text_blink_on_screen = text_blink_on_screen;
+
         if let Some(result) = screenshot_outcome {
             match result {
                 Ok(path) => self

@@ -2048,3 +2048,80 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── Blinking text ─────────────────────────────────────────────────────────────
+
+#[test]
+fn text_blink_follows_the_cursor_blink_interval() {
+    let mut state = make_state();
+    state.config.window.cursor_blink_ms = 300;
+    assert_eq!(state.text_blink_interval(), Duration::from_millis(300));
+    let t0 = state.text_blink_epoch;
+    assert!(state.text_blink_visible_at(t0));
+    assert!(state.text_blink_visible_at(t0 + Duration::from_millis(299)));
+    assert!(!state.text_blink_visible_at(t0 + Duration::from_millis(300)));
+    assert!(state.text_blink_visible_at(t0 + Duration::from_millis(600)));
+}
+
+#[test]
+fn text_blink_disabled_is_always_visible_and_never_ticks() {
+    let mut state = make_state();
+    state.config.window.text_blink = false;
+    state.text_blink_on_screen = true;
+    let t0 = state.text_blink_epoch;
+    let hidden_phase = t0 + state.text_blink_interval();
+    assert!(state.text_blink_visible_at(hidden_phase));
+    assert_eq!(state.text_blink_tick(hidden_phase), None);
+}
+
+#[test]
+fn text_blink_zero_interval_is_always_visible_and_never_ticks() {
+    let mut state = make_state();
+    state.config.window.cursor_blink_ms = 0;
+    state.text_blink_on_screen = true;
+    let later = state.text_blink_epoch + Duration::from_secs(7);
+    assert!(state.text_blink_visible_at(later));
+    assert_eq!(state.text_blink_tick(later), None);
+}
+
+#[test]
+fn text_blink_schedules_nothing_while_no_blinking_cell_is_on_screen() {
+    let state = make_state();
+    assert!(
+        !state.text_blink_on_screen,
+        "a new state has nothing blinking"
+    );
+    let t = state.text_blink_epoch + Duration::from_millis(1234);
+    assert_eq!(state.text_blink_tick(t), None);
+}
+
+#[test]
+fn text_blink_tick_asks_for_a_frame_when_the_phase_flipped() {
+    let mut state = make_state();
+    state.text_blink_on_screen = true;
+    state.text_blink_shown = true;
+    let interval = state.text_blink_interval();
+    let t0 = state.text_blink_epoch;
+
+    let within = state.text_blink_tick(t0 + interval / 4).expect("ticks");
+    assert!(!within.redraw);
+    assert_eq!(within.wake_in, interval - interval / 4);
+
+    let flipped = state.text_blink_tick(t0 + interval).expect("ticks");
+    assert!(flipped.redraw);
+    assert_eq!(flipped.wake_in, interval);
+
+    // Once that frame is drawn, the loop only waits again.
+    state.text_blink_shown = false;
+    let after = state.text_blink_tick(t0 + interval).expect("ticks");
+    assert!(!after.redraw);
+}
+
+#[test]
+fn text_blink_is_not_reset_by_the_cursor_blink_state() {
+    let mut state = make_state();
+    let t = state.text_blink_epoch + state.text_blink_interval();
+    state.cursor_blink = true;
+    state.blink_last = t;
+    assert!(!state.text_blink_visible_at(t));
+}

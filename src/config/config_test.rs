@@ -423,3 +423,26 @@ fn tab_position_round_trips_through_toml() {
     let back: Config = toml::from_str(&s).unwrap();
     assert_eq!(back.window.tab_position, "left");
 }
+
+#[test]
+fn text_blink_defaults_to_on() {
+    assert!(Config::default().window.text_blink);
+}
+
+#[test]
+fn text_blink_default_applied_when_missing() {
+    // A config written before the option existed still loads, blinking on.
+    let mut value = toml::Value::try_from(Config::default()).unwrap();
+    value["window"].as_table_mut().unwrap().remove("text_blink");
+    let cfg: Config = value.try_into().unwrap();
+    assert!(cfg.window.text_blink);
+}
+
+#[test]
+fn text_blink_round_trips_through_toml() {
+    let mut cfg = Config::default();
+    cfg.window.text_blink = false;
+    let s = toml::to_string_pretty(&cfg).unwrap();
+    let back: Config = toml::from_str(&s).unwrap();
+    assert!(!back.window.text_blink);
+}

@@ -42,6 +42,8 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/ui/command_palette.rs` | static command palette entries plus one row per open tab (`PaletteItem`, `items`); filter and action dispatch |
 | `src/ui/statusbar.rs` | right-side status bar template resolution (`%pwd`, `%date`) |
 | `src/ui/tabs.rs` | tab index arithmetic (next/prev/move/close) |
+| `src/ui/blink.rs` | blinking text timing: `phase_visible`, `until_next_toggle`, `tick` (pure) |
+| `src/terminal/grid_blink.rs` | `impl Grid` — `has_visible_blink(scroll_offset)`: any blinking, non-blank cell in the viewport |
 | `src/renderer/views.rs` | `collect_pane_views`, `build_tab_titles` — pane view assembly |
 | `src/renderer/render_ops.rs` | `impl App` — `redraw()`, focus, frame orchestration |
 | `src/renderer/screenshot.rs` | screenshot save to PNG |
@@ -103,6 +105,15 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - the edge is a line under the tab on the top bar (`TAB_LINE`) and a bar on the row's left edge in the sidebar; the dot is round (`fill_circle`, `MARK_DOT`)
 - top bar: `ui::tabs::split_tab_label` splits `tab_label`'s `" N: name "` so the number is drawn dim (accent when active) and the name in its own color; tab width is unchanged by a marker
 - `Renderer.hovered_tab` is the tab under the pointer in either layout; `App::update_hovered_tab` (in `src/app_event.rs`) sets it on `CursorMoved`, `CursorLeft` clears it
+
+## Blinking Text (implemented)
+
+- SGR 5 / 6 set `Grid.blink`, SGR 25 / 0 clear it; `Cell.blink` is stamped on every cell written meanwhile
+- the phase is pure: `ui::blink::phase_visible(elapsed, interval)` with `elapsed` measured from `AppState.text_blink_epoch` and `interval = window.cursor_blink_ms`; it is independent of `AppState.cursor_blink`, which a keypress resets
+- `redraw()` stores the phase it draws in `AppState.text_blink_shown` and whether any pane view had a blinking cell in `AppState.text_blink_on_screen` (`views::any_text_blink` → `Grid::has_visible_blink`)
+- `about_to_wait` calls `AppState::text_blink_tick(now)`: `None` (no wakeup) unless `text_blink_on_screen`; otherwise it redraws when the phase flipped and wakes at the next flip (`winit_handler::earliest_wakeup`)
+- `PaneView.text_blink_visible` hides the glyph of blinking cells (`should_draw_glyph`); `PaneView.blink_visible` is the cursor phase
+- `window.text_blink = false` (config panel: "Text Blink") draws the text steady and never ticks
 
 ## Alternate Scroll (implemented)
 

@@ -225,7 +225,7 @@ impl Performer<'_> {
                 1 => self.grid.bold = true,
                 2 => self.grid.dim = true,
                 3 => self.grid.italic = true,
-                5 => self.grid.blink = true,
+                5 | 6 => self.grid.blink = true,
                 7 => self.grid.reverse = true,
                 9 => self.grid.strikethrough = true,
                 22 => {
