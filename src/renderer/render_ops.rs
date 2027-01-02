@@ -59,6 +59,17 @@ pub(super) fn draw_overlays(
             &state.theme,
         );
     }
+    if let Some(menu) = &state.context_menu {
+        renderer.draw_context_menu(
+            pixels,
+            w,
+            h,
+            menu.rect,
+            &menu.rows(),
+            menu.selected,
+            &state.theme,
+        );
+    }
     if state.quit_pending {
         renderer.draw_quit_confirm(pixels, w, h, &state.theme);
     }
@@ -352,6 +363,9 @@ impl App {
             self.state.swallow_next_tab = true;
         } else {
             self.modifiers = Modifiers::default();
+            // A menu left open behind another window would swallow the first
+            // key after coming back.
+            self.state.context_menu = None;
         }
         if self.state.tabs.is_empty() {
             return;
@@ -365,6 +379,8 @@ impl App {
         self.poll_update();
         let exited = self.drain_effects();
         if !exited.is_empty() {
+            // The pane the menu was opened on may be the one that is gone.
+            self.state.context_menu = None;
             let focused_before = self.state.tabs[self.state.active_tab].active;
             for (_, pane_id) in exited {
                 self.close_exited_pane(pane_id, event_loop);

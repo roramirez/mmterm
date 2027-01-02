@@ -13,6 +13,7 @@ use crate::input::mouse::{WheelContext, WheelTarget, encode_alt_scroll, wheel_ta
 use crate::input::{InputMode, handle_ctrl_w, handle_key, handle_key_passthrough};
 use crate::search;
 use crate::session;
+use crate::ui::context_menu::MenuTarget;
 use crate::ui::tabs::{self, TabBarButton, TabBarCommand};
 use crate::ui::{SplitDir, command_palette, layout::SeparatorHandle};
 
@@ -549,6 +550,11 @@ impl App {
         self.state.cursor_blink = true;
         self.state.blink_last = Instant::now();
 
+        // An open context menu owns the keyboard, passthrough included.
+        if self.handle_context_menu_key(&event, event_loop) {
+            return;
+        }
+
         let (grid_cols, grid_rows, app_cursor) = self.active_grid_params();
 
         // Passthrough mode: Ctrl+B exits, everything else goes straight to the PTY.
@@ -657,6 +663,10 @@ impl App {
     pub(super) fn handle_cursor_moved(&mut self, px: f64, py: f64) {
         self.state.mouse_pos = Some((px, py));
         self.update_hovered_tab();
+
+        if self.handle_context_menu_hover(px, py) {
+            return;
+        }
 
         if self.state.drag_separator.is_some() {
             self.move_separator_drag(px, py);
@@ -830,6 +840,7 @@ impl App {
         let button = match button {
             MouseButton::Left => TabBarButton::Left,
             MouseButton::Middle => TabBarButton::Middle,
+            MouseButton::Right => TabBarButton::Right,
             _ => TabBarButton::Other,
         };
         let clicks = if button == TabBarButton::Left {
@@ -844,6 +855,10 @@ impl App {
             Some(TabBarCommand::Rename(i)) => vec![Action::GoToTab(i), Action::RenameTab],
             // Select first: the close confirmation then refers to the tab on screen.
             Some(TabBarCommand::Close(i)) => vec![Action::GoToTab(i), Action::CloseTab],
+            Some(TabBarCommand::Menu(i)) => {
+                self.open_context_menu(MenuTarget::Tab(i), (mx, my));
+                vec![]
+            }
             Some(TabBarCommand::New) => vec![Action::NewTab],
             Some(TabBarCommand::Prev) => vec![Action::PrevTab],
             Some(TabBarCommand::Next) => vec![Action::NextTab],
@@ -862,6 +877,9 @@ impl App {
         button: MouseButton,
         event_loop: &ActiveEventLoop,
     ) {
+        if self.handle_context_menu_mouse(state, button, event_loop) {
+            return;
+        }
         if self.handle_tab_bar_mouse(state, button, event_loop) {
             return;
         }
@@ -977,6 +995,9 @@ impl App {
         };
         if lines == 0 {
             return; // still inside the current line: nothing to scroll yet
+        }
+        if self.state.context_menu.is_some() {
+            return; // the menu owns the mouse: nothing behind it scrolls
         }
         if self.pointer_over_tab_bar() {
             // Over the tab bar the wheel walks through the tabs.

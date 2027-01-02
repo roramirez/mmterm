@@ -581,6 +581,75 @@ impl Renderer {
         );
     }
 
+    /// `(cell width, row height)` of the font the context menu is drawn with,
+    /// for `ui::context_menu::MenuMetrics`.
+    pub(crate) fn context_menu_metrics(&mut self) -> (u32, u32) {
+        let (_, cw, row_h) = self.panel_font_metrics();
+        (cw, row_h)
+    }
+
+    /// Draws the context menu in `rect` (`[x, y, w, h]`, as placed by
+    /// `ui::context_menu`). `rows` is `(label, enabled)` per row, top to
+    /// bottom; `selected` is the highlighted row. The terminal behind it is
+    /// left as it is.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_context_menu(
+        &mut self,
+        buf: &mut [u32],
+        bw: u32,
+        bh: u32,
+        rect: [u32; 4],
+        rows: &[(&str, bool)],
+        selected: Option<usize>,
+        theme: &ResolvedTheme,
+    ) {
+        use crate::ui::context_menu::{BORDER, LABEL_PAD_CHARS};
+        let [x, y, w, h] = rect;
+        // The rect comes from a window size that may be a frame old.
+        if w <= 2 * BORDER || h <= 2 * BORDER || x + w > bw || y + h > bh {
+            return;
+        }
+        let c = OverlayColors::from_theme(theme);
+        let (fp, cw, row_h) = self.panel_font_metrics();
+        fill_rect(buf, bw, x, y, w, h, c.panel_bg);
+        draw_rect_border(buf, bw, x, y, w, h, c.section_rule);
+        for (i, &(label, enabled)) in rows.iter().enumerate() {
+            let row_y = y + BORDER + i as u32 * row_h;
+            if row_y + row_h > y + h {
+                break;
+            }
+            let is_sel = enabled && selected == Some(i);
+            if is_sel {
+                fill_rect(
+                    buf,
+                    bw,
+                    x + BORDER,
+                    row_y,
+                    w - 2 * BORDER,
+                    row_h,
+                    c.row_sel_bg,
+                );
+                fill_rect(buf, bw, x + BORDER, row_y, 1, row_h, c.border);
+            }
+            let color = match (enabled, is_sel) {
+                (false, _) => c.dim,
+                (true, true) => c.label_sel,
+                (true, false) => c.label_unsel,
+            };
+            self.draw_str(
+                buf,
+                bw,
+                bh,
+                x + BORDER + LABEL_PAD_CHARS * cw,
+                row_y + 2,
+                label,
+                fp,
+                false,
+                color,
+            );
+        }
+    }
+
     /// `entries` is a slice of `(label, shortcut)` pairs — e.g. `("Split Vertical", "Ctrl+W s")`;
     /// `total` is how many rows exist before filtering.
     #[allow(clippy::too_many_arguments)]

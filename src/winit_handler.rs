@@ -144,9 +144,12 @@ impl ApplicationHandler for App {
         }
         match event {
             WindowEvent::CloseRequested => {
+                self.state.context_menu = None;
                 self.execute_action(Action::Quit, event_loop);
             }
             WindowEvent::Resized(size) => {
+                // The menu was placed for the old size.
+                self.state.context_menu = None;
                 self.handle_resize(size.width, size.height);
             }
             WindowEvent::Focused(gained) => {
@@ -182,6 +185,7 @@ impl ApplicationHandler for App {
                 // inner_size_writer intentionally ignored (`..`): winit emits a Resized
                 // right after with the adjusted physical size, which drives handle_resize +
                 // layout + redraw. Requesting an inner size here would double-resize (spec §5.5).
+                self.state.context_menu = None;
                 self.handle_scale_changed(scale_factor);
             }
             _ => {}

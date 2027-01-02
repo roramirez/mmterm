@@ -761,3 +761,24 @@ fn split_tab_label_round_trips_what_tab_label_builds() {
         assert!(!tail.contains(&(index + 1).to_string()));
     }
 }
+
+#[test]
+fn right_click_on_a_tab_opens_its_menu() {
+    for clicks in [1, 2] {
+        assert_eq!(
+            tab_bar_click(TabBarHit::Tab(4), TabBarButton::Right, clicks),
+            Some(TabBarCommand::Menu(4))
+        );
+    }
+}
+
+#[test]
+fn right_click_off_the_tabs_does_nothing() {
+    for hit in [
+        TabBarHit::Empty,
+        TabBarHit::ScrollLeft,
+        TabBarHit::ScrollRight,
+    ] {
+        assert_eq!(tab_bar_click(hit, TabBarButton::Right, 1), None);
+    }
+}

@@ -456,3 +456,85 @@ fn draw_close_tab_confirm_draws_and_dims_background() {
     assert!(buf.iter().any(|&p| ((p >> 16) & 0xFF) < 0x80));
     assert!(buf.iter().any(|&p| p != buf[0]));
 }
+
+// ── context menu ──────────────────────────────────────────────────────────────
+
+const MENU_BG: u32 = 0xff_80_80_80;
+
+fn draw_menu(rect: [u32; 4], selected: Option<usize>) -> Vec<u32> {
+    let mut r = make_renderer();
+    let theme = crate::theme::default_theme();
+    let mut buf = vec![MENU_BG; 800 * 600];
+    r.draw_context_menu(
+        &mut buf,
+        800,
+        600,
+        rect,
+        &[("Copy", false), ("Paste", true), ("New tab", true)],
+        selected,
+        &theme,
+    );
+    buf
+}
+
+fn menu_rect(r: &mut Renderer) -> [u32; 4] {
+    let (cw, row_h) = r.context_menu_metrics();
+    [100, 50, 11 * cw + 2, 3 * row_h + 2]
+}
+
+#[test]
+fn context_menu_metrics_match_the_panel_font() {
+    let mut r = make_renderer();
+    let (_, cw, row_h) = r.panel_font_metrics();
+    assert_eq!(r.context_menu_metrics(), (cw, row_h));
+}
+
+#[test]
+fn draw_context_menu_paints_only_inside_its_rect() {
+    let rect = menu_rect(&mut make_renderer());
+    let buf = draw_menu(rect, None);
+    let [x, y, w, h] = rect;
+    for py in 0..600u32 {
+        for px in 0..800u32 {
+            let inside = px >= x && px < x + w && py >= y && py < y + h;
+            let pixel = buf[(py * 800 + px) as usize];
+            if inside {
+                assert_ne!(pixel, MENU_BG, "({px},{py}) inside the menu is painted");
+            } else {
+                assert_eq!(pixel, MENU_BG, "({px},{py}) outside is left alone");
+            }
+        }
+    }
+}
+
+#[test]
+fn draw_context_menu_highlights_the_selected_row() {
+    let mut r = make_renderer();
+    let rect = menu_rect(&mut r);
+    let (_, row_h) = r.context_menu_metrics();
+    let plain = draw_menu(rect, None);
+    let lit = draw_menu(rect, Some(1));
+    // Last pixel column of a row: never covered by a label.
+    let at = |row: u32| ((rect[1] + 1 + row * row_h + 1) * 800 + rect[0] + rect[2] - 2) as usize;
+    assert_ne!(plain[at(1)], lit[at(1)], "the selected row is lifted");
+    assert_eq!(plain[at(2)], lit[at(2)], "the other rows are not");
+}
+
+#[test]
+fn draw_context_menu_never_highlights_a_disabled_row() {
+    let rect = menu_rect(&mut make_renderer());
+    assert_eq!(draw_menu(rect, None), draw_menu(rect, Some(0)));
+}
+
+#[test]
+fn draw_context_menu_skips_a_rect_that_leaves_the_buffer() {
+    for rect in [
+        [750, 50, 100, 60],
+        [100, 580, 100, 60],
+        [100, 50, 2, 60],
+        [100, 50, 100, 0],
+    ] {
+        let buf = draw_menu(rect, Some(1));
+        assert!(buf.iter().all(|&p| p == MENU_BG), "{rect:?}");
+    }
+}

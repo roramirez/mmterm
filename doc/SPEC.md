@@ -196,12 +196,70 @@ Mouse on the tab bar:
 | Click a tab | Switch to it |
 | Double-click a tab | Rename it |
 | Middle-click a tab | Close it (same confirmation as `Ctrl+Shift+W`) |
+| Right-click a tab | Open its context menu (Rename tab, Close tab) — see Context Menu |
 | Click `‹` / `›` | Previous / next tab |
 | Double-click the empty part of the bar | New tab |
 | Wheel over the bar | Previous / next tab |
 
 Presses on the bar are not sent to the running program and do not start a
 selection or paste. They are ignored while a dialog or a text prompt is open.
+
+### Context Menu
+
+A right click opens a menu drawn by mmterm itself, so it looks and behaves the
+same on every platform.
+
+Right click on a pane:
+
+| Entry | Effect |
+|---|---|
+| Copy | Copy the highlighted selection (same as `y` in Visual mode). Shown dim and not selectable when the pane has no highlighted selection |
+| Paste | Paste the clipboard (same as `Ctrl+Shift+V`, including the multi-line confirmation) |
+| Open link | Open the link under the pointer. Listed only when the click is on a link |
+| Copy link | Copy the address of the link under the pointer. Listed only when the click is on a link |
+| Split right | Split the pane side by side (`Ctrl+W v`) |
+| Split down | Split the pane top / bottom (`Ctrl+W s`) |
+| Close pane | Close the pane (`Ctrl+W q`) |
+| New tab | Open a new tab (`Ctrl+T`) |
+
+Right click on a tab (top bar or sidebar):
+
+| Entry | Effect |
+|---|---|
+| Rename tab | Switch to the tab and open the rename prompt |
+| Close tab | Switch to the tab and close it (same confirmation as `Ctrl+Shift+W`) |
+
+While the menu is open:
+
+| Input | Effect |
+|---|---|
+| Click an entry / `Enter` | Run the entry and close the menu. `Enter` with no entry highlighted does nothing |
+| `↑` / `↓`, `k` / `j` | Move the highlight, skipping dim entries and wrapping at the ends |
+| Pointer over an entry | Highlight it |
+| `Esc`, or a press of any button outside the menu | Close the menu; the press does nothing else |
+| Any other key | Ignored |
+
+Rules:
+
+- The menu opens right of and below the pointer. Where that does not fit it
+  opens on the other side of the pointer, and it never leaves the window.
+- The pane that was clicked gets the focus, so the pane entries act on it. If
+  the focus moves to another pane, a selection in the previously focused pane
+  is dropped. While a pane is zoomed the menu acts on the zoomed pane.
+- When the program in the clicked pane asked for mouse reports (`?1000`,
+  `?1002`, `?1003`), the right button is reported to it as before and no menu
+  opens. Hold `Shift` while right-clicking to get the menu anyway — the same
+  bypass `Shift` gives selection and link clicks.
+- A pane menu opens in Insert, Normal and Visual mode. No menu opens while a
+  dialog, the config panel or a text prompt (rename, search, command palette,
+  screenshot) is open, nor on the status bar, a pane separator or the empty
+  part of the tab bar.
+- While the menu is open it owns the keyboard and the mouse: keys do not reach
+  the program (Passthrough mode included), the wheel does not scroll, pointer
+  movement is not reported, the tab bar does not react, dropped files are
+  ignored and the macOS menu bar commands other than Quit do not run.
+- The menu closes by itself when the window is resized or loses focus, when a
+  pane exits, and when the window is asked to close.
 
 ### Font Size (per-tab, session-only)
 - `Ctrl++` or `Ctrl+=` — increase font size by 1 px.
