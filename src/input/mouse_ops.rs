@@ -1,5 +1,3 @@
-use arboard::Clipboard;
-
 use super::mouse::{self, WheelState};
 use crate::geometry;
 use crate::input::InputMode;
@@ -272,10 +270,9 @@ impl App {
             })
         });
         if let Some(text) = text.filter(|t| !t.is_empty()) {
-            let cb = self
-                .state
-                .clipboard
-                .get_or_insert_with(|| Clipboard::new().expect("clipboard unavailable"));
+            let Some(cb) = self.state.clipboard_mut() else {
+                return;
+            };
             match cb.set_text(text) {
                 Ok(()) => log::info!("Copied mouse selection to clipboard"),
                 Err(e) => log::warn!("Clipboard write failed: {e}"),

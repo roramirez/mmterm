@@ -303,8 +303,18 @@ name = "dracula"
 Or use the config panel (`Ctrl+,`), navigate to the **Theme** field, and press
 `←` / `→` to cycle through available themes with a live preview.
 
-**Creating a custom theme** — place a `.toml` file in
-`~/.config/mmterm/themes/`:
+**Creating a custom theme** — start from the theme you are using:
+```sh
+mmterm --new-theme my-theme
+```
+This copies the current theme to `my-theme.toml` in the themes directory and
+prints its path; an existing theme is never overwritten. Select it in the config
+panel, then edit the file: while a theme is active, every save of its file is
+applied to all tabs and panes within half a second, including text already on
+screen and in scrollback. A file that is invalid mid-edit is ignored (the
+current colors stay) until it parses again.
+
+You can also write the file by hand in `~/.config/mmterm/themes/`:
 ```toml
 # ~/.config/mmterm/themes/my-theme.toml
 
@@ -340,6 +350,14 @@ separator       = "#333333"   # pane and bar separator line
 ```
 
 **Required fields:** `foreground`, `background`, `color0`–`color15`.
+
+Colors are written as `#rrggbb` (the `#` is optional). A theme with any other
+value is rejected, with the offending field named in the log
+(`RUST_LOG=warn mmterm`), and the current theme is kept.
+
+**Changing theme re-colors existing text.** Text printed with the default
+colors or the 16 ANSI colors follows the new theme immediately in every tab;
+truecolor and 256-color-cube text keeps its exact color.
 
 **Optional UI fields** — if omitted, defaults are derived from the palette:
 
@@ -548,6 +566,17 @@ startup, and the panic hook prints it again on crash so it is easy to find.
 
 `RUST_LOG=info mmterm` routes `INFO`-and-above log lines to stderr without
 writing a file.
+
+### Startup Failures
+
+When mmterm cannot start — the event loop, the window or its drawing surface
+cannot be created, or no shell can be spawned — it reports one line on stderr
+(`[ERROR] could not create the window: <cause>; exiting`, or
+`mmterm: could not create the window: <cause>` when `RUST_LOG=off` silences
+the logger), writes it to the `--debug` log file, and exits with status `1`. It does not panic. `startup::FatalError` (in
+`src/startup.rs`) carries the cause; `main()` reports it and sets the exit
+status. A frame that cannot be drawn or presented later on is logged and
+skipped rather than ending the process.
 
 ### Cursor
 - Block cursor (inverted fg/bg) on the active pane.

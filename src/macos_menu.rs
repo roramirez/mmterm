@@ -5,11 +5,11 @@ use std::sync::{Mutex, OnceLock};
 
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, Sel};
-use objc2::{ClassType, DeclaredClass, declare_class, msg_send_id, mutability, sel};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSMenu, NSMenuDelegate, NSMenuItem,
 };
-use objc2_foundation::{MainThreadMarker, NSString};
+use objc2_foundation::NSString;
 use winit::event_loop::EventLoopProxy;
 
 use crate::ui::menu::{Item, Menu, Native, PENDING, Role, menu_bar};
@@ -17,31 +17,24 @@ use crate::ui::menu::{Item, Menu, Native, PENDING, Role, menu_bar};
 /// Wakes the event loop after a menu command is queued.
 static WAKE: OnceLock<Mutex<EventLoopProxy<()>>> = OnceLock::new();
 
-declare_class!(
+define_class!(
     /// Target of every mmterm menu item, and delegate of the menus whose
     /// shortcuts are labels only.
-    struct MenuTarget;
-
     // SAFETY: NSObject has no subclassing requirements; the class has no
     // ivars, does not implement `Drop`, and is only used on the main thread.
-    unsafe impl ClassType for MenuTarget {
-        type Super = NSObject;
-        type Mutability = mutability::MainThreadOnly;
-        const NAME: &'static str = "MmtermMenuTarget";
-    }
-
-    impl DeclaredClass for MenuTarget {}
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MmtermMenuTarget"]
+    struct MenuTarget;
 
     unsafe impl NSObjectProtocol for MenuTarget {}
 
     unsafe impl NSMenuDelegate for MenuTarget {}
 
-    unsafe impl MenuTarget {
-        #[method(mmtermMenuCommand:)]
+    impl MenuTarget {
+        #[unsafe(method(mmtermMenuCommand:))]
         fn menu_command(&self, sender: &NSMenuItem) {
-            // SAFETY: plain property read on the item that sent the action.
-            let tag = unsafe { sender.tag() };
-            if let Ok(tag) = usize::try_from(tag) {
+            if let Ok(tag) = usize::try_from(sender.tag()) {
                 PENDING.push(tag);
                 if let Some(proxy) = WAKE.get().and_then(|p| p.lock().ok()) {
                     let _ = proxy.send_event(());
@@ -54,7 +47,7 @@ declare_class!(
         /// place that decides what a shortcut does. The two out-parameters
         /// (`id *target`, `SEL *action`) are never written, so they are
         /// taken as opaque pointers.
-        #[method(menuHasKeyEquivalent:forEvent:target:action:)]
+        #[unsafe(method(menuHasKeyEquivalent:forEvent:target:action:))]
         fn menu_has_key_equivalent(
             &self,
             _menu: &NSMenu,
@@ -107,13 +100,13 @@ fn build_menu(
     spec: &Menu,
     next_tag: &mut isize,
 ) -> Retained<NSMenu> {
-    // SAFETY: designated initialiser with a valid title.
-    let menu = unsafe { NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(spec.title)) };
+    let menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(spec.title));
     if spec.keys_are_labels {
-        // SAFETY: `target` lives for the whole process (see `install`).
-        unsafe { menu.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(target))) };
+        // The delegate is held weakly; `target` lives for the whole process
+        // (see `install`).
+        menu.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(target)));
     }
-    let cmd = NSEventModifierFlags::NSEventModifierFlagCommand;
+    let cmd = NSEventModifierFlags::Command;
     for item in &spec.items {
         match item {
             Item::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
@@ -121,8 +114,7 @@ fn build_menu(
                 let services = NSMenu::new(mtm);
                 let entry = new_item(mtm, "Services", None, "", cmd);
                 entry.setSubmenu(Some(&services));
-                // SAFETY: registers a menu we own as the Services menu.
-                unsafe { app.setServicesMenu(Some(&services)) };
+                app.setServicesMenu(Some(&services));
                 menu.addItem(&entry);
             }
             Item::Native {
@@ -133,7 +125,7 @@ fn build_menu(
             } => {
                 let mut mods = cmd;
                 if *option {
-                    mods |= NSEventModifierFlags::NSEventModifierFlagOption;
+                    mods |= NSEventModifierFlags::Option;
                 }
                 // No target: the action travels the responder chain to the
                 // window or the application, which implement these.
@@ -150,7 +142,7 @@ fn build_menu(
             } => {
                 let mut mods = cmd;
                 if *shift {
-                    mods |= NSEventModifierFlags::NSEventModifierFlagShift;
+                    mods |= NSEventModifierFlags::Shift;
                 }
                 let entry = new_item(mtm, title, Some(sel!(mmtermMenuCommand:)), key, mods);
                 // SAFETY: `target` lives for the whole process and responds
@@ -180,7 +172,7 @@ pub(crate) fn install(proxy: EventLoopProxy<()>) {
     let app = NSApplication::sharedApplication(mtm);
     // SAFETY: plain NSObject `init` on a freshly allocated instance.
     let target: Retained<MenuTarget> =
-        unsafe { msg_send_id![super(mtm.alloc::<MenuTarget>().set_ivars(())), init] };
+        unsafe { msg_send![super(mtm.alloc::<MenuTarget>().set_ivars(())), init] };
 
     let bar = NSMenu::new(mtm);
     let mut next_tag: isize = 0;
@@ -190,13 +182,11 @@ pub(crate) fn install(proxy: EventLoopProxy<()>) {
         holder.setSubmenu(Some(&menu));
         bar.addItem(&holder);
         if spec.role == Role::Window {
-            // SAFETY: registers a menu we own as the Window menu.
-            unsafe { app.setWindowsMenu(Some(&menu)) };
+            app.setWindowsMenu(Some(&menu));
         }
     }
     app.setMainMenu(Some(&bar));
-    // SAFETY: plain property read on the menu just installed.
-    let installed = unsafe { app.mainMenu() }.map_or(0, |m| unsafe { m.numberOfItems() });
+    let installed = app.mainMenu().map_or(0, |m| m.numberOfItems());
     log::info!("menu bar installed: {installed} menus, {next_tag} commands");
     // Menu items hold their target weakly; keep it for the process lifetime.
     std::mem::forget(target);
