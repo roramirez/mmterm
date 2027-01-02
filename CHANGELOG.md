@@ -7,6 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - drop files or folders from Finder (or a Linux file manager) onto the window to type their shell-quoted paths into the pane under the pointer
+- add `window.tab_position` (`top` or `left`) to show the tabs as a sidebar on the left, one tab per row (experimental)
 - add `window.paste_confirm_lines` to confirm before pasting multi-line clipboard content
 - add `window.cursor_style` to set the default cursor shape (block, beam, or underline)
 - DECRQM (`CSI ? Ps $ p`): report whether a DEC private mode is set/reset, so programs can detect support for modes such as synchronized output
@@ -25,6 +26,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - re-apply the active theme to all tabs whenever its file is saved, so a custom theme can be tuned live from an editor
 
 ### Changed
+- restyle the tab sidebar as a list: taller rows, the tab number in its own column, an accent bar and a lifted background on the active tab, a highlight under the pointer, a round dot for output and bell, and a red left edge for a failed command
 - move the macOS menu bar to objc2 0.6 (objc2-foundation and objc2-app-kit 0.3)
 - a theme file with a malformed color (anything but `#rrggbb`) is rejected with a message naming the field, instead of silently rendering that color as black
 - open a new tab right after the active one instead of at the end of the bar

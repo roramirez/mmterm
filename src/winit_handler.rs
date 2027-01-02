@@ -163,6 +163,9 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved { position, .. } => {
                 self.handle_cursor_moved(position.x, position.y);
             }
+            WindowEvent::CursorLeft { .. } => {
+                self.handle_cursor_left();
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 self.handle_mouse_input(state, button, event_loop);
             }

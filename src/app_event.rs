@@ -349,8 +349,12 @@ impl App {
             new_cfg.save();
         }
         window.set_title(&new_cfg.window.title);
+        let tabs_moved = new_cfg.window.tab_position != self.state.config.window.tab_position;
         self.state.config = new_cfg;
         self.state.config_panel = None;
+        if tabs_moved {
+            self.relayout_tabs();
+        }
         if self.scope.is_some() {
             let s = self.build_saved_session();
             let path = self.session_path();
@@ -652,6 +656,7 @@ impl App {
 
     pub(super) fn handle_cursor_moved(&mut self, px: f64, py: f64) {
         self.state.mouse_pos = Some((px, py));
+        self.update_hovered_tab();
 
         if self.state.drag_separator.is_some() {
             self.move_separator_drag(px, py);
@@ -748,11 +753,46 @@ impl App {
         false
     }
 
+    /// Tracks which sidebar tab the pointer is over, redrawing when it
+    /// changes. Nothing is highlighted while a dialog or prompt has the
+    /// input, or while a drag that started in a pane passes over the sidebar.
+    pub(super) fn update_hovered_tab(&mut self) {
+        let live = !self.state.tab_bar_mouse_blocked()
+            && !self.state.mouse_selecting
+            && self.state.drag_separator.is_none();
+        let hovered = self.state.mouse_pos.and_then(|(_, my)| {
+            tabs::hovered_tab(
+                self.tab_position(),
+                live && self.pointer_over_tab_bar(),
+                self.renderer.tab_bar_layout.hit(my.max(0.0) as u32),
+            )
+        });
+        if self.renderer.hovered_tab != hovered {
+            self.renderer.hovered_tab = hovered;
+            self.request_redraw();
+        }
+    }
+
+    /// The pointer left the window: nothing is under it any more.
+    pub(super) fn handle_cursor_left(&mut self) {
+        // `mouse_pos` is kept: a drag that leaves the window still ends where
+        // the button is released.
+        if self.renderer.hovered_tab.take().is_some() {
+            self.request_redraw();
+        }
+    }
+
     /// Whether the pointer is over the tab bar.
     fn pointer_over_tab_bar(&self) -> bool {
+        let position = self.tab_position();
+        let bar = match position {
+            tabs::TabPosition::Top => self.tab_h(),
+            tabs::TabPosition::Left => self.side_w(),
+        };
+        let content_bottom = self.surface_size.1.saturating_sub(self.status_h());
         self.state
             .mouse_pos
-            .is_some_and(|(_, my)| my >= 0.0 && my < self.tab_h() as f64)
+            .is_some_and(|(mx, my)| tabs::over_tab_bar(position, bar, content_bottom, mx, my))
     }
 
     /// Handles a button event on the tab bar. Returns `true` when the event
@@ -788,7 +828,12 @@ impl App {
         } else {
             1
         };
-        let hit = self.renderer.tab_bar_layout.hit(mx as u32);
+        // Spans run along the bar: x on top, y in the sidebar.
+        let along = match self.tab_position() {
+            tabs::TabPosition::Top => mx,
+            tabs::TabPosition::Left => my,
+        };
+        let hit = self.renderer.tab_bar_layout.hit(along as u32);
         let actions: Vec<Action> = match tabs::tab_bar_click(hit, button, clicks) {
             Some(TabBarCommand::Select(i)) => vec![Action::GoToTab(i)],
             Some(TabBarCommand::Rename(i)) => vec![Action::GoToTab(i), Action::RenameTab],

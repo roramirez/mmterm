@@ -19,6 +19,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
 | `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization |
+| `src/renderer/side_tabs.rs` | `impl Renderer` — `draw_side_tabs`: the tabs as a left sidebar (`tab_position = "left"`) |
 | `src/ui/layout.rs` | `Layout`, `SplitDir`, `Node` (binary-tree pane splits) |
 | `src/ui/pane.rs` | `Pane` — scroll offset, selection, cursor |
 | `src/config/mod.rs` | `Config`, `*Config` structs — TOML load/save |
@@ -107,6 +108,19 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `drop_target(blocked, mode, zoomed, hovered, active) -> DropTarget` is pure: `Ignore` when `AppState::tab_bar_mouse_blocked()` or in a prompt mode; Normal / Visual switch to Insert; the hovered pane wins unless the tab is zoomed
 - pointer position comes from `macos_pointer::pointer_in_window` (macOS); elsewhere it is unknown and the active pane is used — `state.mouse_pos` is stale during a drag and must not be used
 - written directly to the pane's PTY through `bracketed_paste_encode`; bypasses `paste_text`, so `window.paste_confirm_lines` does not apply
+## Tab Sidebar (experimental)
+
+- `window.tab_position = "left"` draws the tabs as a sidebar (`ui::tabs::TabPosition::Left`), one row per tab, from the top of the window down to the status bar; `"top"` (default) is the bar
+- width is `SIDE_TABS_W` (logical px, `src/ui/layout.rs`); rows are `SIDE_TAB_ROW_H` tall (`src/renderer/side_tabs.rs`)
+- drawn as a list, not badges: number right-aligned in a fixed column, name next to it (`ui::tabs::side_tab_name` strips the `"N: "` prefix of `tab_label`); the active row has a lifted background and a `theme.badge` bar on its left edge
+- sidebar colors come from `SideColors::new(theme)`: background, hover and active rows and the dim text are `mix(background, foreground, pct)`, so they follow any theme, light or dark
+- markers: a round dot on the right for output (`palette[1]`) and bell (`palette[3]`); a failed command paints the row's left edge `palette[1]`
+- `Renderer.hovered_tab` is the row under the pointer; `App::update_hovered_tab` (in `src/app_event.rs`) sets it on `CursorMoved`, `CursorLeft` clears it
+- `App::tab_h()` is 0 and `App::side_w()` is the sidebar width in this mode; every `Layout` carries the width as `Layout.left`, so `rects_scaled` / `separators_scaled` / `separator_at_pixel_scaled` start the panes at `x = left`
+- construct layouts with `.with_left(self.side_w())`; `App::relayout_tabs()` re-applies the inset to all tabs and resizes the panes (window resize, scale change, config change)
+- `Renderer.tab_position` is mirrored from the config each frame; `draw()` calls `draw_side_tabs` (`src/renderer/side_tabs.rs`) instead of `draw_tab_bar`
+- `TabBarLayout` spans run along the bar (x on top, y in the sidebar); `handle_tab_bar_mouse` passes the matching coordinate to `hit`, and `ui::tabs::over_tab_bar` decides whether the pointer is over the tabs
+- rows that do not fit scroll at whole-tab granularity (`visible_tab_window` over row heights) with `↑` / `↓` rows; they map to `ScrollLeft` / `ScrollRight`
 
 ## Pane Zoom (implemented)
 

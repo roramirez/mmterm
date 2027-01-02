@@ -7,7 +7,7 @@ use crate::terminal::grid::{Cell, CursorShape, ShellState};
 use crate::terminal::sixel::SixelImage;
 use crate::terminal::{Color, Grid};
 use crate::theme::ResolvedTheme;
-use crate::ui::layout::{PANE_PADDING, STATUS_BAR_H, TAB_BAR_H};
+use crate::ui::layout::{PANE_PADDING, SIDE_TABS_W, STATUS_BAR_H, TAB_BAR_H};
 use unicode_width::UnicodeWidthChar;
 
 /// Second logical UI-chrome font; physical = STATUS_FONT_LOGICAL × scale,
@@ -105,13 +105,15 @@ pub(super) const TAB_MARK_DOT: u32 = 7;
 pub(super) const TAB_MARK_LINE: u32 = 3;
 
 /// One tab's geometry and content, passed to `draw_tab_badge`.
-struct TabBadge<'a> {
-    x: u32,
-    w: u32,
-    bar_h: u32,
-    label: &'a str,
-    is_active: bool,
-    mark: crate::ui::tabs::TabMark,
+pub(super) struct TabBadge<'a> {
+    pub(super) x: u32,
+    /// Top of the tab's row (0 in the top bar).
+    pub(super) y: u32,
+    pub(super) w: u32,
+    pub(super) bar_h: u32,
+    pub(super) label: &'a str,
+    pub(super) is_active: bool,
+    pub(super) mark: crate::ui::tabs::TabMark,
 }
 
 pub struct Renderer {
@@ -124,6 +126,11 @@ pub struct Renderer {
     /// Where the tab bar drew its tabs and chevrons last frame. Set by
     /// draw_tab_bar; read by the app for click hit-testing.
     pub tab_bar_layout: crate::ui::tabs::TabBarLayout,
+    /// Top bar or left sidebar. Set by render_ops::redraw() each frame.
+    pub tab_position: crate::ui::tabs::TabPosition,
+    /// Tab under the pointer in the sidebar, if any. Set by the app as the
+    /// pointer moves; only the sidebar draws it.
+    pub hovered_tab: Option<usize>,
     /// Current display scale. Set by render_ops::redraw() and handle_scale_changed()
     /// before any draw so all chrome math derives physical px from this value.
     pub scale: crate::dpi::Scale,
@@ -135,14 +142,13 @@ fn apply_bell_flash(
     buf_height: u32,
     color: u32,
     intensity: f32,
-    tab_h: u32,
-    status_h: u32,
+    [left, tab_h, status_h]: [u32; 3],
 ) {
     let alpha = (intensity * 55.0).round().clamp(0.0, 255.0) as u8;
     let content_top = tab_h;
     let content_bot = buf_height.saturating_sub(status_h);
     for y in content_top..content_bot {
-        for x in 0..buf_width {
+        for x in left..buf_width {
             let idx = (y * buf_width + x) as usize;
             if idx < buf.len() {
                 buf[idx] = blend(buf[idx], color, alpha);
@@ -159,6 +165,8 @@ impl Renderer {
             glyphs,
             update_badge_rect: None,
             tab_bar_layout: Default::default(),
+            tab_position: Default::default(),
+            hovered_tab: None,
             scale: crate::dpi::Scale::new(1.0),
         }
     }
@@ -226,19 +234,27 @@ impl Renderer {
             fill_rect(buf, buf_width, sx, sy, sw, sh, sep_color);
         }
 
+        use crate::ui::tabs::TabPosition;
         if visual_bell && let Some(intensity) = bell_flash_intensity {
+            // The flash covers the panes only, whichever edge the tabs are on.
+            let (left, top) = match self.tab_position {
+                TabPosition::Top => (0, self.scale.chrome(TAB_BAR_H)),
+                TabPosition::Left => (self.scale.chrome(SIDE_TABS_W), 0),
+            };
             apply_bell_flash(
                 buf,
                 buf_width,
                 buf_height,
                 color_u32(theme.foreground),
                 intensity,
-                self.scale.chrome(TAB_BAR_H),
-                self.scale.chrome(STATUS_BAR_H),
+                [left, top, self.scale.chrome(STATUS_BAR_H)],
             );
         }
 
-        self.draw_tab_bar(buf, buf_width, tab_titles, theme);
+        match self.tab_position {
+            TabPosition::Top => self.draw_tab_bar(buf, buf_width, tab_titles, theme),
+            TabPosition::Left => self.draw_side_tabs(buf, buf_width, buf_height, tab_titles, theme),
+        }
         self.draw_status_bar(
             buf,
             buf_width,
@@ -632,6 +648,7 @@ impl Renderer {
             let (label, is_active, mark) = &tabs[i];
             let badge = TabBadge {
                 x: cursor_x,
+                y: 0,
                 w: widths[i],
                 bar_h: tab_h,
                 label,
@@ -661,7 +678,7 @@ impl Renderer {
         self.tab_bar_layout = layout;
     }
 
-    fn draw_tab_badge(
+    pub(super) fn draw_tab_badge(
         &mut self,
         buf: &mut [u32],
         width: u32,
@@ -679,17 +696,26 @@ impl Renderer {
         };
 
         // Badge fill
-        fill_rect(buf, width, badge.x, 2, badge.w, badge.bar_h - 4, badge_bg);
+        let top = badge.y + 2;
+        fill_rect(
+            buf,
+            width,
+            badge.x,
+            top,
+            badge.w,
+            badge.bar_h.saturating_sub(4),
+            badge_bg,
+        );
 
         // Label, vertically centred on its cap height inside the badge
         // (`draw_str` puts the top of a capital at `y`).
         let cap_h = self.glyphs.metrics('M', fp, badge.is_active).height as u32;
         let badge_h = badge.bar_h.saturating_sub(4);
-        let label_y = 2 + badge_h.saturating_sub(cap_h) / 2;
+        let label_y = top + badge_h.saturating_sub(cap_h) / 2;
         self.draw_str(
             buf,
             width,
-            badge.bar_h,
+            badge.y + badge.bar_h,
             badge.x + 6,
             label_y,
             badge.label,
@@ -704,7 +730,7 @@ impl Renderer {
         let dot = self.scale.chrome(TAB_MARK_DOT);
         let inset = self.scale.chrome(2);
         let dot_x = badge.x + badge.w.saturating_sub(dot + inset);
-        let dot_y = 2 + inset;
+        let dot_y = top + inset;
         match badge.mark {
             TabMark::None => {}
             // Output: red square in the top-right corner.
@@ -734,7 +760,7 @@ impl Renderer {
             // Failed command: a red line along the bottom of the badge.
             TabMark::Failed => {
                 let line = self.scale.chrome(TAB_MARK_LINE);
-                let y = badge.bar_h.saturating_sub(2 + line);
+                let y = badge.y + badge.bar_h.saturating_sub(2 + line);
                 fill_rect(
                     buf,
                     width,
@@ -749,7 +775,7 @@ impl Renderer {
     }
 
     /// Horizontal pen advance `draw_str` uses per character at `px`.
-    fn str_advance(&self, px: f32, bold: bool) -> u32 {
+    pub(super) fn str_advance(&self, px: f32, bold: bool) -> u32 {
         self.glyphs.metrics('M', px, bold).advance_width.ceil() as u32
     }
 

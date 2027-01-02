@@ -218,8 +218,36 @@ impl App {
         session::session_path_for(self.scope.as_deref())
     }
 
+    pub(crate) fn tab_position(&self) -> crate::ui::tabs::TabPosition {
+        crate::ui::tabs::tab_position_from_str(&self.state.config.window.tab_position)
+    }
+
+    /// Height the tabs take from the top of the window: none when they sit in
+    /// the sidebar.
     pub(crate) fn tab_h(&self) -> u32 {
-        self.scale.chrome(crate::ui::layout::TAB_BAR_H)
+        match self.tab_position() {
+            crate::ui::tabs::TabPosition::Top => self.scale.chrome(crate::ui::layout::TAB_BAR_H),
+            crate::ui::tabs::TabPosition::Left => 0,
+        }
+    }
+
+    /// Width the tab sidebar takes from the left of the window: none when the
+    /// tabs are on top.
+    pub(crate) fn side_w(&self) -> u32 {
+        match self.tab_position() {
+            crate::ui::tabs::TabPosition::Top => 0,
+            crate::ui::tabs::TabPosition::Left => self.scale.chrome(crate::ui::layout::SIDE_TABS_W),
+        }
+    }
+
+    /// Re-applies the tab chrome (top bar or sidebar) to every tab's layout
+    /// and resizes the panes to what is left.
+    pub(crate) fn relayout_tabs(&mut self) {
+        let side_w = self.side_w();
+        for tab in &mut self.state.tabs {
+            tab.layout.left = side_w;
+        }
+        self.sync_all_pane_sizes();
     }
 
     pub(crate) fn status_h(&self) -> u32 {
@@ -234,7 +262,7 @@ impl App {
         for tab in &mut self.state.tabs {
             tab.layout.resize(w, h);
         }
-        self.sync_all_pane_sizes();
+        self.relayout_tabs();
     }
 
     /// Window moved to a different-DPI monitor. Ordering (spec §5.5/§5.7):
@@ -250,7 +278,7 @@ impl App {
             self.scale,
             &mut self.renderer,
         );
-        self.sync_all_pane_sizes();
+        self.relayout_tabs();
     }
 }
 
