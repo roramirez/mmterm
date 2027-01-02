@@ -1126,3 +1126,210 @@ fn cursor_shape_from_str_maps_all_variants() {
     assert_eq!(cursor_shape_from_str("nonsense"), CursorShape::Block);
     assert_eq!(cursor_shape_from_str(""), CursorShape::Block);
 }
+
+// ── Combining (zero-width) characters ─────────────────────────────────────────
+
+const ACUTE: char = '\u{0301}';
+const DIAERESIS: char = '\u{0308}';
+const DOT_BELOW: char = '\u{0323}';
+
+fn cell_text(g: &Grid, col: usize, row: usize) -> String {
+    let mut s = String::new();
+    g.cell(col, row).push_text(&mut s);
+    s
+}
+
+#[test]
+fn combining_mark_attaches_to_previous_cell_without_advancing() {
+    let mut g = make_grid(10, 3);
+    g.write_char('e');
+    g.write_char(ACUTE);
+    assert_eq!(g.cursor_col, 1, "the mark must not take a column");
+    assert_eq!(g.cell(0, 0).c, 'e');
+    assert_eq!(cell_text(&g, 0, 0), "e\u{0301}");
+    assert_eq!(g.cell(1, 0).c, ' ');
+    assert!(g.cell(1, 0).marks.is_none());
+}
+
+#[test]
+fn decomposed_word_keeps_one_cell_per_letter() {
+    let mut g = make_grid(20, 3);
+    write_str(&mut g, "cancio\u{0301}n.txt");
+    assert_eq!(g.cursor_col, 11);
+    let bases: String = (0..11).map(|c| g.cell(c, 0).c).collect();
+    assert_eq!(bases, "cancion.txt");
+    assert_eq!(g.cell(5, 0).display_char(), 'ó');
+}
+
+#[test]
+fn combining_mark_at_column_zero_is_dropped() {
+    let mut g = make_grid(10, 3);
+    g.write_char(ACUTE);
+    assert_eq!(g.cursor_col, 0);
+    assert_eq!(g.cell(0, 0).c, ' ');
+    assert!(g.cell(0, 0).marks.is_none());
+}
+
+#[test]
+fn combining_mark_at_column_zero_does_not_touch_the_row_above() {
+    let mut g = make_grid(3, 3);
+    write_str(&mut g, "abc");
+    g.cursor_col = 0;
+    g.cursor_row = 1;
+    g.write_char(ACUTE);
+    assert!((0..3).all(|c| g.cell(c, 0).marks.is_none()));
+    assert!((0..3).all(|c| g.cell(c, 1).marks.is_none()));
+}
+
+#[test]
+fn several_marks_stack_on_one_base_in_order() {
+    let mut g = make_grid(10, 3);
+    g.write_char('a');
+    g.write_char(DOT_BELOW);
+    g.write_char(DIAERESIS);
+    g.write_char(ACUTE);
+    assert_eq!(g.cursor_col, 1);
+    assert_eq!(cell_text(&g, 0, 0), "a\u{0323}\u{0308}\u{0301}");
+}
+
+#[test]
+fn mark_after_wide_char_attaches_to_its_left_half() {
+    let mut g = make_grid(10, 3);
+    g.write_char('中');
+    g.write_char(ACUTE);
+    assert_eq!(g.cursor_col, 2);
+    assert!(g.cell(0, 0).wide);
+    assert_eq!(cell_text(&g, 0, 0), "中\u{0301}");
+    assert!(g.cell(1, 0).wide_cont);
+    assert!(g.cell(1, 0).marks.is_none());
+}
+
+#[test]
+fn variation_selector_and_zwj_do_not_take_a_cell() {
+    let mut g = make_grid(10, 3);
+    g.write_char('❤');
+    let after_base = g.cursor_col;
+    g.write_char('\u{FE0F}');
+    g.write_char('\u{200D}');
+    assert_eq!(g.cursor_col, after_base);
+    assert_eq!(cell_text(&g, 0, 0), "❤\u{FE0F}\u{200D}");
+}
+
+#[test]
+fn mark_on_last_column_attaches_before_the_pending_wrap() {
+    let mut g = make_grid(3, 3);
+    write_str(&mut g, "abe");
+    g.write_char(ACUTE);
+    assert_eq!(g.cursor_row, 0, "a mark must not trigger the wrap");
+    assert_eq!(cell_text(&g, 2, 0), "e\u{0301}");
+    g.write_char('x');
+    assert_eq!((g.cursor_col, g.cursor_row), (1, 1));
+    assert_eq!(g.cell(0, 1).c, 'x');
+}
+
+#[test]
+fn overwriting_a_cell_discards_its_marks() {
+    let mut g = make_grid(10, 3);
+    g.write_char('e');
+    g.write_char(ACUTE);
+    g.cursor_col = 0;
+    g.write_char('z');
+    assert_eq!(cell_text(&g, 0, 0), "z");
+}
+
+#[test]
+fn clear_line_discards_marks() {
+    let mut g = make_grid(10, 3);
+    g.write_char('e');
+    g.write_char(ACUTE);
+    g.clear_line(0);
+    assert!(g.cell(0, 0).marks.is_none());
+}
+
+#[test]
+fn combining_mark_does_not_replace_last_printed() {
+    let mut g = make_grid(10, 3);
+    g.write_char('e');
+    g.write_char(ACUTE);
+    assert_eq!(g.last_printed, Some('e'));
+}
+
+#[test]
+fn selected_text_returns_base_and_marks_in_order() {
+    let mut g = make_grid(20, 3);
+    write_str(&mut g, "cancio\u{0301}n a\u{0323}\u{0308}");
+    assert_eq!(
+        g.selected_text(0, 0, 19, 0, 0),
+        "cancio\u{0301}n a\u{0323}\u{0308}"
+    );
+    // A selection that starts on the accented letter takes its mark with it.
+    assert_eq!(g.selected_text(5, 0, 6, 0, 0), "o\u{0301}n");
+}
+
+#[test]
+fn marks_survive_scrolling_into_scrollback() {
+    let mut g = make_grid(10, 2);
+    write_str(&mut g, "e\u{0301}x");
+    g.scroll_up(1);
+    assert_eq!(g.scrollback.len(), 1);
+    let mut s = String::new();
+    g.scrollback[0][0].push_text(&mut s);
+    assert_eq!(s, "e\u{0301}");
+    assert!(g.cell(0, 0).marks.is_none(), "the vacated row is blank");
+    // Selection over the scrolled-back row reads the marks too.
+    assert_eq!(g.selected_text(0, 0, 9, 0, 1), "e\u{0301}x");
+}
+
+#[test]
+fn reflow_keeps_marks_with_their_base() {
+    let mut g = make_grid(8, 4);
+    write_str(&mut g, "abcde\u{0301}fg");
+    // Narrow: the accented letter moves to a new row and column.
+    g.resize(3, 4);
+    let mut found = Vec::new();
+    for (i, row) in g.scrollback.iter().enumerate() {
+        for (c, cell) in row.iter().enumerate() {
+            if cell.marks.is_some() {
+                found.push((i as isize - g.scrollback.len() as isize, c, cell.c));
+            }
+        }
+    }
+    for r in 0..g.rows {
+        for c in 0..g.cols {
+            if g.cell(c, r).marks.is_some() {
+                found.push((r as isize, c, g.cell(c, r).c));
+            }
+        }
+    }
+    assert_eq!(found.len(), 1, "exactly one cell carries the mark");
+    assert_eq!((found[0].1, found[0].2), (1, 'e'));
+    // Widen again: the mark is still right after its base. (Rows that spilled
+    // into scrollback re-join separately from the live rows, hence concat.)
+    g.resize(8, 4);
+    assert_eq!(g.scrollback_as_text().concat(), "abcde\u{0301}fg");
+}
+
+#[test]
+fn reflow_does_not_trim_a_trailing_space_that_carries_a_mark() {
+    let mut g = make_grid(6, 3);
+    write_str(&mut g, "ab \u{0301}");
+    g.resize(4, 3);
+    g.resize(6, 3);
+    assert_eq!(cell_text(&g, 2, 0), " \u{0301}");
+}
+
+#[test]
+fn alternate_screen_round_trip_keeps_marks() {
+    let mut g = make_grid(10, 3);
+    write_str(&mut g, "e\u{0301}");
+    g.enter_alternate_screen();
+    assert!(g.cell(0, 0).marks.is_none());
+    g.exit_alternate_screen();
+    assert_eq!(cell_text(&g, 0, 0), "e\u{0301}");
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn cell_did_not_grow_to_hold_marks() {
+    assert_eq!(std::mem::size_of::<Cell>(), 32);
+}

@@ -1,10 +1,11 @@
 //! Plain-text save/restore of a grid's scrollback and screen, used by session
 //! persistence.
 
-use super::{Cell, Grid, cell_with_colors};
+use super::{Cell, Grid, cell_with_colors, marks};
 
 impl Grid {
     /// Extract scrollback + live grid as plain text for session persistence.
+    /// Each cell contributes its base character followed by its combining marks.
     /// Wide-char placeholder cells (wide_cont) are skipped so icons and other
     /// double-width glyphs don't leave a phantom space when restored.
     /// Soft-wrapped physical rows are joined into one logical line, so the text
@@ -12,16 +13,14 @@ impl Grid {
     /// size the window has when restored.
     /// Trailing whitespace per line and trailing empty lines are stripped.
     pub fn scrollback_as_text(&self) -> Vec<String> {
-        fn push_row(
+        fn push_row<'a>(
             lines: &mut Vec<String>,
             current: &mut String,
-            cells: impl Iterator<Item = (char, bool)>,
+            cells: impl Iterator<Item = &'a Cell>,
             soft_wrapped: bool,
         ) {
-            for (c, wide_cont) in cells {
-                if !wide_cont {
-                    current.push(c);
-                }
+            for cell in cells.filter(|c| !c.wide_cont) {
+                cell.push_text(current);
             }
             if !soft_wrapped {
                 lines.push(current.trim_end().to_string());
@@ -33,15 +32,11 @@ impl Grid {
         let mut current = String::new();
         for (i, row) in self.scrollback.iter().enumerate() {
             let wrapped = self.scrollback_wrapped.get(i).copied().unwrap_or(false);
-            let cells = row.iter().map(|c| (c.c, c.wide_cont));
-            push_row(&mut lines, &mut current, cells, wrapped);
+            push_row(&mut lines, &mut current, row.iter(), wrapped);
         }
         for r in 0..self.rows {
             let wrapped = self.row_wrapped.get(r).copied().unwrap_or(false);
-            let cells = (0..self.cols).map(|c| {
-                let cell = self.cell(c, r);
-                (cell.c, cell.wide_cont)
-            });
+            let cells = (0..self.cols).map(|c| self.cell(c, r));
             push_row(&mut lines, &mut current, cells, wrapped);
         }
         if !current.is_empty() {
@@ -57,11 +52,21 @@ impl Grid {
     /// cells, as `(row, soft_wrapped)` pairs. Wide Unicode characters (display
     /// width 2) become wide+wide_cont cell pairs. Lines longer than `cols` wrap
     /// onto further rows flagged as soft-wrapped, so a later resize reflows them.
+    /// Zero-width characters attach to the cell before them, as `write_char`
+    /// does; one with nothing before it on the line is dropped.
     fn line_to_rows(&self, line: &str) -> Vec<(Vec<Cell>, bool)> {
         use unicode_width::UnicodeWidthChar;
         let mut cells: Vec<Cell> = Vec::with_capacity(line.len());
         for c in line.chars() {
-            if c.width().unwrap_or(1) == 2 {
+            let width = c.width();
+            if width == Some(0) {
+                let base = match cells.len() {
+                    0 => continue,
+                    n if n >= 2 && cells[n - 1].wide_cont => n - 2,
+                    n => n - 1,
+                };
+                cells[base].marks = marks::append(cells[base].marks, c);
+            } else if width.unwrap_or(1) == 2 {
                 // A wide pair cannot fit in a single-column grid; drop it.
                 if self.cols < 2 {
                     continue;

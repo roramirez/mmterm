@@ -91,6 +91,15 @@ vim-style modal input, split panes, and multi-tab sessions.
 - DECAWM (`?7h/l`): autowrap mode toggle; when disabled, characters written at
   the right margin overwrite the last cell and the cursor stays at the margin
   instead of advancing to the next line.
+- Combining characters: a zero-width character (combining accent, variation
+  selector, ZWJ) is attached to the cell of the character written before it and
+  does not move the cursor, so decomposed (NFD) text such as macOS file names
+  keeps one column per letter. Up to 8 marks are kept per cell; a mark with no
+  character before it on the row (cursor at column 0) is dropped. Marks follow
+  their cell through scrollback, resize reflow, copy, search and the saved
+  session. The cell is drawn as the precomposed character when Unicode has one
+  (`e` + U+0301 → `é`); any other visible mark is drawn centred over its base.
+  Search matches such a cell as its precomposed character.
 
 ### Rendering
 - CPU-only pixel buffer (no GPU, no OpenGL, no Vulkan).
