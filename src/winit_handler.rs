@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use crate::input::keybindings::Action;
+use crate::startup::FatalError;
 use crate::{StartupWindowMode, TabState, session};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, WindowEvent};
@@ -23,6 +24,16 @@ pub(crate) fn next_bell_wakeup(tabs: &[TabState], default: Instant) -> Instant {
         }
     }
     next
+}
+
+impl App {
+    /// Startup cannot continue: remember why and leave the event loop. `run()`
+    /// in `main.rs` reports the error and exits with a non-zero status. `tabs`
+    /// stays empty, which every event handler treats as "exit pending".
+    fn fail_startup(&mut self, err: FatalError, event_loop: &ActiveEventLoop) {
+        self.fatal_error = Some(err);
+        event_loop.exit();
+    }
 }
 
 impl ApplicationHandler for App {
@@ -84,10 +95,17 @@ impl ApplicationHandler for App {
             },
         }
 
-        let window = Arc::new(event_loop.create_window(attrs).unwrap());
+        let window = match event_loop.create_window(attrs) {
+            Ok(window) => Arc::new(window),
+            Err(e) => return self.fail_startup(FatalError::window(e), event_loop),
+        };
         window.set_cursor(CursorIcon::Text);
-        let ctx = softbuffer::Context::new(window.clone()).unwrap();
-        let surface = softbuffer::Surface::new(&ctx, window.clone()).unwrap();
+        let surface = match softbuffer::Context::new(window.clone())
+            .and_then(|ctx| softbuffer::Surface::new(&ctx, window.clone()))
+        {
+            Ok(surface) => surface,
+            Err(e) => return self.fail_startup(FatalError::surface(e), event_loop),
+        };
 
         // Scale must be known before the first metrics build so the first frame renders at
         // the correct physical size (spec §5.1). App.scale is the single source; mirror into
@@ -107,11 +125,7 @@ impl ApplicationHandler for App {
         // terminal to show and every per-frame handler would index an empty
         // `tabs`. Exit cleanly with a clear error instead of running broken.
         if self.state.tabs.is_empty() {
-            log::error!(
-                "no shell could be spawned — check your `shell` setting or $SHELL; exiting"
-            );
-            event_loop.exit();
-            return;
+            return self.fail_startup(FatalError::NoShell, event_loop);
         }
 
         self.surface = Some(surface);
@@ -149,8 +163,14 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved { position, .. } => {
                 self.handle_cursor_moved(position.x, position.y);
             }
+            WindowEvent::CursorLeft { .. } => {
+                self.handle_cursor_left();
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 self.handle_mouse_input(state, button, event_loop);
+            }
+            WindowEvent::DroppedFile(path) => {
+                self.handle_dropped_file(&path);
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 self.handle_mouse_wheel(delta, event_loop);
@@ -185,6 +205,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.reload_theme_if_changed();
         // Rendering while PTY output is flowing is driven by wakeup() calls from
         // parser threads. Here we only need to schedule the cursor-blink tick
         // any pending bell-flash expiry wakeup, and the check for a config file

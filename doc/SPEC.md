@@ -88,6 +88,14 @@ vim-style modal input, split panes, and multi-tab sessions.
 - Focus reporting (`?1004h/l`): sends `\e[I` on focus-in and `\e[O` on focus-out
   to the active pane; fires on OS window focus events, tab switches, and pane
   switches — neovim uses this to trigger `autoread` and `FocusGained` hooks.
+- Alternate scroll (`?1007h/l`, on by default): in the alternate screen, when
+  the program did not enable mouse reporting, each line of wheel movement is
+  sent as one cursor Up/Down key (`\e[A`/`\e[B`, or `\eOA`/`\eOB` with
+  application cursor keys), at most one screenful per wheel event — so the
+  wheel scrolls `less`, `man` and pagers. Only in Insert mode; Shift+wheel and
+  `?1007l` keep the wheel on mmterm's own view. Mouse reporting
+  (`?1000`/`?1002`/`?1003`) takes precedence. Reported by DECRQM; RIS turns it
+  back on.
 - DECAWM (`?7h/l`): autowrap mode toggle; when disabled, characters written at
   the right margin overwrite the last cell and the cursor stays at the margin
   instead of advancing to the next line.
@@ -166,7 +174,7 @@ Screenshot capture is a two-step flow: region selection followed by a name promp
 - `Ctrl+Tab` — the tab that was in front before the current one; pressing it again comes back.
 - A new tab opens right after the active one.
 - `Ctrl+Shift+W` — close active tab. A tab with several panes shows a `[y] Yes / [n / Esc] Cancel` dialog first. Closing the last tab goes through the `Ctrl+Q` quit flow (save-session dialog or quit confirmation) instead of exiting at once.
-- Tab bar drawn at the top (22 px). Active tab is visually highlighted.
+- Tab bar drawn at the top (22 px). Tabs are text on the bar; the active tab has a lifted background and a line in the `badge` color under it, and the tab under the pointer is highlighted.
 - A tab shows its position, followed by its name (`2: vim`). The name is, in order: the one set with `Ctrl+Shift+R`, the title set by the running program (OSC 0/2, unless it is a path), or the folder of the active pane's working directory (`~` for the home directory). Names longer than 24 columns are cut with `…`.
 - Each tab has its own pane tree, layout, and per-session font metrics.
 
@@ -175,8 +183,8 @@ was last looked at; switching to the tab clears it:
 
 | Marker | Meaning |
 |---|---|
-| Red square, top-right | The tab produced output |
-| Yellow square, top-right | The bell rang |
+| Red dot, right of the name | The tab produced output |
+| Yellow dot, right of the name | The bell rang |
 | Red line along the bottom | A command finished with a non-zero exit code (needs `general.shell_integration` and a shell that emits OSC 133) |
 
 When several apply, the bell wins, then the failed command.
@@ -272,6 +280,7 @@ selection or paste. They are ignored while a dialog or a text prompt is open.
 | window | opacity | float | `1.0` |
 | window | cursor_style | string | `"block"` (block, beam, or underline) |
 | window | paste_confirm_lines | uint | `0` |
+| window | tab_position | string (`top` / `left`) | `"top"` |
 | terminal | scrollback_lines | uint | `10000` (min 100) |
 | shell | program | string? | `$SHELL` (started with `-l` as a login shell on macOS) |
 | logging | auto_log | bool | `false` |
@@ -311,8 +320,18 @@ name = "dracula"
 Or use the config panel (`Ctrl+,`), navigate to the **Theme** field, and press
 `←` / `→` to cycle through available themes with a live preview.
 
-**Creating a custom theme** — place a `.toml` file in
-`~/.config/mmterm/themes/`:
+**Creating a custom theme** — start from the theme you are using:
+```sh
+mmterm --new-theme my-theme
+```
+This copies the current theme to `my-theme.toml` in the themes directory and
+prints its path; an existing theme is never overwritten. Select it in the config
+panel, then edit the file: while a theme is active, every save of its file is
+applied to all tabs and panes within half a second, including text already on
+screen and in scrollback. A file that is invalid mid-edit is ignored (the
+current colors stay) until it parses again.
+
+You can also write the file by hand in `~/.config/mmterm/themes/`:
 ```toml
 # ~/.config/mmterm/themes/my-theme.toml
 
@@ -343,11 +362,19 @@ selection       = "#555753"   # visual selection background
 search_match    = "#c4a000"   # search highlight background
 search_current  = "#cc0000"   # current search match background
 scrollbar       = "#555753"   # scrollbar thumb at live view
-badge           = "#4e9a06"   # active tab badge
+badge           = "#4e9a06"   # active tab accent
 separator       = "#333333"   # pane and bar separator line
 ```
 
 **Required fields:** `foreground`, `background`, `color0`–`color15`.
+
+Colors are written as `#rrggbb` (the `#` is optional). A theme with any other
+value is rejected, with the offending field named in the log
+(`RUST_LOG=warn mmterm`), and the current theme is kept.
+
+**Changing theme re-colors existing text.** Text printed with the default
+colors or the 16 ANSI colors follows the new theme immediately in every tab;
+truecolor and 256-color-cube text keeps its exact color.
 
 **Optional UI fields** — if omitted, defaults are derived from the palette:
 
@@ -548,6 +575,34 @@ visual_bell = false   # set to true to also flash the screen background
   - **Read** (`OSC 52;c;? ST`) — replies with the current host clipboard content
     encoded as base64, allowing remote apps to paste from the host.
 
+### Dropped Files
+Dragging files or folders from Finder (or a Linux file manager) onto the
+window types their paths into the shell, as if they had been pasted. Nothing
+is executed: no newline is sent.
+
+- Each path is shell-quoted and followed by one space, so several files
+  dropped together become space-separated words.
+- Quoting (`shell_quote_bytes` in `src/input/drop.rs`):
+  - only `A-Za-z0-9_./-+,:@%=` → typed unchanged;
+  - anything else → wrapped in single quotes, an embedded `'` written `'\''`;
+  - control characters (newline, tab, ESC, DEL, C1) or bytes that are not
+    valid UTF-8 → ANSI-C quoting `$'…'` with `\n`, `\t`, `\r` or `\xHH`
+    escapes. A raw control byte is never sent, so a newline in a file name
+    cannot run a command. `$'…'` works in bash, zsh and ksh, not in POSIX
+    `sh` or fish.
+  - non-UTF-8 names keep their exact bytes (as `\xHH`) on Unix.
+- The text is wrapped in bracketed-paste markers when the program in the pane
+  enabled bracketed paste, so editors insert it as pasted text.
+- Target pane: on macOS the pane under the pointer, which also gets the focus;
+  the active pane when the pointer is not over a pane or the tab is zoomed.
+  On Linux winit does not report the pointer position during a drag, so the
+  active pane always receives the drop.
+- In Normal or Visual mode the tab switches to Insert first; the target pane
+  returns to the live view.
+- Ignored while a dialog, the config panel or a rename / search / command
+  palette / screenshot prompt is open.
+- `window.paste_confirm_lines` does not apply to a dropped path.
+
 ### Debug Logging
 
 `mmterm --debug` activates `DEBUG`-level logging and writes all output to
@@ -556,6 +611,17 @@ startup, and the panic hook prints it again on crash so it is easy to find.
 
 `RUST_LOG=info mmterm` routes `INFO`-and-above log lines to stderr without
 writing a file.
+
+### Startup Failures
+
+When mmterm cannot start — the event loop, the window or its drawing surface
+cannot be created, or no shell can be spawned — it reports one line on stderr
+(`[ERROR] could not create the window: <cause>; exiting`, or
+`mmterm: could not create the window: <cause>` when `RUST_LOG=off` silences
+the logger), writes it to the `--debug` log file, and exits with status `1`. It does not panic. `startup::FatalError` (in
+`src/startup.rs`) carries the cause; `main()` reports it and sets the exit
+status. A frame that cannot be drawn or presented later on is logged and
+skipped rather than ending the process.
 
 ### Cursor
 - Block cursor (inverted fg/bg) on the active pane.

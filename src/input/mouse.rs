@@ -53,6 +53,83 @@ pub fn wheel_notch_lines(delta: f32) -> i32 {
     if delta > 0.0 { lines } else { -lines }
 }
 
+/// What a wheel movement over a pane does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WheelTarget {
+    /// Report it to the program as mouse button 64/65 events.
+    Report,
+    /// Translate it into cursor Up/Down key presses ("alternate scroll").
+    CursorKeys,
+    /// Scroll mmterm's own view of the scrollback.
+    Viewport,
+}
+
+/// The pane state that decides where a wheel movement goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WheelContext {
+    /// Mouse reporting mode requested by the program (0 = off, else 1000/1002/1003).
+    pub mouse_mode: u16,
+    /// The pane shows the alternate screen (`less`, `man`, a pager).
+    pub alt_screen: bool,
+    /// DEC private mode `?1007`; on unless the program reset it.
+    pub alternate_scroll: bool,
+    /// Shift is held: the user asks for mmterm's own scroll.
+    pub bypass: bool,
+    /// Key presses currently reach the program (Insert mode).
+    pub keys_to_program: bool,
+}
+
+/// Snapshot of the active pane's grid taken for one wheel event.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WheelState {
+    pub mouse_mode: u16,
+    pub mouse_sgr: bool,
+    pub alt_screen: bool,
+    pub alternate_scroll: bool,
+    pub application_cursor_keys: bool,
+    pub rows: usize,
+}
+
+/// Decides what the wheel does. A program that asked for mouse reports gets
+/// them, as before. Otherwise the alternate screen has no scrollback worth
+/// showing, so the wheel becomes cursor keys there unless the program turned
+/// `?1007` off, Shift is held, or the keyboard is not going to the program.
+pub fn wheel_target(ctx: WheelContext) -> WheelTarget {
+    if ctx.mouse_mode >= 1000 {
+        WheelTarget::Report
+    } else if ctx.alt_screen && ctx.alternate_scroll && ctx.keys_to_program && !ctx.bypass {
+        WheelTarget::CursorKeys
+    } else {
+        WheelTarget::Viewport
+    }
+}
+
+/// Key presses sent per line of wheel movement. One, like the scrollback: a
+/// trackpad gesture is already measured in real lines.
+pub const ALT_SCROLL_KEYS_PER_LINE: usize = 1;
+
+/// Number of cursor keys for a wheel movement of `lines` (either sign), never
+/// more than one screenful (`rows`) per event so a wild delta cannot flood the
+/// program.
+pub fn alt_scroll_key_count(lines: i32, rows: usize) -> usize {
+    (lines.unsigned_abs() as usize)
+        .saturating_mul(ALT_SCROLL_KEYS_PER_LINE)
+        .min(rows.max(1))
+}
+
+/// Bytes for an alternate-scroll movement: `lines` > 0 (wheel up) sends cursor
+/// Up, < 0 cursor Down, in SS3 form when the program enabled application
+/// cursor keys (DECCKM) and CSI form otherwise.
+pub fn encode_alt_scroll(lines: i32, rows: usize, application_cursor_keys: bool) -> Vec<u8> {
+    let key: &[u8] = match (lines > 0, application_cursor_keys) {
+        (true, true) => b"\x1bOA",
+        (true, false) => b"\x1b[A",
+        (false, true) => b"\x1bOB",
+        (false, false) => b"\x1b[B",
+    };
+    key.repeat(alt_scroll_key_count(lines, rows))
+}
+
 #[cfg(test)]
 #[path = "mouse_test.rs"]
 mod tests;

@@ -1,5 +1,7 @@
 pub const STATUS_BAR_H: u32 = 22;
 pub const TAB_BAR_H: u32 = 22;
+/// Width of the tab sidebar (`tab_position = "left"`), in logical pixels.
+pub const SIDE_TABS_W: u32 = 180;
 pub const PANE_PADDING: u32 = 4;
 // intentionally 1 physical px at all scales; scale-aware strokes deferred (spec §9)
 const SEP: u32 = 1;
@@ -282,6 +284,9 @@ pub struct Layout {
     root: Node,
     pub width: u32,
     pub height: u32,
+    /// PHYSICAL pixels reserved on the left of the window (the tab sidebar);
+    /// panes start at this x. Zero when the tabs are on top.
+    pub left: u32,
 }
 
 impl Layout {
@@ -290,7 +295,19 @@ impl Layout {
             root: Node::Leaf(initial_pane),
             width,
             height,
+            left: 0,
         }
+    }
+
+    /// Reserves `left` PHYSICAL pixels on the left of the window.
+    pub fn with_left(mut self, left: u32) -> Self {
+        self.left = left;
+        self
+    }
+
+    /// Width left for the panes once the left inset is taken out.
+    pub fn usable_w(&self) -> u32 {
+        self.width.saturating_sub(self.left)
     }
 
     /// Usable height between the bars, given PHYSICAL chrome heights.
@@ -306,9 +323,9 @@ impl Layout {
     pub fn rects_scaled(&self, tab_h: u32, status_h: u32) -> Vec<(usize, [u32; 4])> {
         let mut out = Vec::new();
         self.root.compute_rects(
-            0,
+            self.left,
             tab_h,
-            self.width,
+            self.usable_w(),
             self.usable_h_for(tab_h, status_h),
             &mut out,
         );
@@ -323,9 +340,9 @@ impl Layout {
     pub fn separators_scaled(&self, tab_h: u32, status_h: u32) -> Vec<[u32; 4]> {
         let mut out = Vec::new();
         self.root.separators(
-            0,
+            self.left,
             tab_h,
-            self.width,
+            self.usable_w(),
             self.usable_h_for(tab_h, status_h),
             &mut out,
         );
@@ -377,9 +394,9 @@ impl Layout {
         self.root.find_sep_at_pixel(
             px,
             py,
-            0,
+            self.left,
             tab_h,
-            self.width,
+            self.usable_w(),
             self.usable_h_for(tab_h, status_h),
             margin,
             &mut counter,
@@ -464,6 +481,7 @@ impl Layout {
             root: saved_to_node(node, slot_to_id),
             width: w,
             height: h,
+            left: 0,
         }
     }
 }

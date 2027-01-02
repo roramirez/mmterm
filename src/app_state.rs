@@ -417,14 +417,23 @@ impl AppState {
 
     // ── Clipboard helper ─────────────────────────────────────────────────────
 
+    /// The system clipboard, opened on first use. `None` (with a logged
+    /// warning) when the platform has none to offer — e.g. no display server.
+    pub(crate) fn clipboard_mut(&mut self) -> Option<&mut Clipboard> {
+        if self.clipboard.is_none() {
+            match Clipboard::new() {
+                Ok(cb) => self.clipboard = Some(cb),
+                Err(e) => log::warn!("Clipboard unavailable: {e}"),
+            }
+        }
+        self.clipboard.as_mut()
+    }
+
     pub(crate) fn copy_text_to_clipboard(&mut self, text: String) {
         if text.is_empty() {
             return;
         }
-        if self.clipboard.is_none() {
-            self.clipboard = Clipboard::new().ok();
-        }
-        if let Some(cb) = self.clipboard.as_mut() {
+        if let Some(cb) = self.clipboard_mut() {
             let _ = cb.set_text(text);
         }
     }

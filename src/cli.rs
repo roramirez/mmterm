@@ -24,6 +24,7 @@ Options:
   --scope=<name>      Same as --scope <name>
   -s <name>           Short form of --scope
   --list-scopes       Print all saved scope names and exit
+  --new-theme <name>  Create a theme file from the current theme and exit
   --maximized         Start with the window maximized
   --fullscreen        Start with the window in fullscreen (wins over --maximized)",
         version = env!("MMTERM_VERSION")
@@ -66,6 +67,33 @@ pub(crate) fn scope_from_args(args: impl Iterator<Item = String>) -> Option<Stri
         i += 1;
     }
     None
+}
+
+/// Extracts the `--new-theme <name>` / `--new-theme=<name>` value from args.
+/// A missing name yields an empty one, which theme creation rejects.
+pub(crate) fn new_theme_from_args(args: impl Iterator<Item = String>) -> Option<String> {
+    let args: Vec<String> = args.collect();
+    args.iter().enumerate().find_map(|(i, a)| {
+        if a == "--new-theme" {
+            Some(args.get(i + 1).cloned().unwrap_or_default())
+        } else {
+            a.strip_prefix("--new-theme=").map(str::to_string)
+        }
+    })
+}
+
+/// What `--new-theme` prints once the file exists.
+pub(crate) fn new_theme_message(name: &str, base: &str, path: &str) -> String {
+    format!(
+        "Created theme \"{name}\" from \"{base}\":
+  {path}
+
+Pick it in the config panel (Theme field) or set it in config.toml:
+  [theme]
+  name = \"{name}\"
+
+While it is the active theme, every save of the file is applied to all tabs."
+    )
 }
 
 /// Returns `true` if `--list-scopes` appears in the given argument iterator.

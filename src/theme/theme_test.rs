@@ -212,3 +212,91 @@ fn install_bundled_themes_bad_path_is_silent() {
     // Subdirectory of a file can't be created.
     install_bundled_themes(&file.join("subdir"));
 }
+
+// ── strict colors ────────────────────────────────────────────────────────────
+
+fn bundled_with(from: &str, to: &str) -> String {
+    let text = BUNDLED[0].1;
+    assert!(text.contains(from), "bundled default has no {from:?}");
+    text.replacen(from, to, 1)
+}
+
+fn first_value_of(key: &str) -> String {
+    let line = BUNDLED[0]
+        .1
+        .lines()
+        .find(|l| l.split('=').next().is_some_and(|k| k.trim() == key))
+        .unwrap();
+    line.split('"').nth(1).unwrap().to_string()
+}
+
+#[test]
+fn load_theme_reports_a_malformed_color_by_field() {
+    let dir = tempdir().unwrap();
+    let good = first_value_of("color3");
+    let line = BUNDLED[0]
+        .1
+        .lines()
+        .find(|l| l.trim_start().starts_with("color3"))
+        .unwrap();
+    let bad_line = line.replace(&good, "#zzz");
+    fs::write(
+        dir.path().join("broken.toml"),
+        bundled_with(line, &bad_line),
+    )
+    .unwrap();
+    let err = load_theme("broken", dir.path()).unwrap_err();
+    assert!(err.contains("broken"), "{err}");
+    assert!(err.contains("color3"), "{err}");
+    assert!(err.contains("#zzz"), "{err}");
+}
+
+#[test]
+fn load_theme_reports_a_malformed_optional_color() {
+    let dir = tempdir().unwrap();
+    let text = format!("{}\nbadge = \"#12345\"\n", strip_key(BUNDLED[0].1, "badge"));
+    fs::write(dir.path().join("broken.toml"), text).unwrap();
+    let err = load_theme("broken", dir.path()).unwrap_err();
+    assert!(err.contains("badge"), "{err}");
+}
+
+fn strip_key(text: &str, key: &str) -> String {
+    text.lines()
+        .filter(|l| l.split('=').next().is_none_or(|k| k.trim() != key))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn color_accepts_rrggbb_with_or_without_hash_and_surrounding_space() {
+    assert_eq!(color("c", "#ff8800").unwrap(), Color::rgb(0xff, 0x88, 0x00));
+    assert_eq!(color("c", "1A2b3C").unwrap(), Color::rgb(0x1a, 0x2b, 0x3c));
+    assert_eq!(color("c", " #000001 ").unwrap(), Color::rgb(0, 0, 1));
+}
+
+#[test]
+fn color_rejects_anything_that_is_not_six_hex_digits() {
+    for bad in ["", "#fff", "#ff88000", "red", "#gg0000", "+12345"] {
+        assert!(color("c", bad).is_err(), "accepted {bad:?}");
+    }
+}
+
+#[test]
+fn every_bundled_theme_has_valid_colors() {
+    let dir = tempdir().unwrap();
+    install_bundled_themes(dir.path());
+    for (name, _) in BUNDLED {
+        load_theme(name, dir.path()).unwrap_or_else(|e| panic!("{e}"));
+    }
+}
+
+#[test]
+fn grid_colors_carries_the_terminal_colors_of_the_theme() {
+    let t = default_theme();
+    let c = t.grid_colors();
+    assert_eq!(c.fg, t.foreground);
+    assert_eq!(c.bg, t.background);
+    assert_eq!(c.cursor, t.cursor);
+    assert_eq!(c.selection, t.selection);
+    assert_eq!(c.palette, t.palette);
+}

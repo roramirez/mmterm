@@ -7,7 +7,7 @@ use crate::terminal::grid::{Cell, CursorShape, ShellState};
 use crate::terminal::sixel::SixelImage;
 use crate::terminal::{Color, Grid};
 use crate::theme::ResolvedTheme;
-use crate::ui::layout::{PANE_PADDING, STATUS_BAR_H, TAB_BAR_H};
+use crate::ui::layout::{PANE_PADDING, SIDE_TABS_W, STATUS_BAR_H, TAB_BAR_H};
 use unicode_width::UnicodeWidthChar;
 
 /// Second logical UI-chrome font; physical = STATUS_FONT_LOGICAL × scale,
@@ -99,21 +99,6 @@ impl FontMetrics {
     }
 }
 
-/// Side of the square tab marker (activity, bell), in logical pixels.
-pub(super) const TAB_MARK_DOT: u32 = 7;
-/// Thickness of the failed-command line under a tab, in logical pixels.
-pub(super) const TAB_MARK_LINE: u32 = 3;
-
-/// One tab's geometry and content, passed to `draw_tab_badge`.
-struct TabBadge<'a> {
-    x: u32,
-    w: u32,
-    bar_h: u32,
-    label: &'a str,
-    is_active: bool,
-    mark: crate::ui::tabs::TabMark,
-}
-
 pub struct Renderer {
     #[allow(dead_code)] // config-default reference; not used for layout (see doc/LLMs.md)
     pub font_px: f32, // default from config (reference only)
@@ -124,6 +109,11 @@ pub struct Renderer {
     /// Where the tab bar drew its tabs and chevrons last frame. Set by
     /// draw_tab_bar; read by the app for click hit-testing.
     pub tab_bar_layout: crate::ui::tabs::TabBarLayout,
+    /// Top bar or left sidebar. Set by render_ops::redraw() each frame.
+    pub tab_position: crate::ui::tabs::TabPosition,
+    /// Tab under the pointer in the sidebar, if any. Set by the app as the
+    /// pointer moves; only the sidebar draws it.
+    pub hovered_tab: Option<usize>,
     /// Current display scale. Set by render_ops::redraw() and handle_scale_changed()
     /// before any draw so all chrome math derives physical px from this value.
     pub scale: crate::dpi::Scale,
@@ -135,14 +125,13 @@ fn apply_bell_flash(
     buf_height: u32,
     color: u32,
     intensity: f32,
-    tab_h: u32,
-    status_h: u32,
+    [left, tab_h, status_h]: [u32; 3],
 ) {
     let alpha = (intensity * 55.0).round().clamp(0.0, 255.0) as u8;
     let content_top = tab_h;
     let content_bot = buf_height.saturating_sub(status_h);
     for y in content_top..content_bot {
-        for x in 0..buf_width {
+        for x in left..buf_width {
             let idx = (y * buf_width + x) as usize;
             if idx < buf.len() {
                 buf[idx] = blend(buf[idx], color, alpha);
@@ -159,6 +148,8 @@ impl Renderer {
             glyphs,
             update_badge_rect: None,
             tab_bar_layout: Default::default(),
+            tab_position: Default::default(),
+            hovered_tab: None,
             scale: crate::dpi::Scale::new(1.0),
         }
     }
@@ -226,19 +217,27 @@ impl Renderer {
             fill_rect(buf, buf_width, sx, sy, sw, sh, sep_color);
         }
 
+        use crate::ui::tabs::TabPosition;
         if visual_bell && let Some(intensity) = bell_flash_intensity {
+            // The flash covers the panes only, whichever edge the tabs are on.
+            let (left, top) = match self.tab_position {
+                TabPosition::Top => (0, self.scale.chrome(TAB_BAR_H)),
+                TabPosition::Left => (self.scale.chrome(SIDE_TABS_W), 0),
+            };
             apply_bell_flash(
                 buf,
                 buf_width,
                 buf_height,
                 color_u32(theme.foreground),
                 intensity,
-                self.scale.chrome(TAB_BAR_H),
-                self.scale.chrome(STATUS_BAR_H),
+                [left, top, self.scale.chrome(STATUS_BAR_H)],
             );
         }
 
-        self.draw_tab_bar(buf, buf_width, tab_titles, theme);
+        match self.tab_position {
+            TabPosition::Top => self.draw_tab_bar(buf, buf_width, tab_titles, theme),
+            TabPosition::Left => self.draw_side_tabs(buf, buf_width, buf_height, tab_titles, theme),
+        }
         self.draw_status_bar(
             buf,
             buf_width,
@@ -568,188 +567,8 @@ impl Renderer {
         }
     }
 
-    fn draw_tab_bar(
-        &mut self,
-        buf: &mut [u32],
-        width: u32,
-        tabs: &[crate::ui::tabs::TabTitle],
-        theme: &ResolvedTheme,
-    ) {
-        let tab_h = self.scale.chrome(TAB_BAR_H);
-        let bar_bg = dim_color(color_u32(theme.background), 0.75);
-        let sep_col = color_u32(theme.separator);
-        let fp = self.status_font_px();
-        // Pen advance per character, the same value `draw_str` steps by. The
-        // glyph bitmap width is narrower than the advance, so sizing badges
-        // with it lets the label run past the badge's right edge.
-        let cw = self.str_advance(fp, false).max(self.str_advance(fp, true));
-
-        // Background
-        fill_rect(buf, width, 0, 0, width, tab_h, bar_bg);
-        // Bottom separator
-        fill_rect(buf, width, 0, tab_h - 1, width, 1, sep_col);
-
-        let inactive_text = color_u32(theme.palette[8]);
-
-        // Natural width of every tab (same formula as the draw loop below).
-        let widths: Vec<u32> = tabs
-            .iter()
-            .map(|(label, _, _)| crate::ui::tabs::display_cols(label) as u32 * cw + 12)
-            .collect();
-        let mut layout = crate::ui::tabs::TabBarLayout::default();
-        if widths.is_empty() {
-            self.tab_bar_layout = layout;
-            return;
-        }
-        let active_idx = tabs.iter().position(|(_, a, _)| *a).unwrap_or(0);
-
-        // Scroll the strip (whole-tab granularity) so the active tab stays
-        // visible. The left margin starts at x=4; reserve a symmetric right
-        // margin so the rightmost tab/chevron is not flush against the edge.
-        const MARGIN: u32 = 4;
-        let chevron_w = cw + 6;
-        let avail = width.saturating_sub(MARGIN * 2);
-        let window = crate::ui::tabs::visible_tab_window(&widths, active_idx, avail, chevron_w);
-
-        let mut cursor_x = MARGIN;
-        if window.left_chevron {
-            self.draw_str(
-                buf,
-                width,
-                tab_h,
-                cursor_x,
-                2,
-                "‹",
-                fp,
-                false,
-                inactive_text,
-            );
-            layout.left_chevron = Some((cursor_x, cursor_x + chevron_w));
-            cursor_x += chevron_w;
-        }
-
-        for i in window.first..=window.last {
-            let (label, is_active, mark) = &tabs[i];
-            let badge = TabBadge {
-                x: cursor_x,
-                w: widths[i],
-                bar_h: tab_h,
-                label,
-                is_active: *is_active,
-                mark: *mark,
-            };
-            self.draw_tab_badge(buf, width, &badge, fp, theme);
-            layout.tabs.push((i, cursor_x, cursor_x + widths[i]));
-            cursor_x += widths[i] + 2;
-        }
-
-        if window.right_chevron {
-            let chevron_x = width.saturating_sub(MARGIN + chevron_w);
-            layout.right_chevron = Some((chevron_x, chevron_x + chevron_w));
-            self.draw_str(
-                buf,
-                width,
-                tab_h,
-                chevron_x,
-                2,
-                "›",
-                fp,
-                false,
-                inactive_text,
-            );
-        }
-        self.tab_bar_layout = layout;
-    }
-
-    fn draw_tab_badge(
-        &mut self,
-        buf: &mut [u32],
-        width: u32,
-        badge: &TabBadge,
-        fp: f32,
-        theme: &ResolvedTheme,
-    ) {
-        let (badge_bg, text_color) = if badge.is_active {
-            (color_u32(theme.badge), BADGE_FG)
-        } else {
-            (
-                dim_color(color_u32(theme.background), 0.85),
-                color_u32(theme.palette[8]),
-            )
-        };
-
-        // Badge fill
-        fill_rect(buf, width, badge.x, 2, badge.w, badge.bar_h - 4, badge_bg);
-
-        // Label, vertically centred on its cap height inside the badge
-        // (`draw_str` puts the top of a capital at `y`).
-        let cap_h = self.glyphs.metrics('M', fp, badge.is_active).height as u32;
-        let badge_h = badge.bar_h.saturating_sub(4);
-        let label_y = 2 + badge_h.saturating_sub(cap_h) / 2;
-        self.draw_str(
-            buf,
-            width,
-            badge.bar_h,
-            badge.x + 6,
-            label_y,
-            badge.label,
-            fp,
-            badge.is_active,
-            text_color,
-        );
-
-        // Marker for an inactive tab, by what happened in it. Sizes are in
-        // logical pixels so the marker stays readable on HiDPI displays.
-        use crate::ui::tabs::TabMark;
-        let dot = self.scale.chrome(TAB_MARK_DOT);
-        let inset = self.scale.chrome(2);
-        let dot_x = badge.x + badge.w.saturating_sub(dot + inset);
-        let dot_y = 2 + inset;
-        match badge.mark {
-            TabMark::None => {}
-            // Output: red square in the top-right corner.
-            TabMark::Activity => {
-                fill_rect(
-                    buf,
-                    width,
-                    dot_x,
-                    dot_y,
-                    dot,
-                    dot,
-                    color_u32(theme.palette[1]),
-                );
-            }
-            // Bell: the same square in yellow.
-            TabMark::Bell => {
-                fill_rect(
-                    buf,
-                    width,
-                    dot_x,
-                    dot_y,
-                    dot,
-                    dot,
-                    color_u32(theme.palette[3]),
-                );
-            }
-            // Failed command: a red line along the bottom of the badge.
-            TabMark::Failed => {
-                let line = self.scale.chrome(TAB_MARK_LINE);
-                let y = badge.bar_h.saturating_sub(2 + line);
-                fill_rect(
-                    buf,
-                    width,
-                    badge.x,
-                    y,
-                    badge.w,
-                    line,
-                    color_u32(theme.palette[1]),
-                );
-            }
-        }
-    }
-
     /// Horizontal pen advance `draw_str` uses per character at `px`.
-    fn str_advance(&self, px: f32, bold: bool) -> u32 {
+    pub(super) fn str_advance(&self, px: f32, bold: bool) -> u32 {
         self.glyphs.metrics('M', px, bold).advance_width.ceil() as u32
     }
 

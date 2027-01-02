@@ -8,6 +8,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | File | What lives here |
 |---|---|
 | `src/main.rs` | `App`; event loop; winit wiring; `wakeup_pending` |
+| `src/startup.rs` | `FatalError` — startup failure → stderr line + exit status; `report`, `exit_status` |
 | `src/app_state.rs` | `AppState`, `TabState`, `PaneEntry`, `AppEffect`; action dispatch |
 | `src/drain.rs` | `ParseEffect` enum; `spawn_parser_thread`; `drain_effects` |
 | `src/input/keybindings.rs` | `Action` enum; `handle_key`, `handle_ctrl_w` |
@@ -18,6 +19,9 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
 | `src/renderer/glyph.rs` | `GlyphCache` — fontdue rasterization |
+| `src/renderer/top_tabs.rs` | `impl Renderer` — `draw_tab_bar`: the tabs as a bar along the top (default) |
+| `src/renderer/side_tabs.rs` | `impl Renderer` — `draw_side_tabs`: the tabs as a left sidebar (`tab_position = "left"`) |
+| `src/renderer/tab_style.rs` | `TabColors`, `TabLook`, `mix`, `fill_circle` — the look both tab layouts share |
 | `src/ui/layout.rs` | `Layout`, `SplitDir`, `Node` (binary-tree pane splits) |
 | `src/ui/pane.rs` | `Pane` — scroll offset, selection, cursor |
 | `src/config/mod.rs` | `Config`, `*Config` structs — TOML load/save |
@@ -25,10 +29,15 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/config/reload.rs` | `ConfigWatch`, `FileStamp`, `reload_decision` — pick up `config.toml` edited outside mmterm |
 | `src/session/mod.rs` | `SavedSession`, `SavedTab`, `SavedNode` — session persistence save/load |
 | `src/theme/mod.rs` | `ResolvedTheme`, `load_theme()`, `install_bundled_themes()` |
-| `src/theme/themes/*.toml` | 10 bundled theme files embedded via `include_str!` |
+| `src/theme/themes/*.toml` | bundled theme files embedded via `include_str!` |
+| `src/theme/custom.rs` | `create_theme` (`--new-theme`), `ThemeWatch` — mtime watch of the theme file on screen |
+| `src/theme_ops.rs` | `impl App` — `show_theme`, `reload_theme_if_changed`, `reseed_pane_palettes` |
+| `src/terminal/grid_theme.rs` | `impl Grid` — `retheme`: re-color cells, scrollback and saved screen on theme change |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
+| `src/input/drop.rs` | dropped files: `shell_quote_bytes`, `quote_path`, `drop_target` (pure) and `App::handle_dropped_file` |
+| `src/macos_pointer.rs` | macOS only: `pointer_in_window` — pointer position asked from AppKit (winit sends no `CursorMoved` during a drag) |
 | `src/ui/menu.rs` | macOS menu bar as data: `menu_bar()`, tag → `Action`, `command_allowed`, pending-command queue |
 | `src/macos_menu.rs` | macOS only: builds the `NSMenu` bar from `ui::menu`; item clicks queue a command and wake the loop |
 | `src/ui/command_palette.rs` | static command palette entries plus one row per open tab (`PaletteItem`, `items`); filter and action dispatch |
@@ -86,6 +95,43 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - left click selects, double click renames, middle click closes (through the `CloseTab` confirmation flow), chevrons step, double click on the empty bar opens a tab
 - wheel over the bar → `PrevTab` / `NextTab`, rate-limited by `TAB_WHEEL_INTERVAL` via `AppState.tab_wheel_last`
 - ignored while `AppState::tab_bar_mouse_blocked()` (dialogs, config panel, rename / search / palette / screenshot prompts)
+
+## Tab Style (implemented)
+
+- the top bar (`src/renderer/top_tabs.rs`) and the sidebar (`src/renderer/side_tabs.rs`) share their look through `src/renderer/tab_style.rs`; change colors or states there, not in one layout
+- `TabColors::new(theme)`: bar background, hover and active backgrounds and the dim text are `mix(background, foreground, pct)`, so they follow any theme, light or dark; the accent is `theme.badge`
+- `TabLook { is_active, hovered, mark }` decides what a tab shows: `background` (lifted when active or hovered), `edge` (accent when active, `palette[1]` after a failed command), `dot` (output `palette[1]`, bell `palette[3]`), `text` (number and name colors)
+- the edge is a line under the tab on the top bar (`TAB_LINE`) and a bar on the row's left edge in the sidebar; the dot is round (`fill_circle`, `MARK_DOT`)
+- top bar: `ui::tabs::split_tab_label` splits `tab_label`'s `" N: name "` so the number is drawn dim (accent when active) and the name in its own color; tab width is unchanged by a marker
+- `Renderer.hovered_tab` is the tab under the pointer in either layout; `App::update_hovered_tab` (in `src/app_event.rs`) sets it on `CursorMoved`, `CursorLeft` clears it
+
+## Alternate Scroll (implemented)
+
+- `input::mouse::wheel_target(WheelContext) -> WheelTarget` (`Report` / `CursorKeys` / `Viewport`) decides what a wheel movement over a pane does; pure
+- `CursorKeys` when the pane is in the alternate screen, `mouse_mode == 0`, `Grid.alternate_scroll` (DEC `?1007`, default on, restored by RIS), Insert mode and no Shift
+- `input::mouse::encode_alt_scroll(lines, rows, application_cursor_keys)` builds the bytes: `ALT_SCROLL_KEYS_PER_LINE` (1) Up/Down key per line, capped at `rows` per event
+- `App::active_wheel_state()` (in `src/input/mouse_ops.rs`) snapshots the grid into `WheelState`; `App::handle_mouse_wheel` dispatches
+- trackpad pixel deltas go through `ScrollAccumulator` first, so keys are sent per whole line covered
+
+## Dropped Files (implemented)
+
+- `WindowEvent::DroppedFile(path)` (one event per file) → `App::handle_dropped_file` in `src/input/drop.rs`
+- `drop_text(path)` = `quote_path(path)` + one space; `shell_quote_bytes` leaves safe words alone, single-quotes the rest and uses `$'…'` with `\n` / `\xHH` for control characters and invalid UTF-8 — a raw control byte is never written to the PTY
+- `drop_target(blocked, mode, zoomed, hovered, active) -> DropTarget` is pure: `Ignore` when `AppState::tab_bar_mouse_blocked()` or in a prompt mode; Normal / Visual switch to Insert; the hovered pane wins unless the tab is zoomed
+- pointer position comes from `macos_pointer::pointer_in_window` (macOS); elsewhere it is unknown and the active pane is used — `state.mouse_pos` is stale during a drag and must not be used
+- written directly to the pane's PTY through `bracketed_paste_encode`; bypasses `paste_text`, so `window.paste_confirm_lines` does not apply
+## Tab Sidebar (experimental)
+
+- `window.tab_position = "left"` draws the tabs as a sidebar (`ui::tabs::TabPosition::Left`), one row per tab, from the top of the window down to the status bar; `"top"` (default) is the bar
+- width is `SIDE_TABS_W` (logical px, `src/ui/layout.rs`); rows are `SIDE_TAB_ROW_H` tall (`src/renderer/side_tabs.rs`)
+- drawn as a list, not badges: number right-aligned in a fixed column, name next to it (`ui::tabs::side_tab_name` strips the `"N: "` prefix of `tab_label`); the active row has a lifted background and a `theme.badge` bar on its left edge
+- colors and per-state look are shared with the top bar: `TabColors::new(theme)` and `TabLook` in `src/renderer/tab_style.rs` (see Tab Style)
+- markers: a round dot on the right for output (`palette[1]`) and bell (`palette[3]`); a failed command paints the row's left edge `palette[1]`
+- `App::tab_h()` is 0 and `App::side_w()` is the sidebar width in this mode; every `Layout` carries the width as `Layout.left`, so `rects_scaled` / `separators_scaled` / `separator_at_pixel_scaled` start the panes at `x = left`
+- construct layouts with `.with_left(self.side_w())`; `App::relayout_tabs()` re-applies the inset to all tabs and resizes the panes (window resize, scale change, config change)
+- `Renderer.tab_position` is mirrored from the config each frame; `draw()` calls `draw_side_tabs` (`src/renderer/side_tabs.rs`) instead of `draw_tab_bar`
+- `TabBarLayout` spans run along the bar (x on top, y in the sidebar); `handle_tab_bar_mouse` passes the matching coordinate to `hit`, and `ui::tabs::over_tab_bar` decides whether the pointer is over the tabs
+- rows that do not fit scroll at whole-tab granularity (`visible_tab_window` over row heights) with `↑` / `↓` rows; they map to `ScrollLeft` / `ScrollRight`
 
 ## Pane Zoom (implemented)
 
@@ -319,7 +365,7 @@ pub struct ResolvedTheme {
     pub search_match:   Color,   // search highlight bg
     pub search_current: Color,   // current match bg
     pub scrollbar:      Color,   // scrollbar thumb at live view
-    pub badge:          Color,   // active tab badge
+    pub badge:          Color,   // active tab accent
     pub separator:      Color,   // pane + bar separator line
 }
 ```
@@ -334,13 +380,19 @@ themes_dir() -> PathBuf                     // ~/.config/mmterm/themes/
 ```
 
 Color sources in the renderer:
-- Tab bar badge (active): `theme.badge`
-- Tab bar badge (inactive): dimmed `theme.background`
+- Active tab accent (line under the tab, bar in the sidebar, tab number): `theme.badge`
+- Tab bar / sidebar backgrounds and dim text: `TabColors` mixes of `theme.background` and `theme.foreground`
 - Tab bar / status bar separator: `theme.separator`
 - Mode badges (NORMAL/INSERT/VISUAL/SEARCH): `theme.palette[4/2/5/3]`
 - Scrollbar thumb (scrolled / live): `theme.palette[4]` / `theme.scrollbar`
 - Hyperlink underline: `theme.palette[4]`
-- Tab markers (`ui::tabs::TabMark`, inactive tabs only): activity square and failed-command line `theme.palette[1]`, bell square `theme.palette[3]`; REC badge `theme.palette[1]`
+- Tab markers (`ui::tabs::TabMark`, inactive tabs only): activity dot and failed-command line `theme.palette[1]`, bell dot `theme.palette[3]`; REC badge `theme.palette[1]`
+
+Changing the theme at runtime:
+- always go through `App::show_theme(name)` (apply, preview, cancel, scope restore) — it loads the theme, points `App.theme_watch` at its file and calls `reseed_pane_palettes()`
+- `Cell` stores resolved RGB, not palette indices, so `reseed_pane_palettes()` calls `Grid::retheme(&GridColors)`, which maps old default fg/bg and old `palette[i]` to the new ones across cells, scrollback, pen, DECSC and the saved primary screen; colors the old theme did not define are untouched
+- `about_to_wait` calls `reload_theme_if_changed()`; `ThemeWatch::changed` stats the file at most every 500 ms
+- `load_theme` fails on a color that is not `#rrggbb` (never use the lenient `config::parse_hex` for theme fields)
 
 Adding a new theme-driven color: add the field to `ResolvedTheme`,
 add it to `ThemeFile` (optional), provide a palette-derived default in

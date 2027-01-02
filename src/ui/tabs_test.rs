@@ -662,3 +662,102 @@ fn new_tab_opens_right_after_the_active_one() {
     assert_eq!(new_tab_index(1, 4), 2); // in the middle, not at the end
     assert_eq!(new_tab_index(3, 4), 4); // after the last one
 }
+
+// ── tab position ──────────────────────────────────────────────────────────────
+
+#[test]
+fn tab_position_reads_left_and_falls_back_to_top() {
+    assert_eq!(tab_position_from_str("left"), TabPosition::Left);
+    assert_eq!(tab_position_from_str("top"), TabPosition::Top);
+    assert_eq!(tab_position_from_str(""), TabPosition::Top);
+    assert_eq!(tab_position_from_str("Left"), TabPosition::Top);
+    assert_eq!(tab_position_from_str("bottom"), TabPosition::Top);
+}
+
+#[test]
+fn over_tab_bar_on_top_is_the_strip_along_the_top_edge() {
+    let over = |x, y| over_tab_bar(TabPosition::Top, 22, 578, x, y);
+    assert!(over(0.0, 0.0));
+    assert!(over(790.0, 21.9));
+    assert!(!over(10.0, 22.0));
+    assert!(!over(10.0, 300.0));
+    assert!(!over(10.0, -1.0));
+}
+
+#[test]
+fn over_tab_bar_on_the_left_is_the_sidebar_above_the_status_bar() {
+    let over = |x, y| over_tab_bar(TabPosition::Left, 180, 578, x, y);
+    assert!(over(0.0, 0.0));
+    assert!(over(179.9, 577.9));
+    // Right of the sidebar: a pane, even at the very top of the window.
+    assert!(!over(180.0, 5.0));
+    // Below the sidebar: the status bar.
+    assert!(!over(10.0, 578.0));
+    assert!(!over(-1.0, 10.0));
+}
+
+// ── sidebar rows ──────────────────────────────────────────────────────────────
+
+#[test]
+fn side_tab_name_drops_the_number_prefix() {
+    assert_eq!(side_tab_name(0, " 1: mmterm "), "mmterm");
+    assert_eq!(side_tab_name(11, " 12: api server "), "api server");
+    // The label tab_label builds for a named tab round-trips.
+    let label = tab_label(2, Some("logs"), None, false, None);
+    assert_eq!(side_tab_name(2, &label), "logs");
+}
+
+#[test]
+fn side_tab_name_is_empty_for_a_tab_with_only_a_number() {
+    assert_eq!(side_tab_name(4, " 5 "), "");
+    let label = tab_label(4, None, None, false, None);
+    assert_eq!(side_tab_name(4, &label), "");
+}
+
+#[test]
+fn side_tab_name_keeps_a_label_that_is_not_numbered() {
+    // The rename prompt.
+    let label = tab_label(0, Some("old"), None, true, Some("new na"));
+    assert_eq!(side_tab_name(0, &label), "new na|");
+    // Another tab's number is not this tab's prefix.
+    assert_eq!(side_tab_name(0, " 2: two "), "2: two");
+    // A name that merely starts with the number.
+    assert_eq!(side_tab_name(0, " 1st "), "1st");
+    assert_eq!(side_tab_name(0, ""), "");
+}
+
+#[test]
+fn hovered_tab_is_the_tab_under_the_pointer() {
+    assert_eq!(hovered_tab(true, TabBarHit::Tab(3)), Some(3));
+    // Pointer elsewhere, or over something that is not a tab.
+    assert_eq!(hovered_tab(false, TabBarHit::Tab(3)), None);
+    assert_eq!(hovered_tab(true, TabBarHit::Empty), None);
+    assert_eq!(hovered_tab(true, TabBarHit::ScrollLeft), None);
+    assert_eq!(hovered_tab(true, TabBarHit::ScrollRight), None);
+}
+
+#[test]
+fn split_tab_label_separates_the_number_from_the_name() {
+    assert_eq!(split_tab_label(1, " 2: two "), (" 2:", " two "));
+    assert_eq!(split_tab_label(11, " 12: a: b "), (" 12:", " a: b "));
+    // Only the number: all of it is the number.
+    assert_eq!(split_tab_label(2, " 3 "), (" 3 ", ""));
+    // The rename prompt, or a label that is not `tab_label`'s: all name.
+    assert_eq!(split_tab_label(0, " new-name| "), ("", " new-name| "));
+    assert_eq!(split_tab_label(0, " 2: two "), ("", " 2: two "));
+    assert_eq!(split_tab_label(0, " 1st "), ("", " 1st "));
+    assert_eq!(split_tab_label(0, ""), ("", ""));
+    // Wide characters in the name are left alone.
+    assert_eq!(split_tab_label(0, " 1: 日本 "), (" 1:", " 日本 "));
+}
+
+#[test]
+fn split_tab_label_round_trips_what_tab_label_builds() {
+    for (index, name) in [(0, Some("one")), (9, Some("ten")), (4, None)] {
+        let label = tab_label(index, name, None, false, None);
+        let (head, tail) = split_tab_label(index, &label);
+        assert_eq!(format!("{head}{tail}"), label);
+        assert!(head.contains(&(index + 1).to_string()));
+        assert!(!tail.contains(&(index + 1).to_string()));
+    }
+}
