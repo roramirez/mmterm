@@ -9,6 +9,8 @@ use winit::window::CursorIcon;
 use crate::config::Config;
 use crate::config::tui_config::ConfigAction;
 use crate::input::keybindings::Action;
+use crate::input::keybindings::{command_modifier_held, repeats_with_count};
+use crate::input::motion_keys::KeyOutcome;
 use crate::input::mouse::{WheelContext, WheelTarget, encode_alt_scroll, wheel_target};
 use crate::input::{InputMode, handle_ctrl_w, handle_key, handle_key_passthrough};
 use crate::search;
@@ -561,15 +563,43 @@ impl App {
             return;
         }
 
-        let action = handle_key(
-            &event,
-            &self.modifiers,
-            self.state.mode(),
-            grid_cols,
-            grid_rows,
-            app_cursor,
-        );
-        self.execute_action(action, event_loop);
+        let repeat = match self.feed_motion_key(&event) {
+            KeyOutcome::Consumed => return,
+            KeyOutcome::Act(action) => {
+                self.execute_action(action, event_loop);
+                return;
+            }
+            KeyOutcome::Pass(n) => n,
+        };
+        // A count (`5j`) presses the key again while it keeps producing a motion.
+        for _ in 0..repeat.max(1) {
+            let action = handle_key(
+                &event,
+                &self.modifiers,
+                self.state.mode(),
+                grid_cols,
+                grid_rows,
+                app_cursor,
+            );
+            let again = repeats_with_count(&action, self.state.mode());
+            self.execute_action(action, event_loop);
+            if !again || self.state.tabs.is_empty() {
+                break;
+            }
+        }
+    }
+
+    /// Offer a key press to the multi-key motions of Normal and Visual mode
+    /// (counts, `gg`, `f<char>`).
+    fn feed_motion_key(&mut self, event: &winit::event::KeyEvent) -> KeyOutcome {
+        if event.state != ElementState::Pressed {
+            return KeyOutcome::Pass(1);
+        }
+        let modified = command_modifier_held(event, &self.modifiers);
+        let mode = self.state.mode().clone();
+        self.state
+            .motion_input
+            .feed(&event.logical_key, modified, &mode)
     }
 
     fn try_dispatch_mode_key(

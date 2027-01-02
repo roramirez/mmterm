@@ -1213,35 +1213,417 @@ fn visual_dollar_jumps_to_last_col() {
 }
 
 #[test]
-fn visual_g_jumps_to_row_zero() {
+fn visual_g_alone_does_nothing() {
+    // `g` is the first key of `gg`, handled by `MotionInput`.
     let mode = visual_at(0, 0, 5, 10);
-    let (_, row) = vis_col_row(handle_key_inner(
-        &char_key("g"),
-        false,
-        false,
-        false,
-        &mode,
-        80,
-        24,
-        false,
+    assert!(matches!(
+        handle_key_inner(&char_key("g"), false, false, false, &mode, 80, 24, false),
+        Action::None
     ));
-    assert_eq!(row, 0);
 }
 
 #[test]
-fn visual_capital_g_jumps_to_last_row() {
+fn visual_capital_g_goes_to_the_bottom() {
     let mode = visual_at(0, 0, 5, 0);
+    assert!(matches!(
+        handle_key_inner(&char_key("G"), false, true, false, &mode, 80, 24, false),
+        Action::VisualBottom
+    ));
+}
+
+#[test]
+fn normal_capital_g_scrolls_to_the_bottom() {
+    assert!(matches!(
+        handle_key_inner(&char_key("G"), false, true, false, &normal(), 80, 24, false),
+        Action::ScrollToBottom
+    ));
+    assert!(matches!(
+        handle_key_inner(
+            &char_key("g"),
+            false,
+            false,
+            false,
+            &normal(),
+            80,
+            24,
+            false
+        ),
+        Action::None
+    ));
+}
+
+#[test]
+fn capital_g_is_typed_in_insert_mode() {
+    assert!(matches!(
+        handle_key_inner(&char_key("G"), false, true, false, &insert(), 80, 24, false),
+        Action::SendToPty(b) if b == b"G"
+    ));
+}
+
+// ── H / M / L ────────────────────────────────────────────────────────────────
+
+#[test]
+fn visual_h_m_l_jump_to_top_middle_and_bottom_of_the_viewport() {
+    let mode = visual_at(2, 3, 5, 10);
+    for (key, want) in [("H", 0), ("M", 11), ("L", 23)] {
+        let (col, row) = vis_col_row(handle_key_inner(
+            &char_key(key),
+            false,
+            true,
+            false,
+            &mode,
+            80,
+            24,
+            false,
+        ));
+        assert_eq!((col, row), (5, want), "{key}");
+    }
+}
+
+#[test]
+fn visual_h_m_l_keep_anchor_and_linewise() {
+    let mode = InputMode::Visual {
+        start_col: 2,
+        start_row: 40,
+        cur_col: 5,
+        cur_row: 10,
+        anchored: true,
+        linewise: true,
+    };
+    for key in ["H", "M", "L"] {
+        let a = handle_key_inner(&char_key(key), false, true, false, &mode, 80, 24, false);
+        assert!(
+            matches!(
+                a,
+                Action::SetMode(InputMode::Visual {
+                    start_col: 2,
+                    start_row: 40,
+                    cur_col: 5,
+                    anchored: true,
+                    linewise: true,
+                    ..
+                })
+            ),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn visual_m_on_tiny_viewports() {
+    let mode = visual_at(0, 0, 0, 0);
+    for (rows, want) in [(1, 0), (2, 0), (3, 1), (0, 0)] {
+        let (_, row) = vis_col_row(handle_key_inner(
+            &char_key("M"),
+            false,
+            true,
+            false,
+            &mode,
+            80,
+            rows,
+            false,
+        ));
+        assert_eq!(row, want, "rows = {rows}");
+    }
+}
+
+#[test]
+fn h_m_l_do_nothing_in_normal_and_are_typed_in_insert() {
+    for key in ["H", "M", "L", "^"] {
+        assert!(
+            matches!(
+                handle_key_inner(&char_key(key), false, true, false, &normal(), 80, 24, false),
+                Action::None
+            ),
+            "{key}"
+        );
+        assert!(
+            matches!(
+                handle_key_inner(&char_key(key), false, true, false, &insert(), 80, 24, false),
+                Action::SendToPty(b) if b == key.as_bytes()
+            ),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn visual_caret_moves_to_first_non_blank() {
+    for shift in [false, true] {
+        assert!(matches!(
+            handle_key_inner(
+                &char_key("^"),
+                false,
+                shift,
+                false,
+                &visual(),
+                80,
+                24,
+                false
+            ),
+            Action::VisualFirstNonBlank
+        ));
+    }
+}
+
+#[test]
+fn ctrl_shift_l_in_visual_still_toggles_the_log() {
+    assert!(matches!(
+        handle_key_inner(&char_key("L"), true, true, false, &visual(), 80, 24, false),
+        Action::ToggleLog
+    ));
+}
+
+#[test]
+fn alt_with_motion_letters_behaves_like_the_plain_key() {
+    // Alt is not consumed for character keys in Visual mode, as for every
+    // other Visual binding.
+    let mode = visual_at(0, 0, 5, 10);
     let (_, row) = vis_col_row(handle_key_inner(
-        &char_key("G"),
+        &char_key("L"),
         false,
-        false,
-        false,
+        true,
+        true,
         &mode,
         80,
         24,
         false,
     ));
     assert_eq!(row, 23);
+    assert!(matches!(
+        handle_key_inner(&char_key("G"), false, true, true, &mode, 80, 24, false),
+        Action::VisualBottom
+    ));
+    assert!(matches!(
+        handle_key_inner(&char_key("^"), false, true, true, &mode, 80, 24, false),
+        Action::VisualFirstNonBlank
+    ));
+}
+
+// ── Ctrl+U / Ctrl+D / Ctrl+F ─────────────────────────────────────────────────
+
+fn ctrl_key(key: &str, mode: &InputMode, rows: usize) -> Action {
+    handle_key_with_cmd(
+        &char_key(key),
+        true,
+        false,
+        false,
+        false,
+        mode,
+        80,
+        rows,
+        false,
+    )
+}
+
+#[test]
+fn ctrl_u_d_scroll_half_a_page_in_normal() {
+    assert!(matches!(ctrl_key("u", &normal(), 24), Action::ScrollUp(12)));
+    assert!(matches!(
+        ctrl_key("d", &normal(), 24),
+        Action::ScrollDown(12)
+    ));
+    assert!(matches!(
+        ctrl_key("f", &normal(), 24),
+        Action::ScrollDown(24)
+    ));
+}
+
+#[test]
+fn ctrl_u_d_f_move_the_cursor_in_visual() {
+    let mode = visual_anchored();
+    assert!(matches!(
+        ctrl_key("u", &mode, 24),
+        Action::VisualScrollUp(12)
+    ));
+    assert!(matches!(
+        ctrl_key("d", &mode, 24),
+        Action::VisualScrollDown(12)
+    ));
+    assert!(matches!(
+        ctrl_key("f", &mode, 24),
+        Action::VisualScrollDown(24)
+    ));
+}
+
+#[test]
+fn page_keys_accept_the_control_character_and_upper_case() {
+    assert!(matches!(
+        ctrl_key("\u{15}", &normal(), 24),
+        Action::ScrollUp(12)
+    ));
+    assert!(matches!(
+        ctrl_key("\u{4}", &normal(), 24),
+        Action::ScrollDown(12)
+    ));
+    assert!(matches!(
+        ctrl_key("\u{6}", &normal(), 24),
+        Action::ScrollDown(24)
+    ));
+    assert!(matches!(ctrl_key("U", &normal(), 24), Action::ScrollUp(12)));
+}
+
+#[test]
+fn half_a_page_is_at_least_one_line() {
+    assert!(matches!(ctrl_key("u", &normal(), 1), Action::ScrollUp(1)));
+    assert!(matches!(ctrl_key("d", &normal(), 0), Action::ScrollDown(1)));
+    assert!(matches!(ctrl_key("f", &normal(), 0), Action::ScrollDown(1)));
+    assert!(matches!(ctrl_key("u", &normal(), 25), Action::ScrollUp(12)));
+}
+
+#[test]
+fn ctrl_u_d_f_are_sent_to_the_shell_in_insert() {
+    assert!(matches!(ctrl_key("u", &insert(), 24), Action::SendToPty(b) if b == [0x15]));
+    assert!(matches!(ctrl_key("d", &insert(), 24), Action::SendToPty(b) if b == [0x04]));
+    assert!(matches!(ctrl_key("f", &insert(), 24), Action::SendToPty(b) if b == [0x06]));
+}
+
+#[test]
+fn ctrl_b_still_toggles_passthrough_in_every_mode() {
+    for mode in [insert(), normal(), visual(), visual_anchored()] {
+        assert!(matches!(
+            ctrl_key("b", &mode, 24),
+            Action::TogglePassthrough
+        ));
+    }
+}
+
+#[test]
+fn page_keys_need_ctrl_alone() {
+    for mode in [normal(), visual()] {
+        for key in ["u", "d", "f"] {
+            let page = |a: &Action| {
+                matches!(
+                    a,
+                    Action::ScrollUp(_)
+                        | Action::ScrollDown(_)
+                        | Action::VisualScrollUp(_)
+                        | Action::VisualScrollDown(_)
+                )
+            };
+            // (ctrl, shift, alt, cmd)
+            for (ctrl, shift, alt, cmd) in [
+                (false, false, false, false),
+                (true, true, false, false),
+                (true, false, true, false),
+                (false, false, true, false),
+                (false, true, false, false),
+                (false, false, false, true),
+                (true, false, false, true),
+            ] {
+                let a = handle_key_with_cmd(
+                    &char_key(key),
+                    ctrl,
+                    shift,
+                    alt,
+                    cmd,
+                    &mode,
+                    80,
+                    24,
+                    false,
+                );
+                assert!(
+                    !page(&a),
+                    "{key} ctrl={ctrl} shift={shift} alt={alt} cmd={cmd}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn page_action_is_none_in_the_prompt_modes() {
+    let modes = [
+        InputMode::Insert,
+        InputMode::RenameTab { buf: String::new() },
+        InputMode::Search {
+            query: String::new(),
+            history_pos: None,
+        },
+        InputMode::CommandPalette {
+            query: String::new(),
+            selected: 0,
+        },
+        InputMode::QuitSave,
+        InputMode::Screenshot {
+            cx: 0,
+            cy: 0,
+            half_w: 1,
+            half_h: 1,
+        },
+    ];
+    for mode in modes {
+        for key in ["u", "d", "f"] {
+            assert!(page_action(&char_key(key), &mode, 24).is_none());
+        }
+    }
+    assert!(page_action(&named(NamedKey::PageUp), &normal(), 24).is_none());
+    assert!(page_action(&char_key("b"), &normal(), 24).is_none());
+}
+
+// ── repeats_with_count ───────────────────────────────────────────────────────
+
+#[test]
+fn motions_repeat_with_a_count() {
+    for mode in [normal(), visual()] {
+        for a in [
+            Action::ScrollUp(3),
+            Action::ScrollDown(3),
+            Action::SearchNext,
+            Action::SearchPrev,
+            Action::VisualBoundaryUp(1),
+            Action::VisualBoundaryDown(1),
+            Action::VisualScrollUp(12),
+            Action::VisualScrollDown(12),
+            Action::VisualWordForward,
+            Action::VisualWordBackward,
+            Action::VisualWordEnd,
+        ] {
+            assert!(repeats_with_count(&a, &mode));
+        }
+    }
+}
+
+#[test]
+fn a_cursor_move_repeats_but_entering_visual_does_not() {
+    let moved = || Action::SetMode(visual_at(0, 0, 1, 1));
+    assert!(repeats_with_count(&moved(), &visual()));
+    assert!(!repeats_with_count(&moved(), &normal()));
+    assert!(!repeats_with_count(&moved(), &insert()));
+}
+
+#[test]
+fn commands_do_not_repeat_with_a_count() {
+    for mode in [normal(), visual()] {
+        for a in [
+            Action::SetMode(InputMode::Insert),
+            Action::SetMode(InputMode::Normal),
+            Action::SendToPty(vec![b'q']),
+            Action::Copy,
+            Action::Paste,
+            Action::ClosePane,
+            Action::CloseTab,
+            Action::NewTab,
+            Action::NextTab,
+            Action::GoToTab(2),
+            Action::VisualAnchor,
+            Action::VisualLineAnchor,
+            Action::VisualSwapAnchor,
+            Action::VisualYankLine,
+            Action::VisualTop,
+            Action::VisualBottom,
+            Action::VisualFirstNonBlank,
+            Action::ScrollToTop,
+            Action::ScrollToBottom,
+            Action::SearchOpen,
+            Action::IncreaseFontSize,
+            Action::SplitH,
+            Action::Quit,
+            Action::None,
+        ] {
+            assert!(!repeats_with_count(&a, &mode));
+        }
+    }
 }
 
 #[test]
@@ -3003,7 +3385,7 @@ fn lowercase_v_in_visual_returns_charwise_anchor() {
 #[test]
 fn visual_line_motions_preserve_linewise() {
     let mode = visual_line_at(3, 2);
-    for k in ["h", "l", "j", "k", "0", "$", "g", "G"] {
+    for k in ["h", "l", "j", "k", "0", "$", "H", "M", "L"] {
         let a = handle_key_inner(&char_key(k), false, false, false, &mode, 80, 24, false);
         assert!(vis_linewise(a), "{k} lost the linewise flag");
     }

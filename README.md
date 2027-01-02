@@ -339,8 +339,12 @@ visual_bell = true   # default: false
 | `V` | Enter Visual LINE mode (linewise selection) |
 | `i` / `Escape` | Return to Insert mode |
 | `j` / `k` | Scroll down / up |
+| `Ctrl+U` / `Ctrl+D` | Scroll half a page up / down |
+| `Ctrl+F` | Scroll a page down (`PageUp` / `PageDown` scroll a page either way) |
+| `gg` / `G` | Top of the scrollback / back to the live screen |
 | `/` | Open search |
 | `n` / `N` | Next / previous search match |
+| _count_ | A number typed first repeats the motion: `5j`, `3n`, `2` then `Ctrl+U` |
 
 ### Visual Mode
 
@@ -352,14 +356,23 @@ Navigate freely to position the cursor, press `v` to set the selection anchor, t
 |---|---|
 | `h/j/k/l` or arrows | Move cursor (scrolls viewport at boundaries) |
 | `w` / `b` / `e` | Forward word / backward word / end of word |
-| `0` / `$` | Start / end of line |
-| `g` / `G` | Top / bottom of viewport |
+| `0` / `$` / `^` | Start of line / end of line / first non-blank character |
+| `f<char>` / `F<char>` | Jump to the next / previous `<char>` on the line |
+| `t<char>` / `T<char>` | Jump to just before the next / just after the previous `<char>` on the line |
+| `;` / `,` | Repeat the last `f`/`t`/`F`/`T` in the same / opposite direction |
+| `H` / `M` / `L` | Top / middle / bottom row of the viewport |
+| `gg` / `G` | Top of the scrollback / bottom of the live screen |
+| `Ctrl+U` / `Ctrl+D` | Half a page up / down |
+| `Ctrl+F` | A page down (`PageUp` / `PageDown` move a page either way) |
+| _count_ | A number typed first repeats the motion: `5j`, `3w`, `2fx`, `4;` |
 | `v` | Set selection anchor at cursor (starts highlighting; returns to charwise) |
 | `V` | Visual LINE: anchor a whole-line selection at the cursor |
 | `o` | Swap anchor and cursor |
 | `y` / `Ctrl+C` | Copy selection and exit (`Ctrl+C` copies only with an active selection; otherwise it sends SIGINT) |
 | `Y` | Yank (copy) the entire line at cursor |
 | `q` / `Escape` | Exit to Insert mode |
+
+The character searches stay on the cursor's line and do nothing when the character is not there. A count, a lone `g` or a pending `f` is cancelled with `Escape` without leaving the mode. `Ctrl+B` is not a page key: it toggles passthrough in every mode.
 
 ### Clipboard
 

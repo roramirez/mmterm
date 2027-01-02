@@ -1,7 +1,9 @@
 pub mod drop;
 pub mod keybindings;
+pub mod line_motion;
 mod mode;
 pub mod motion;
+pub mod motion_keys;
 pub mod mouse;
 pub mod mouse_ops;
 pub use keybindings::{handle_ctrl_w, handle_key, handle_key_passthrough};

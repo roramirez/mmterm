@@ -47,3 +47,57 @@ pub enum InputMode {
         name: String,
     },
 }
+
+impl InputMode {
+    /// The Visual mode after its cursor moved `n` lines up or down through
+    /// the text, of which the viewport scrolled `scrolled` (it stops at either
+    /// end of the scrollback). The cursor keeps its viewport row for the lines
+    /// that scrolled and walks towards the edge of a `grid_rows`-high viewport
+    /// for the rest; the anchor follows the text. Every other field, and
+    /// every other mode, is returned unchanged.
+    pub fn visual_moved_lines(
+        &self,
+        up: bool,
+        n: usize,
+        scrolled: usize,
+        grid_rows: usize,
+    ) -> Self {
+        let InputMode::Visual {
+            start_col,
+            start_row,
+            cur_col,
+            cur_row,
+            anchored,
+            linewise,
+        } = *self
+        else {
+            return self.clone();
+        };
+        let rest = n.saturating_sub(scrolled);
+        let (start_row, cur_row) = if up {
+            (
+                start_row.saturating_add(scrolled),
+                cur_row.saturating_sub(rest),
+            )
+        } else {
+            (
+                start_row.saturating_sub(scrolled),
+                cur_row
+                    .saturating_add(rest)
+                    .min(grid_rows.saturating_sub(1)),
+            )
+        };
+        InputMode::Visual {
+            start_col,
+            start_row,
+            cur_col,
+            cur_row,
+            anchored,
+            linewise,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "mode_test.rs"]
+mod tests;
