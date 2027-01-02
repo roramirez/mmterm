@@ -2048,3 +2048,25 @@ fn visual_swap_anchor_preserves_linewise() {
     s.dispatch_action(Action::VisualSwapAnchor);
     assert!(matches!(s.mode(), InputMode::Visual { linewise: true, .. }));
 }
+
+// ── scrollbar ───────────────────────────────────────────────────────────────
+
+#[test]
+fn no_scrollbar_press_or_drag_at_startup() {
+    let s = make_state();
+    assert!(s.scrollbar_drag.is_none());
+    assert!(s.scrollbar_press.is_none());
+}
+
+#[test]
+fn scroll_pane_to_without_tabs_does_nothing() {
+    let mut s = make_state();
+    assert!(!s.scroll_pane_to(0, 10));
+}
+
+#[test]
+fn scroll_pane_to_an_unknown_pane_does_nothing() {
+    let mut s = make_state_with_tabs(1);
+    assert!(!s.scroll_pane_to(999, 10));
+    assert!(matches!(s.mode(), InputMode::Insert));
+}

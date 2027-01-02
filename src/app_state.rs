@@ -122,6 +122,11 @@ pub struct AppState {
     pub swallow_next_tab: bool,
     pub theme: ResolvedTheme,
     pub drag_separator: Option<SeparatorHandle>,
+    /// A pane's scrollbar thumb is being dragged.
+    pub scrollbar_drag: Option<crate::ui::scrollbar::Drag>,
+    /// The button whose press a scrollbar took: its release is consumed too,
+    /// so the application never sees half of a click.
+    pub scrollbar_press: Option<winit::event::MouseButton>,
     /// A newer version is available (drives the status-bar badge).
     pub available_update: Option<crate::update::Version>,
     /// An update was self-applied this session (Linux) — drives the "restart" badge.
@@ -186,6 +191,8 @@ impl AppState {
             theme,
             config,
             drag_separator: None,
+            scrollbar_drag: None,
+            scrollbar_press: None,
             available_update: None,
             update_applied: None,
         }
@@ -693,6 +700,30 @@ impl AppState {
         } else {
             self.do_scroll_down(n);
         }
+    }
+
+    /// Scroll pane `pane_id` of the active tab to `offset` lines back (clamped
+    /// to its scrollback), as the scrollbar does. The pane need not be the
+    /// active one; when it is, a Visual selection follows the content.
+    /// Returns whether the offset changed.
+    pub(crate) fn scroll_pane_to(&mut self, pane_id: usize, offset: usize) -> bool {
+        if self.tabs.is_empty() {
+            return false;
+        }
+        let is_active = self.tab().active == pane_id;
+        let Some(entry) = self.tab_mut().panes.get_mut(&pane_id) else {
+            return false;
+        };
+        let old = entry.pane.scroll_offset;
+        entry.pane.scroll_to(offset);
+        let new = entry.pane.scroll_offset;
+        if is_active && new > old {
+            let grid_rows = self.active_grid_rows();
+            self.adjust_visual_scroll_up(new - old, grid_rows);
+        } else if is_active && new < old {
+            self.adjust_visual_scroll_down(old - new);
+        }
+        new != old
     }
 
     fn do_scroll_top(&mut self) {

@@ -42,6 +42,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/ui/command_palette.rs` | static command palette entries plus one row per open tab (`PaletteItem`, `items`); filter and action dispatch |
 | `src/ui/statusbar.rs` | right-side status bar template resolution (`%pwd`, `%date`) |
 | `src/ui/tabs.rs` | tab index arithmetic (next/prev/move/close) |
+| `src/ui/scrollbar.rs` | pane scrollbar geometry shared by drawing and mouse: `Bar`, `Thumb`, `Hit`, `Drag`, `takes_press` |
 | `src/renderer/views.rs` | `collect_pane_views`, `build_tab_titles` — pane view assembly |
 | `src/renderer/render_ops.rs` | `impl App` — `redraw()`, focus, frame orchestration |
 | `src/renderer/screenshot.rs` | screenshot save to PNG |
@@ -103,6 +104,18 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - the edge is a line under the tab on the top bar (`TAB_LINE`) and a bar on the row's left edge in the sidebar; the dot is round (`fill_circle`, `MARK_DOT`)
 - top bar: `ui::tabs::split_tab_label` splits `tab_label`'s `" N: name "` so the number is drawn dim (accent when active) and the name in its own color; tab width is unchanged by a marker
 - `Renderer.hovered_tab` is the tab under the pointer in either layout; `App::update_hovered_tab` (in `src/app_event.rs`) sets it on `CursorMoved`, `CursorLeft` clears it
+
+## Scrollbar Mouse (implemented)
+
+- `ui::scrollbar::Bar { rect, rows, sb_len }` is the single source of the scrollbar geometry; all of it is pure
+- `Bar::thumb(scroll_offset, thumb_w, min_h) -> Option<Thumb>` is what `draw_scrollbar` (`src/renderer/draw_fns.rs`) fills and what the mouse hit-tests; `None` without scrollback (so also in the alternate screen, whose scrollback is empty)
+- `Bar::hit(&thumb, hit_w, px, py) -> Option<Hit>` (`Thumb` / `Above` / `Below`) over the rightmost `HIT_W` logical px of the pane; `Bar::drag_offset(start_offset, dy)` and `Bar::page_offset(hit, offset)` give the new scroll offset, clamped to `0..=sb_len`
+- `App::pane_scrollbar(pane_id)` / `App::scrollbar_at_pixel` (in `src/input/mouse_ops.rs`) build the `Bar` from the rect the pane is drawn in (`visible_pane_rects`: layout rects, or `renderer::views::zoomed_pane_rect` while zoomed)
+- `App::handle_scrollbar_mouse` (in `src/app_event.rs`) runs in `handle_mouse_input` after the tab bar and before everything else: a press it takes is never forwarded to the PTY, never selects and never pastes; `AppState.scrollbar_press` remembers the button so its release is consumed too
+- `AppState.scrollbar_drag: Option<Drag>` while the thumb is held; `handle_cursor_moved` routes moves to `move_scrollbar_drag` and returns
+- `AppState::scroll_pane_to(pane_id, offset)` scrolls any pane of the active tab without focusing it (`Pane::scroll_to` clamps); for the active pane it shifts a Visual selection like `ScrollUp` / `ScrollDown`
+- `scrollbar::takes_press(hit, on_separator)`: inside a separator's grab zone only the thumb takes the press
+- ignored while `AppState::tab_bar_mouse_blocked()`
 
 ## Alternate Scroll (implemented)
 

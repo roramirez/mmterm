@@ -13,6 +13,7 @@ Renders entirely via a CPU pixel buffer — no GPU, no OpenGL, no Vulkan.
 - **Modal input** — Insert, Normal, Visual, and Search modes (vim-style)
 - **Split panes** — binary-tree layout, horizontal and vertical splits; drag separators or use `Ctrl+Shift+Arrow` to resize
 - **Multi-tab** — independent pane trees and font metrics per tab; the tab bar takes the mouse: click to switch, double-click to rename, middle-click to close, wheel to walk through tabs
+- **Scrollbar** — each pane with scrollback shows a thumb on its right edge; drag it to scroll, or click above or below it to move one page, in any pane without changing focus
 - **Scrollback search** — live match highlighting across 10 000-line buffer; history navigable with ↑/↓, persisted to `~/.config/mmterm/search_history`
 - **Themes** — 11 built-in themes (including `ereader`, a warm parchment/sepia theme for long sessions, and `totoro`, a Studio Ghibli–inspired forest-night theme); custom themes via `~/.config/mmterm/themes/`; each named scope remembers its own theme independently of the global config
 - **OSC 8 hyperlinks** — clickable URLs rendered in the terminal; hovering a link shows its full URL in the status bar; inside apps that grab the mouse (vim, tmux, Claude Code) hold `Shift` to click links and select text

@@ -23,6 +23,16 @@ fn search_args(
     }
 }
 
+/// The rect a zoomed pane is drawn in: the whole pane area of the window.
+pub fn zoomed_pane_rect(left: u32, w: u32, h: u32, tab_h: u32, status_h: u32) -> [u32; 4] {
+    [
+        left,
+        tab_h,
+        w.saturating_sub(left),
+        h.saturating_sub(tab_h + status_h),
+    ]
+}
+
 /// Acquire read guards for all panes in the active tab.
 /// Only used in tests; in production, callers clone Arcs first so guards are
 /// independent of the AppState borrow.
@@ -76,12 +86,7 @@ pub fn collect_pane_views<'a>(
         let (sm, sc) = search_args(true, has_search, search_matches, search_current_val);
         vec![PaneView {
             grid,
-            rect: [
-                tab.layout.left,
-                tab_h,
-                w.saturating_sub(tab.layout.left),
-                h.saturating_sub(tab_h + status_h),
-            ],
+            rect: zoomed_pane_rect(tab.layout.left, w, h, tab_h, status_h),
             scroll_offset: entry.pane.scroll_offset,
             is_active: true,
             show_cursor,

@@ -230,3 +230,14 @@ fn collect_pane_views_zoomed_stays_right_of_the_tab_sidebar() {
     assert_eq!(views.len(), 1);
     assert_eq!(views[0].rect, [180, 0, w - 180, h - STATUS_BAR_H]);
 }
+
+#[test]
+fn zoomed_pane_rect_is_the_whole_pane_area() {
+    assert_eq!(zoomed_pane_rect(0, 800, 600, 22, 22), [0, 22, 800, 556]);
+    assert_eq!(zoomed_pane_rect(180, 800, 600, 0, 22), [180, 0, 620, 578]);
+}
+
+#[test]
+fn zoomed_pane_rect_in_a_tiny_window_does_not_underflow() {
+    assert_eq!(zoomed_pane_rect(180, 100, 30, 22, 22), [180, 22, 0, 0]);
+}
