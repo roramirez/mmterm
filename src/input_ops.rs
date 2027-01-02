@@ -69,6 +69,7 @@ impl App {
                 AppEffect::QuitPending => self.request_redraw(),
                 AppEffect::ToggleFullscreen => self.do_toggle_fullscreen(),
                 AppEffect::NewTab => self.do_new_tab(),
+                AppEffect::NewWindow => self.do_new_window(),
                 AppEffect::ClosePane => self.do_close_pane(event_loop),
                 AppEffect::CloseTab => self.close_tab(event_loop),
                 AppEffect::SplitPane(dir) => self.do_split(dir),

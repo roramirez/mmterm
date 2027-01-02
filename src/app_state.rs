@@ -68,6 +68,7 @@ pub enum AppEffect {
     QuitPending,
     ToggleFullscreen,
     NewTab,
+    NewWindow,
     ClosePane,
     CloseTab,
     SplitPane(SplitDir),
@@ -101,6 +102,9 @@ pub struct AppState {
     /// Raw clipboard text awaiting a multi-line paste confirmation.
     pub pending_paste: Option<String>,
     pub config: Config,
+    /// False in a window opened with `--new-window`: it neither restores nor
+    /// saves the session, so it cannot overwrite the first window's.
+    pub uses_session: bool,
     pub config_panel: Option<ConfigPanel>,
     pub clipboard: Option<Clipboard>,
     pub mouse_pos: Option<(f64, f64)>,
@@ -185,6 +189,7 @@ impl AppState {
             swallow_next_tab: false,
             theme,
             config,
+            uses_session: true,
             drag_separator: None,
             available_update: None,
             update_applied: None,
@@ -192,6 +197,13 @@ impl AppState {
     }
 
     // ── Tab helpers ──────────────────────────────────────────────────────────
+
+    /// Whether this window restores the session at startup and offers to
+    /// save it on quit: the `general.restore_session` option, except in a
+    /// window opened with `--new-window`.
+    pub fn session_enabled(&self) -> bool {
+        self.uses_session && self.config.general.restore_session
+    }
 
     pub fn tab(&self) -> &TabState {
         &self.tabs[self.active_tab]
@@ -825,6 +837,7 @@ impl AppState {
 
             // ── Tab management ───────────────────────────────────────────────
             Action::NewTab => vec![AppEffect::NewTab],
+            Action::NewWindow => vec![AppEffect::NewWindow],
             Action::NextTab => {
                 self.next_tab();
                 vec![AppEffect::Redraw]
@@ -1126,7 +1139,7 @@ impl AppState {
         // Quit supersedes an open close-tab dialog (it can arrive from the
         // menu bar while that dialog is up); never show both at once.
         self.close_tab_pending = false;
-        if self.config.general.restore_session {
+        if self.session_enabled() {
             self.tab_mut().mode = crate::input::InputMode::QuitSave;
             return vec![AppEffect::Redraw];
         }

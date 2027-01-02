@@ -39,6 +39,9 @@ static ENTRIES: &[Entry] = &[
     ("Resize Pane Up", "ResizePaneUp", "Ctrl+Shift+↑", || {
         Action::ResizePaneUp
     }),
+    ("New Window", "NewWindow", "Ctrl+Shift+N", || {
+        Action::NewWindow
+    }),
     ("New Tab", "NewTab", "Ctrl+T", || Action::NewTab),
     ("Next Tab", "NextTab", "Ctrl+PgDn", || Action::NextTab),
     ("Previous Tab", "PrevTab", "Ctrl+PgUp", || Action::PrevTab),
@@ -234,6 +237,14 @@ mod tests {
     fn entry_action_returns_correct_variant() {
         let idx = filter("New Tab")[0];
         assert!(matches!(entry_action(idx), Action::NewTab));
+    }
+
+    #[test]
+    fn new_window_entry_runs_the_new_window_action() {
+        let found = filter("New Window");
+        assert_eq!(found.len(), 1);
+        assert_eq!(entry_code(found[0]), "NewWindow");
+        assert!(matches!(entry_action(found[0]), Action::NewWindow));
     }
 
     #[test]

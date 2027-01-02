@@ -28,6 +28,8 @@ pub enum Action {
     CtrlWPrefix,
     OpenConfig,
     NewTab,
+    /// Open another mmterm window (a new process) in the focused pane's directory.
+    NewWindow,
     NextTab,
     PrevTab,
     /// Switch to the tab that was in front before the current one.
@@ -170,6 +172,17 @@ pub(crate) fn handle_key_with_cmd(
     {
         return Action::GoToTab(index);
     }
+    // Cmd+N opens a window. Plain Ctrl+N stays with the shell (it is a
+    // line-editing key), so this is not part of the Ctrl table.
+    if cmd
+        && !ctrl
+        && !alt
+        && !shift
+        && let Key::Character(s) = key
+        && s.eq_ignore_ascii_case("n")
+    {
+        return Action::NewWindow;
+    }
     if cmd
         && !ctrl
         && !alt
@@ -308,6 +321,7 @@ fn ctrl_shift_char_action(s: &str) -> Option<Action> {
         "k" => Some(Action::ClearScrollback),
         "l" => Some(Action::ToggleLog),
         "p" => Some(Action::OpenCommandPalette),
+        "n" => Some(Action::NewWindow),
         _ => None,
     }
 }

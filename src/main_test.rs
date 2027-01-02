@@ -577,3 +577,29 @@ fn new_theme_message_names_the_theme_its_base_and_the_file() {
     assert!(text.contains("/cfg/themes/mine.toml"));
     assert!(text.contains("name = \"mine\""));
 }
+
+// ── new_window_requested tests ────────────────────────────────────────────────
+
+#[test]
+fn new_window_requested_absent() {
+    assert!(!new_window_requested(str_args(&["mmterm"])));
+    assert!(!new_window_requested(str_args(&[
+        "mmterm", "--scope", "work"
+    ])));
+    // Only the exact flag counts, not a value that happens to contain it.
+    assert!(!new_window_requested(str_args(&[
+        "mmterm",
+        "--new-windows"
+    ])));
+}
+
+#[test]
+fn new_window_requested_present() {
+    assert!(new_window_requested(str_args(&["mmterm", "--new-window"])));
+    assert!(new_window_requested(str_args(&[
+        "mmterm",
+        "--scope",
+        "work",
+        "--new-window"
+    ])));
+}

@@ -190,6 +190,10 @@ fn tags_resolve_to_the_matching_command() {
         Some(Action::NewTab)
     ));
     assert!(matches!(
+        action_for_tag(tag_of("New Window")),
+        Some(Action::NewWindow)
+    ));
+    assert!(matches!(
         action_for_tag(tag_of("Paste")),
         Some(Action::Paste)
     ));
@@ -278,4 +282,42 @@ fn queue_returns_commands_oldest_first_and_empties() {
 #[test]
 fn empty_queue_takes_nothing() {
     assert!(CommandQueue::new().take().is_empty());
+}
+
+// ── new window ────────────────────────────────────────────────────────────────
+
+#[test]
+fn new_window_is_in_the_shell_menu_with_cmd_n() {
+    let shell = menu_bar()
+        .into_iter()
+        .find(|m| m.title == "Shell")
+        .expect("Shell menu");
+    let found = shell.items.iter().any(|item| {
+        matches!(
+            item,
+            Item::Command {
+                title: "New Window",
+                key: "n",
+                shift: false,
+                ..
+            }
+        )
+    });
+    assert!(found);
+}
+
+#[test]
+fn new_window_follows_the_same_gating_as_other_commands() {
+    for mode in [insert(), InputMode::Normal, visual()] {
+        assert!(
+            command_allowed(&Action::NewWindow, &mode, false),
+            "{mode:?}"
+        );
+    }
+    assert!(!command_allowed(&Action::NewWindow, &insert(), true));
+    assert!(!command_allowed(
+        &Action::NewWindow,
+        &InputMode::QuitSave,
+        false
+    ));
 }

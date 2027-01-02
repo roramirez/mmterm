@@ -79,7 +79,7 @@ impl App {
     /// same `--scope` restores the tabs/panes/layout/cwds/theme. Unlike the
     /// interactive `Ctrl+Q` flow this never prompts — a shutdown must not block.
     pub(super) fn save_session_on_shutdown(&self) {
-        if !self.state.config.general.restore_session {
+        if !self.state.session_enabled() {
             return;
         }
         let s = self.build_saved_session();
