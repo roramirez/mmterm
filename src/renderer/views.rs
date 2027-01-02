@@ -76,7 +76,12 @@ pub fn collect_pane_views<'a>(
         let (sm, sc) = search_args(true, has_search, search_matches, search_current_val);
         vec![PaneView {
             grid,
-            rect: [0, tab_h, w, h.saturating_sub(tab_h + status_h)],
+            rect: [
+                tab.layout.left,
+                tab_h,
+                w.saturating_sub(tab.layout.left),
+                h.saturating_sub(tab_h + status_h),
+            ],
             scroll_offset: entry.pane.scroll_offset,
             is_active: true,
             show_cursor,

@@ -291,18 +291,49 @@ pub fn should_show_cursor(
     is_active && in_insert_mode && blink_visible && scroll_offset == 0
 }
 
-/// Where the tab bar drew its tabs and overflow chevrons last frame, as
-/// horizontal pixel spans `[x0, x1)`. Filled by the renderer, read by the app
-/// to resolve mouse clicks.
+/// Where the tabs are drawn: a bar along the top of the window, or a sidebar
+/// on its left with one tab per row.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum TabPosition {
+    #[default]
+    Top,
+    Left,
+}
+
+/// Reads the `window.tab_position` config value. Anything unknown falls back
+/// to the top bar.
+pub fn tab_position_from_str(s: &str) -> TabPosition {
+    match s {
+        "left" => TabPosition::Left,
+        _ => TabPosition::Top,
+    }
+}
+
+/// Whether the pointer at `(x, y)` is over the tabs: the strip `bar` pixels
+/// deep along the top edge, or along the left edge down to `content_bottom`
+/// (where the status bar starts).
+pub fn over_tab_bar(position: TabPosition, bar: u32, content_bottom: u32, x: f64, y: f64) -> bool {
+    if x < 0.0 || y < 0.0 {
+        return false;
+    }
+    match position {
+        TabPosition::Top => y < bar as f64,
+        TabPosition::Left => x < bar as f64 && y < content_bottom as f64,
+    }
+}
+
+/// Where the tab bar drew its tabs and overflow chevrons last frame, as pixel
+/// spans `[a, b)` along the bar: x for the top bar, y for the sidebar. Filled
+/// by the renderer, read by the app to resolve mouse clicks.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TabBarLayout {
-    /// `(tab index, x0, x1)` for every tab that was drawn.
+    /// `(tab index, start, end)` for every tab that was drawn.
     pub tabs: Vec<(usize, u32, u32)>,
     pub left_chevron: Option<(u32, u32)>,
     pub right_chevron: Option<(u32, u32)>,
 }
 
-/// What lies under a horizontal position in the tab bar.
+/// What lies under a position along the tab bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabBarHit {
     Tab(usize),

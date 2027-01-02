@@ -148,6 +148,7 @@ impl App {
         // Compute scaled chrome heights before any mutable borrow of self.surface.
         let tab_h = self.tab_h();
         let status_h = self.status_h();
+        let tab_position = self.tab_position();
 
         let Some(surface) = &mut self.surface else {
             return;
@@ -169,6 +170,7 @@ impl App {
         // Task 15: mirror App.scale into Renderer.scale each frame so all
         // chrome math uses the current scale even without a ScaleFactorChanged event.
         self.renderer.scale = self.scale;
+        self.renderer.tab_position = tab_position;
 
         // A surface that cannot hand out a buffer (lost window, compositor
         // hiccup) costs this frame only; the next redraw tries again.
