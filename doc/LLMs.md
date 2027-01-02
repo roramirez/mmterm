@@ -15,6 +15,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/input/mode.rs` | `InputMode` enum (Insert / Normal / Visual / QuitSave) |
 | `src/pty/session.rs` | `PtySession` — fork PTY, spawn shell, read/write bytes |
 | `src/terminal/grid.rs` | `Grid`, `Cell`, `Color` — VT cell grid + scrollback |
+| `src/terminal/grid_select.rs` | `impl Grid` — `block_text`: text of a rectangular (Visual BLOCK) selection |
 | `src/terminal/grid_persist.rs` | `impl Grid` — `scrollback_as_text`, `restore_screen`; plain-text save/restore for session persistence |
 | `src/terminal/parser.rs` | `vte` performer → `Grid` mutations |
 | `src/renderer/text.rs` | `Renderer`, `FontMetrics`, `PaneView`; all pixel writes |
@@ -32,6 +33,7 @@ Full spec: `doc/SPEC.md`. This file is the dense implementation reference.
 | `src/theme/custom.rs` | `create_theme` (`--new-theme`), `ThemeWatch` — mtime watch of the theme file on screen |
 | `src/theme_ops.rs` | `impl App` — `show_theme`, `reload_theme_if_changed`, `reseed_pane_palettes` |
 | `src/terminal/grid_theme.rs` | `impl Grid` — `retheme`: re-color cells, scrollback and saved screen on theme change |
+| `src/input/selection.rs` | `selection_text` — what a Visual selection copies for each `VisualKind`; `mouse_selection_kind` |
 | `src/input/motion.rs` | `word_forward`, `word_backward`, `word_end` — Visual mode `w`/`b`/`e` |
 | `src/input/mouse.rs` | SGR/X10 mouse event encoding helper |
 | `src/input/mouse_ops.rs` | `impl App` — mouse hit-testing, selection, URL open |
@@ -50,18 +52,22 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 
 ## Visual Mode Selection (implemented)
 
-- `InputMode::Visual { start_col, start_row, cur_col, cur_row, anchored: bool, linewise: bool }`
+- `InputMode::Visual { start_col, start_row, cur_col, cur_row, anchored: bool, kind: VisualKind }`
+- `VisualKind` (`src/input/mode.rs`): `Char` (reading-order run), `Line` (whole rows), `Block` (rectangle between anchor and cursor)
 - `anchored: false` — cursor navigates freely, no selection highlight shown
 - `anchored: true` — selection highlighted from `(start_col, start_row)` to `(cur_col, cur_row)`
-- `v` in Visual mode → `Action::VisualAnchor` → sets `start = cur, anchored = true, linewise = false`
-- `V` (Normal or Visual) → `Action::VisualLineAnchor` → `set_visual_line_anchor()` sets `start_col = 0, start_row = cur_row, anchored = true, linewise = true`
-- `V` must NOT travel via `Action::SetMode(Visual{..})`: `do_set_mode` discards keybinding-supplied fields on a Normal→Visual transition, silently dropping `linewise`
-- `linewise: true` — the selection spans whole rows; only two computations are linewise-aware:
-  1. `selection_range` in `src/renderer/text.rs` normalizes to `(0, start_row, grid.cols-1, cur_row)` — nothing downstream changes
-  2. `do_visual_copy` passes `sc = 0, ec = grid.cols-1` to `grid.selected_text` (its `row_col_range` already makes interior rows full-width)
-- Every reconstruction of the `Visual` variant (motions, scroll, boundary scroll, swap anchor) must carry `linewise` through unchanged
-- Status bar badge: `V-LINE` when `linewise`, else `VISUAL` (`mode_style` in `src/renderer/draw_fns.rs`)
-- Triple-click (`select_line_at` in `src/input/mouse_ops.rs`) enters `linewise: true`, so the picked line can be extended with `j`/`k`
+- `v` in Visual mode → `Action::VisualAnchor` → sets `start = cur, anchored = true, kind = Char`
+- `V` (Normal or Visual) → `Action::VisualLineAnchor` → `set_visual_line_anchor()` sets `start_col = 0, start_row = cur_row, anchored = true, kind = Line`
+- `Ctrl+V` (Normal or Visual, no Shift/Alt) → `Action::VisualBlockAnchor` → `set_visual_block_anchor()` sets `start = cur, anchored = true, kind = Block`; matched in `handle_ctrl_only` through `selects_block(mode)`, so Insert still sends `0x16`, prompts ignore it, and `Ctrl+Shift+V` / `Cmd+V` stay paste
+- `V` and `Ctrl+V` must NOT travel via `Action::SetMode(Visual{..})`: `do_set_mode` discards keybinding-supplied fields on a Normal→Visual transition, silently dropping `kind`
+- only two computations look at `kind`:
+  1. `Selection::from_mode` in `src/renderer/draw_fns.rs` builds what `draw_pane` highlights: `Line` is normalized to `(0, start_row, grid.cols-1, cur_row)`, `Block` sets `Selection.block`; `Selection::covers(col, row, width)` is the per-cell test
+  2. `input::selection::selection_text(grid, kind, start, cur, scroll_offset)` is what `do_visual_copy` and the mouse release copy: `Char` → `grid.selected_text`, `Line` → `selected_text` over `0..=cols-1`, `Block` → `grid.block_text`
+- `Block`: rows `min..=max`, columns `min..=max` of the two corners; a wide character counts as inside when either half is (same rule in `covers` and in `block_text`, which also skips `wide_cont` placeholders); `block_text` leaves out rows below the screen and keeps blank rows as empty lines
+- Every reconstruction of the `Visual` variant (motions, scroll, boundary scroll, swap anchor) must carry `kind` through unchanged
+- Status bar badge: `VISUAL` / `V-LINE` / `V-BLOCK` by `kind` (`mode_style` in `src/renderer/draw_fns.rs`)
+- Triple-click (`select_line_at` in `src/input/mouse_ops.rs`) enters `kind: Line`, so the picked line can be extended with `j`/`k`
+- Alt+drag (`mouse_selection_kind(alt)` → `start_mouse_selection(px, py, kind)`) selects a `Block`; `update_mouse_selection` carries `kind`
 - `o` → `Action::VisualSwapAnchor` → swaps start ↔ cur
 - `w`/`b`/`e` → `Action::VisualWordForward/Backward/End` → handled in `main.rs` via `motion::word_*`
 - `y` → `Action::Copy`; `Y` → `Action::VisualYankLine` (copies `cur_row`, exits to Insert)
@@ -70,7 +76,7 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 - `ScrollUp`/`ScrollDown` in Visual mode adjust both `start_row` and `cur_row` to track content
 - Entering Visual from Normal while `scroll_offset > 0` starts cursor at `(0, 0)` of viewport
 - Renderer `is_cursor`: in Visual mode uses `cur_col/cur_row` with `blink_visible` (not PTY cursor)
-- Renderer `selection_range`: only `Some(...)` when `anchored == true`
+- Renderer `Selection::from_mode`: only `Some(...)` when `anchored == true`
 - Coordinates are viewport-relative (0..grid.rows); `selected_text` uses `scroll_offset` to read scrollback
 
 ## Scrollback Search (implemented)
@@ -247,7 +253,7 @@ pub enum Action {
     NewTab, NextTab, PrevTab, LastTab, CloseTab, RenameTab,
     IncreaseFontSize, DecreaseFontSize, ResetFontSize,
     SearchOpen, SearchNext, SearchPrev,
-    VisualAnchor, VisualSwapAnchor,
+    VisualAnchor, VisualLineAnchor, VisualBlockAnchor, VisualSwapAnchor,
     VisualWordForward, VisualWordBackward, VisualWordEnd,
     VisualYankLine,
     VisualBoundaryUp(usize), VisualBoundaryDown(usize),

@@ -2,10 +2,11 @@ use super::{
     PaneView, Renderer, blend, cell_url_hovered, color_u32, dim_color, get_cell, mode_style,
     natural_cell,
 };
-use crate::InputMode;
 use crate::config::Config;
 use crate::config::tui_config::ConfigPanel;
 use crate::dpi::Physical;
+use crate::input::{InputMode, VisualKind};
+use crate::renderer::draw_fns::Selection;
 use crate::terminal::Grid;
 use crate::terminal::grid::{Color, CursorShape, GridColors, ShellState};
 use crate::theme::default_theme;
@@ -148,7 +149,7 @@ fn mode_style_returns_badge_for_each_mode() {
             cur_col: 0,
             cur_row: 0,
             anchored: false,
-            linewise: false,
+            kind: VisualKind::Char,
         },
         false,
         &theme,
@@ -905,7 +906,7 @@ fn draw_pane_visual_selection_does_not_panic() {
         cur_col: 2,
         cur_row: 0,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     };
     do_draw(&mut r, &[pane], &mode);
 }
@@ -1205,7 +1206,7 @@ fn draw_pane_backwards_visual_selection_normalises_range() {
         cur_col: 0,
         cur_row: 0,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     };
     do_draw(&mut r, &[pane], &mode);
 }
@@ -1452,7 +1453,7 @@ fn draw_pane_visual_mode_shows_cursor_at_cur_position() {
         cur_col: 2,
         cur_row: 0,
         anchored: false,
-        linewise: false,
+        kind: VisualKind::Char,
     };
     let pane = PaneView {
         grid: &grid,
@@ -1484,7 +1485,7 @@ fn draw_pane_visual_mode_inactive_pane_no_cursor() {
         cur_col: 3,
         cur_row: 0,
         anchored: false,
-        linewise: false,
+        kind: VisualKind::Char,
     };
     let pane = PaneView {
         grid: &grid,
@@ -1753,7 +1754,7 @@ fn draw_pane_linewise_visual_selection_does_not_panic() {
         cur_col: 0,
         cur_row: 1,
         anchored: true,
-        linewise: true,
+        kind: VisualKind::Line,
     };
     do_draw(&mut r, &[pane], &mode);
 }
@@ -1767,7 +1768,7 @@ fn mode_style_reports_v_line_for_linewise_visual() {
         cur_col: 0,
         cur_row: 0,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     };
     let linewise = InputMode::Visual {
         start_col: 0,
@@ -1775,7 +1776,7 @@ fn mode_style_reports_v_line_for_linewise_visual() {
         cur_col: 0,
         cur_row: 0,
         anchored: true,
-        linewise: true,
+        kind: VisualKind::Line,
     };
     let (charwise_label, charwise_color) =
         crate::renderer::draw_fns::mode_style(&charwise, false, &theme);
@@ -1784,4 +1785,171 @@ fn mode_style_reports_v_line_for_linewise_visual() {
     assert_eq!(charwise_label, "VISUAL");
     assert_eq!(linewise_label, "V-LINE");
     assert_eq!(charwise_color, linewise_color);
+}
+
+// ── Visual BLOCK ─────────────────────────────────────────────────────────────
+
+fn visual_sel(start: (usize, usize), cur: (usize, usize), kind: VisualKind) -> InputMode {
+    InputMode::Visual {
+        start_col: start.0,
+        start_row: start.1,
+        cur_col: cur.0,
+        cur_row: cur.1,
+        anchored: true,
+        kind,
+    }
+}
+
+#[test]
+fn mode_style_reports_v_block_for_a_block_selection() {
+    let theme = default_theme();
+    let block = visual_sel((0, 0), (0, 0), VisualKind::Block);
+    let charwise = visual_sel((0, 0), (0, 0), VisualKind::Char);
+    let (label, color) = mode_style(&block, false, &theme);
+    assert_eq!(label, "V-BLOCK");
+    assert_eq!(color, mode_style(&charwise, false, &theme).1);
+}
+
+#[test]
+fn selection_from_mode_needs_an_anchored_visual_selection() {
+    assert_eq!(Selection::from_mode(&InputMode::Normal, 80), None);
+    assert_eq!(Selection::from_mode(&InputMode::Insert, 80), None);
+    let unanchored = InputMode::Visual {
+        start_col: 1,
+        start_row: 1,
+        cur_col: 4,
+        cur_row: 3,
+        anchored: false,
+        kind: VisualKind::Block,
+    };
+    assert_eq!(Selection::from_mode(&unanchored, 80), None);
+}
+
+#[test]
+fn selection_from_mode_maps_each_kind() {
+    let sel = |kind| Selection::from_mode(&visual_sel((5, 1), (2, 3), kind), 80);
+    assert_eq!(
+        sel(VisualKind::Char),
+        Some(Selection {
+            range: (5, 1, 2, 3),
+            block: false
+        })
+    );
+    assert_eq!(
+        sel(VisualKind::Line),
+        Some(Selection {
+            range: (0, 1, 79, 3),
+            block: false
+        })
+    );
+    assert_eq!(
+        sel(VisualKind::Block),
+        Some(Selection {
+            range: (5, 1, 2, 3),
+            block: true
+        })
+    );
+}
+
+#[test]
+fn block_selection_covers_a_rectangle_not_a_run() {
+    let block = Selection {
+        range: (2, 1, 4, 3),
+        block: true,
+    };
+    let run = Selection {
+        range: (2, 1, 4, 3),
+        block: false,
+    };
+    for row in 1..=3 {
+        for col in 2..=4 {
+            assert!(block.covers(col, row, 1), "({col}, {row}) inside");
+        }
+        assert!(!block.covers(1, row, 1), "left of the block, row {row}");
+        assert!(!block.covers(5, row, 1), "right of the block, row {row}");
+    }
+    assert!(!block.covers(3, 0, 1));
+    assert!(!block.covers(3, 4, 1));
+    // The same corners as a run take the whole middle row.
+    assert!(run.covers(0, 2, 1));
+    assert!(run.covers(70, 2, 1));
+    assert!(!block.covers(0, 2, 1));
+    assert!(!block.covers(70, 2, 1));
+}
+
+#[test]
+fn block_selection_is_the_same_from_any_corner() {
+    let corners = [(2, 1, 4, 3), (4, 3, 2, 1), (4, 1, 2, 3), (2, 3, 4, 1)];
+    for range in corners {
+        let block = Selection { range, block: true };
+        assert!(block.covers(2, 1, 1), "{range:?}");
+        assert!(block.covers(4, 3, 1), "{range:?}");
+        assert!(block.covers(3, 2, 1), "{range:?}");
+        assert!(!block.covers(5, 2, 1), "{range:?}");
+        assert!(!block.covers(1, 2, 1), "{range:?}");
+    }
+}
+
+#[test]
+fn block_selection_covers_a_wide_cell_cut_by_either_edge() {
+    let block = Selection {
+        range: (2, 0, 4, 0),
+        block: true,
+    };
+    // A wide cell at columns 1..=2: its right half is inside the block.
+    assert!(block.covers(1, 0, 2));
+    // A wide cell at columns 4..=5: its left half is inside the block.
+    assert!(block.covers(4, 0, 2));
+    // Wide cells entirely outside stay unselected.
+    assert!(!block.covers(0, 0, 2));
+    assert!(!block.covers(5, 0, 2));
+    // A narrow cell next to the block is not pulled in.
+    assert!(!block.covers(1, 0, 1));
+}
+
+#[test]
+fn block_selection_with_the_anchor_scrolled_off_screen_covers_the_visible_rows() {
+    // The anchor row grows past the viewport as the pane scrolls up.
+    let block = Selection {
+        range: (2, 40, 4, 0),
+        block: true,
+    };
+    assert!(block.covers(3, 0, 1));
+    assert!(block.covers(3, 23, 1));
+    assert!(!block.covers(5, 23, 1));
+}
+
+#[test]
+fn draw_pane_block_selection_over_wide_chars_does_not_panic() {
+    let mut r = make_renderer();
+    let m = r.make_metrics(Physical(16.0));
+    let (cols, rows) = m.grid_size_for(800, 600u32.saturating_sub(44));
+    let mut grid = make_grid(cols, rows);
+    for c in "a中文b".chars() {
+        grid.write_char(c);
+    }
+    grid.cursor_col = 0;
+    grid.cursor_row = 1;
+    for c in "wxyz".chars() {
+        grid.write_char(c);
+    }
+    let pane = PaneView {
+        grid: &grid,
+        rect: [0, 22, 800, 600 - 44],
+        scroll_offset: 0,
+        is_active: true,
+        show_cursor: false,
+        blink_visible: true,
+        search_matches: &[],
+        search_current: None,
+        hovered_url: None,
+        cursor_shape: CursorShape::Block,
+        metrics: &m,
+    };
+    // Both edges cut a wide character; the far corner is past the last row.
+    do_draw(
+        &mut r,
+        &[pane],
+        &visual_sel((2, rows + 5), (3, 0), VisualKind::Block),
+    );
 }

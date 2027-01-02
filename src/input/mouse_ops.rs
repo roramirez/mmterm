@@ -1,6 +1,6 @@
 use super::mouse::{self, WheelState};
 use crate::geometry;
-use crate::input::InputMode;
+use crate::input::{InputMode, VisualKind};
 
 use crate::App;
 
@@ -100,7 +100,9 @@ impl App {
         Some(url.as_ref().clone())
     }
 
-    pub(crate) fn start_mouse_selection(&mut self, px: f64, py: f64) {
+    /// Begin a drag selection at the pixel: characterwise, or a rectangle
+    /// when `kind` is `VisualKind::Block` (Alt+drag).
+    pub(crate) fn start_mouse_selection(&mut self, px: f64, py: f64, kind: VisualKind) {
         if let Some(pane_id) = self.pane_at_pixel(px, py) {
             self.tab_mut().active = pane_id;
             if let Some((col, row)) = self.pixel_to_cell(pane_id, px, py) {
@@ -110,7 +112,7 @@ impl App {
                     cur_col: col,
                     cur_row: row,
                     anchored: true,
-                    linewise: false,
+                    kind,
                 };
                 self.state.mouse_selecting = true;
                 if let Some(w) = &self.window {
@@ -155,7 +157,7 @@ impl App {
                 cur_col: end,
                 cur_row: row,
                 anchored: true,
-                linewise: false,
+                kind: VisualKind::Char,
             };
             self.copy_selection_to_clipboard(start, row, end, row);
         }
@@ -192,7 +194,7 @@ impl App {
             cur_col: end,
             cur_row: row,
             anchored: true,
-            linewise: true,
+            kind: VisualKind::Line,
         };
         self.copy_selection_to_clipboard(0, row, end, row);
         self.state.mouse_selecting = false;
@@ -205,7 +207,7 @@ impl App {
         if let InputMode::Visual {
             start_col,
             start_row,
-            linewise,
+            kind,
             ..
         } = self.state.mode().clone()
         {
@@ -217,7 +219,7 @@ impl App {
                     cur_col: col,
                     cur_row: row,
                     anchored: true,
-                    linewise,
+                    kind,
                 };
             }
         }
@@ -229,6 +231,7 @@ impl App {
             start_row,
             cur_col,
             cur_row,
+            kind,
             ..
         } = self.state.mode().clone()
         {
@@ -242,7 +245,7 @@ impl App {
                 }
                 return;
             }
-            self.copy_selection_to_clipboard(start_col, start_row, cur_col, cur_row);
+            self.copy_selection_kind_to_clipboard(kind, (start_col, start_row), (cur_col, cur_row));
         }
         if let Some(w) = &self.window {
             w.request_redraw();
@@ -256,15 +259,30 @@ impl App {
         cur_col: usize,
         cur_row: usize,
     ) {
+        self.copy_selection_kind_to_clipboard(
+            VisualKind::Char,
+            (start_col, start_row),
+            (cur_col, cur_row),
+        );
+    }
+
+    /// Copy the selection between `start` and `cur` (`(col, row)`) of the
+    /// active pane, read according to its shape.
+    fn copy_selection_kind_to_clipboard(
+        &mut self,
+        kind: VisualKind,
+        start: (usize, usize),
+        cur: (usize, usize),
+    ) {
         let active = self.tab().active;
         // Extract text first so the immutable borrow on tab() is released.
         let text = self.tab().panes.get(&active).and_then(|entry| {
             entry.pane.grid_read().map(|grid| {
-                grid.selected_text(
-                    start_col,
-                    start_row,
-                    cur_col,
-                    cur_row,
+                crate::input::selection::selection_text(
+                    &grid,
+                    kind,
+                    start,
+                    cur,
                     entry.pane.scroll_offset,
                 )
             })

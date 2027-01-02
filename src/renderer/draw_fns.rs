@@ -1,4 +1,4 @@
-use crate::input::InputMode;
+use crate::input::{InputMode, VisualKind};
 use crate::terminal::Color;
 use crate::terminal::grid::{Cell, CursorShape, Grid};
 use crate::terminal::sixel::SixelImage;
@@ -58,8 +58,12 @@ pub(super) fn mode_style(
             let label = if passthrough { "INSERT PASS" } else { "INSERT" };
             (label, color_u32(theme.palette[2]))
         }
-        InputMode::Visual { linewise, .. } => {
-            let label = if *linewise { "V-LINE" } else { "VISUAL" };
+        InputMode::Visual { kind, .. } => {
+            let label = match kind {
+                VisualKind::Char => "VISUAL",
+                VisualKind::Line => "V-LINE",
+                VisualKind::Block => "V-BLOCK",
+            };
             (label, color_u32(theme.palette[5]))
         }
         InputMode::RenameTab { .. } => ("RENAME", color_u32(theme.palette[3])),
@@ -292,6 +296,55 @@ pub(super) fn resolve_cell_colors(
         fg
     };
     (bg32, fg)
+}
+
+/// The selection a pane highlights, in viewport cell coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Selection {
+    /// `(start_col, start_row, end_col, end_row)`, in either order.
+    pub range: (usize, usize, usize, usize),
+    /// True for a rectangle (Visual BLOCK); false for a run in reading order.
+    pub block: bool,
+}
+
+impl Selection {
+    /// The selection `mode` shows on a grid `cols` wide: `None` unless a
+    /// Visual selection is anchored. Visual LINE becomes a run of whole rows.
+    pub(super) fn from_mode(mode: &InputMode, cols: usize) -> Option<Self> {
+        let InputMode::Visual {
+            start_col,
+            start_row,
+            cur_col,
+            cur_row,
+            anchored: true,
+            kind,
+        } = mode
+        else {
+            return None;
+        };
+        let range = match kind {
+            VisualKind::Line => (0, *start_row, cols.saturating_sub(1), *cur_row),
+            VisualKind::Char | VisualKind::Block => (*start_col, *start_row, *cur_col, *cur_row),
+        };
+        Some(Self {
+            range,
+            block: *kind == VisualKind::Block,
+        })
+    }
+
+    /// Whether the cell at `(col, row)`, `width` columns wide, is highlighted.
+    /// In a rectangle a wide character is highlighted whole as soon as either
+    /// of its halves is inside, matching what the copy takes.
+    pub(super) fn covers(&self, col: usize, row: usize, width: usize) -> bool {
+        if !self.block {
+            return is_cell_selected(Some(self.range), col, row);
+        }
+        let (sc, sr, ec, er) = self.range;
+        let (c0, c1) = (sc.min(ec), sc.max(ec));
+        let (r0, r1) = (sr.min(er), sr.max(er));
+        let last = col + width.saturating_sub(1);
+        (r0..=r1).contains(&row) && col <= c1 && last >= c0
+    }
 }
 
 pub(super) fn is_cell_selected(

@@ -337,6 +337,7 @@ visual_bell = true   # default: false
 |---|---|
 | `v` | Enter Visual mode |
 | `V` | Enter Visual LINE mode (linewise selection) |
+| `Ctrl+V` | Enter Visual BLOCK mode (rectangular selection) |
 | `i` / `Escape` | Return to Insert mode |
 | `j` / `k` | Scroll down / up |
 | `/` | Open search |
@@ -348,6 +349,8 @@ Navigate freely to position the cursor, press `v` to set the selection anchor, t
 
 `V` enters Visual LINE mode, where the selection always spans whole lines: `j`/`k` extend it line by line and `y` copies every selected line. `v` returns to characterwise selection. The status bar badge reads `V-LINE`. Triple-clicking a line also leaves you in Visual LINE, so the selection can be extended from there.
 
+`Ctrl+V` enters Visual BLOCK mode, where the selection is a rectangle: the anchor and the cursor are its opposite corners, so moving in any direction grows or shrinks it in columns and rows. `y` copies the selected columns of each row, one line per row, with trailing spaces trimmed. `v` and `V` switch to characterwise and linewise selection. The status bar badge reads `V-BLOCK`. Holding `Alt` (`Option` on macOS) while dragging with the mouse selects a rectangle too. `Ctrl+V` only has this meaning in Normal and Visual mode: in Insert mode it is sent to the program as usual, and `Ctrl+Shift+V` (or `Cmd+V` on macOS) still pastes.
+
 | Binding | Action |
 |---|---|
 | `h/j/k/l` or arrows | Move cursor (scrolls viewport at boundaries) |
@@ -356,6 +359,7 @@ Navigate freely to position the cursor, press `v` to set the selection anchor, t
 | `g` / `G` | Top / bottom of viewport |
 | `v` | Set selection anchor at cursor (starts highlighting; returns to charwise) |
 | `V` | Visual LINE: anchor a whole-line selection at the cursor |
+| `Ctrl+V` | Visual BLOCK: anchor a rectangular selection at the cursor |
 | `o` | Swap anchor and cursor |
 | `y` / `Ctrl+C` | Copy selection and exit (`Ctrl+C` copies only with an active selection; otherwise it sends SIGINT) |
 | `Y` | Yank (copy) the entire line at cursor |

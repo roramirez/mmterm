@@ -933,7 +933,11 @@ impl App {
                     match self.state.click_count(mx, my) {
                         3 => self.select_line_at(mx, my),
                         2 => self.select_word_at(mx, my),
-                        _ => self.start_mouse_selection(mx, my),
+                        _ => {
+                            let alt = self.modifiers.state().alt_key();
+                            let kind = crate::input::selection::mouse_selection_kind(alt);
+                            self.start_mouse_selection(mx, my, kind);
+                        }
                     }
                 }
             }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::input::VisualKind;
 
 fn insert() -> InputMode {
     InputMode::Insert
@@ -11,7 +12,7 @@ fn visual() -> InputMode {
         cur_col: 0,
         cur_row: 0,
         anchored: false,
-        linewise: false,
+        kind: VisualKind::Char,
     }
 }
 
@@ -156,7 +157,7 @@ fn copy_shortcut_copies_when_there_is_a_selection() {
         cur_col: 2,
         cur_row: 0,
         anchored: true,
-        linewise: false,
+        kind: VisualKind::Char,
     };
     let typed = handle_key_with_cmd(
         &Key::Character("c".into()),

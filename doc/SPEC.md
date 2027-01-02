@@ -691,6 +691,7 @@ platforms `Alt+←/→` send the plain arrow.
 | `i` / `Escape` | Return to Insert mode |
 | `v` | Enter Visual mode |
 | `V` | Enter Visual LINE mode |
+| `Ctrl+V` | Enter Visual BLOCK mode |
 | `/` | Enter Search mode |
 | `n` | Next search match |
 | `N` | Previous search match |
@@ -720,6 +721,21 @@ and `y` copies every selected line (trailing spaces trimmed, rows joined with
 `V-LINE`. Triple-click also enters Visual LINE, so a mouse-picked line can be
 extended with `j`/`k`.
 
+`Ctrl+V` switches to **Visual BLOCK**, a rectangular variant: the anchor and
+the cursor are opposite corners of a rectangle, and the selection is every cell
+whose column and row fall inside it, whichever corner the cursor is on. `y`
+copies the rectangle's columns of each row (trailing spaces trimmed, rows
+joined with `\n`); a row with nothing in those columns is copied as an empty
+line. A double-width character is highlighted and copied whole when either of
+its halves is inside the rectangle. `v` and `V` re-anchor at the cursor as a
+characterwise or linewise selection, and `Ctrl+V` again re-anchors the
+rectangle. Scrolling keeps the rectangle's columns and moves its anchor row
+with the text. The status bar badge reads `V-BLOCK`. Dragging with `Alt`
+(`Option` on macOS) held selects a rectangle with the mouse; releasing the
+button copies it. `Ctrl+V` means block selection only in Normal and Visual
+mode: Insert mode sends it to the program (`0x16`), prompts keep their own
+meaning for it, and `Ctrl+Shift+V` / `Cmd+V` paste in every mode.
+
 | Key | Action |
 |---|---|
 | `h/j/k/l` or arrows | Move cursor (scrolls viewport when at boundary) |
@@ -728,6 +744,7 @@ extended with `j`/`k`.
 | `g` / `G` | Top / bottom of viewport |
 | `v` | Set selection anchor at cursor (activates highlight; charwise) |
 | `V` | Visual LINE: anchor a whole-line selection at the cursor |
+| `Ctrl+V` | Visual BLOCK: anchor a rectangular selection at the cursor |
 | `o` | Swap anchor and cursor (extend from either end) |
 | `y` / `Ctrl+C` | Copy selection to clipboard, return to Insert mode (`Ctrl+C` copies only with an active selection; otherwise it sends SIGINT) |
 | `Y` | Yank (copy) the entire line at the cursor, return to Insert mode |

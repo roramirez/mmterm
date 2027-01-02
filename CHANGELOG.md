@@ -13,6 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - DECRQM (`CSI ? Ps $ p`): report whether a DEC private mode is set/reset, so programs can detect support for modes such as synchronized output
 - synchronized output (DEC mode `?2026`): frames are held while a program is mid-update, eliminating tearing; a hold never lasts more than a second and never hides mmterm's own dialogs
 - add Visual Line mode (`V`) to select whole lines
+- add Visual Block mode (`Ctrl+V` in Normal or Visual mode, or `Alt`+drag with the mouse) to select and copy a rectangle of text
 - auto-save the session on SIGTERM/SIGHUP/SIGINT so an unattended shutdown or kill preserves it per `--scope`
 - add Alt+C (Option+C on macOS) in search to toggle case-insensitive matching
 - run a startup command in each pane when a session is restored, from an optional `pane_commands` list written by hand in the session file
