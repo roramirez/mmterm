@@ -128,6 +128,9 @@ pub struct Renderer {
     pub tab_bar_layout: crate::ui::tabs::TabBarLayout,
     /// Top bar or left sidebar. Set by render_ops::redraw() each frame.
     pub tab_position: crate::ui::tabs::TabPosition,
+    /// Tab under the pointer in the sidebar, if any. Set by the app as the
+    /// pointer moves; only the sidebar draws it.
+    pub hovered_tab: Option<usize>,
     /// Current display scale. Set by render_ops::redraw() and handle_scale_changed()
     /// before any draw so all chrome math derives physical px from this value.
     pub scale: crate::dpi::Scale,
@@ -163,6 +166,7 @@ impl Renderer {
             update_badge_rect: None,
             tab_bar_layout: Default::default(),
             tab_position: Default::default(),
+            hovered_tab: None,
             scale: crate::dpi::Scale::new(1.0),
         }
     }

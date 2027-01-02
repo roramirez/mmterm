@@ -279,6 +279,28 @@ pub fn tab_label(
         .unwrap_or_else(|| format!(" {} ", index + 1))
 }
 
+/// The part of a `tab_label` the sidebar shows next to the tab's number: the
+/// name without the `"N: "` prefix, nothing for a tab that only has a number,
+/// and the label as it is (trimmed) when it is not a numbered one — the
+/// rename prompt.
+pub fn side_tab_name(index: usize, label: &str) -> &str {
+    let label = label.trim();
+    let number = (index + 1).to_string();
+    match label.strip_prefix(number.as_str()) {
+        Some("") => "",
+        Some(rest) => rest.strip_prefix(": ").unwrap_or(label),
+        None => label,
+    }
+}
+
+/// The tab the pointer is over, for the sidebar's hover highlight.
+pub fn hovered_tab(position: TabPosition, over_bar: bool, hit: TabBarHit) -> Option<usize> {
+    match (position, over_bar, hit) {
+        (TabPosition::Left, true, TabBarHit::Tab(i)) => Some(i),
+        _ => None,
+    }
+}
+
 /// Returns `true` when the cursor should be drawn in this pane.
 /// The cursor is only visible in Insert mode, on the live view (not scrolled),
 /// during the blink-on phase.

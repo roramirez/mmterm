@@ -102,7 +102,11 @@ Constants in `src/ui/layout.rs`: `TAB_BAR_H = 22`, `STATUS_BAR_H = 22`.
 ## Tab Sidebar (experimental)
 
 - `window.tab_position = "left"` draws the tabs as a sidebar (`ui::tabs::TabPosition::Left`), one row per tab, from the top of the window down to the status bar; `"top"` (default) is the bar
-- width is `SIDE_TABS_W` (logical px, `src/ui/layout.rs`); rows are `TAB_BAR_H` tall
+- width is `SIDE_TABS_W` (logical px, `src/ui/layout.rs`); rows are `SIDE_TAB_ROW_H` tall (`src/renderer/side_tabs.rs`)
+- drawn as a list, not badges: number right-aligned in a fixed column, name next to it (`ui::tabs::side_tab_name` strips the `"N: "` prefix of `tab_label`); the active row has a lifted background and a `theme.badge` bar on its left edge
+- sidebar colors come from `SideColors::new(theme)`: background, hover and active rows and the dim text are `mix(background, foreground, pct)`, so they follow any theme, light or dark
+- markers: a round dot on the right for output (`palette[1]`) and bell (`palette[3]`); a failed command paints the row's left edge `palette[1]`
+- `Renderer.hovered_tab` is the row under the pointer; `App::update_hovered_tab` (in `src/app_event.rs`) sets it on `CursorMoved`, `CursorLeft` clears it
 - `App::tab_h()` is 0 and `App::side_w()` is the sidebar width in this mode; every `Layout` carries the width as `Layout.left`, so `rects_scaled` / `separators_scaled` / `separator_at_pixel_scaled` start the panes at `x = left`
 - construct layouts with `.with_left(self.side_w())`; `App::relayout_tabs()` re-applies the inset to all tabs and resizes the panes (window resize, scale change, config change)
 - `Renderer.tab_position` is mirrored from the config each frame; `draw()` calls `draw_side_tabs` (`src/renderer/side_tabs.rs`) instead of `draw_tab_bar`

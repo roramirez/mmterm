@@ -656,6 +656,7 @@ impl App {
 
     pub(super) fn handle_cursor_moved(&mut self, px: f64, py: f64) {
         self.state.mouse_pos = Some((px, py));
+        self.update_hovered_tab();
 
         if self.state.drag_separator.is_some() {
             self.move_separator_drag(px, py);
@@ -750,6 +751,35 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// Tracks which sidebar tab the pointer is over, redrawing when it
+    /// changes. Nothing is highlighted while a dialog or prompt has the
+    /// input, or while a drag that started in a pane passes over the sidebar.
+    pub(super) fn update_hovered_tab(&mut self) {
+        let live = !self.state.tab_bar_mouse_blocked()
+            && !self.state.mouse_selecting
+            && self.state.drag_separator.is_none();
+        let hovered = self.state.mouse_pos.and_then(|(_, my)| {
+            tabs::hovered_tab(
+                self.tab_position(),
+                live && self.pointer_over_tab_bar(),
+                self.renderer.tab_bar_layout.hit(my.max(0.0) as u32),
+            )
+        });
+        if self.renderer.hovered_tab != hovered {
+            self.renderer.hovered_tab = hovered;
+            self.request_redraw();
+        }
+    }
+
+    /// The pointer left the window: nothing is under it any more.
+    pub(super) fn handle_cursor_left(&mut self) {
+        // `mouse_pos` is kept: a drag that leaves the window still ends where
+        // the button is released.
+        if self.renderer.hovered_tab.take().is_some() {
+            self.request_redraw();
+        }
     }
 
     /// Whether the pointer is over the tab bar.
